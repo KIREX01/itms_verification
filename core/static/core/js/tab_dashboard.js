@@ -1,24 +1,19 @@
 /**
- * ITMS CLOSING SYSTEM - TAB 1: DASHBOARD & METRICS TELEMETRY
- * Fetches application telemetry, updates KPI counters with dual shift and all-time views,
- * and synchronizes pipeline stage stats.
+ * CLOSE Copilot - Tab 1: Today.
+ * Fetches /api/stats/, fills the five counts, the five steps and the day summary,
+ * keeps the phone-status poll running, and tidies the stock ledger that tab_stock.js fills.
  */
 
+function _dashNum(v) {
+    const n = Number(v || 0);
+    return Number.isFinite(n) ? n.toLocaleString() : "0";
+}
+
+// The working day is always one day (v1.3.2). The old "all time" view toggle
+// (hotkey D on Today) only re-renders now; all-time totals are always shown under each count.
 function setDashboardViewMode(mode) {
     dashboardViewMode = mode;
-    const btnShift = document.getElementById("btn-dash-mode-shift");
-    const btnAll = document.getElementById("btn-dash-mode-all");
-    if (btnShift) btnShift.classList.toggle("active", mode === "SHIFT");
-    if (btnAll) btnAll.classList.toggle("active", mode === "ALL_TIME");
-    
-            // Section 16.3 A: Synchronize submission concurrency lock state
-            const isLocked = Boolean(data.submission_locked !== undefined ? data.submission_locked : (s && s.submission_locked));
-            const lockInfo = data.submission_lock_info || (s && s.submission_lock_info) || null;
-            if (typeof updateSubmissionLockState === "function") {
-                updateSubmissionLockState(isLocked, lockInfo);
-            }
-
-            updateDashboardDisplay();
+    updateDashboardDisplay();
 }
 
 function updateDashboardDisplay() {
@@ -35,75 +30,81 @@ function updateDashboardDisplay() {
         total_photos: 0,
     };
 
-    const isShift = true;  // always one working day (v1.3.2)
+    const rev = shift.pending_review || 0;
+    const app = shift.approved || 0;
+    const sub = shift.submitted || 0;
+    const iss = shift.issues || 0;
+    const pairs = shift.total_pairs || 0;
+    const photos = shift.total_photos || 0;
+    const batches = shift.batches_count || 0;
 
-    // Header Shift Banner
-    const shiftBadge = document.getElementById("dash-shift-badge");
-    const shiftDateText = document.getElementById("dash-shift-date-text");
-    const shiftSummary = document.getElementById("dash-shift-summary-text");
-    if (shiftBadge) {
-        shiftBadge.className = isShift ? "badge badge-green" : "badge badge-cyan";
-        const info = window.activeShiftDateInfo || {};
-        shiftBadge.innerText = info.is_today === false ? "● SELECTED DAY" : "● TODAY";
+    // Summary line under the title
+    const summary = document.getElementById("dash-shift-summary-text");
+    if (summary) {
+        if (!pairs && !photos) {
+            summary.textContent = "No photos yet for this day. Start by adding photos.";
+        } else {
+            const ready = app ? ` ${_dashNum(app)} approved and ready to send.` : "";
+            summary.textContent = `${_dashNum(sub)} of ${_dashNum(pairs)} pairs are on ITMS.${ready}`;
+        }
     }
-    if (shiftDateText) {
-        shiftDateText.innerText = isShift ? `Shift: ${shift.date}` : "Cumulative Total";
-    }
-    if (shiftSummary) {
-        shiftSummary.innerText = isShift
-            ? `${shift.total_photos} photos • ${shift.total_pairs} pairs (${shift.approved} approved, ${shift.submitted} submitted)`
-            : `${total.total_photos} photos • ${total.total_pairs} pairs (${total.approved} approved, ${total.submitted} submitted)`;
-    }
+    setText("dash-submit-label", app ? `Submit ${_dashNum(app)} approved` : "Submit approved");
 
-    // KPI Cards Numbers
-    const revCount = isShift ? shift.pending_review : total.pending_review;
-    const appCount = isShift ? shift.approved : total.approved;
-    const subCount = isShift ? shift.submitted : total.submitted;
-    const issCount = isShift ? shift.issues : total.issues;
+    // Five counts
+    setText("kpi-review", _dashNum(rev));
+    setText("kpi-approved", _dashNum(app));
+    setText("kpi-submitted", _dashNum(sub));
+    setText("kpi-issues", _dashNum(iss));
+    setText("kpi-orders", _dashNum(total.total_orders));
 
-    setText("kpi-review", revCount !== undefined ? revCount : 0);
-    setText("kpi-approved", appCount !== undefined ? appCount : 0);
-    setText("kpi-submitted", subCount !== undefined ? subCount : 0);
-    setText("kpi-issues", issCount !== undefined ? issCount : 0);
-    setText("kpi-orders", total.total_orders !== undefined ? total.total_orders : 0);
+    const priorReview = Math.max(0, (total.pending_review || 0) - rev);
+    const priorApproved = Math.max(0, (total.approved || 0) - app);
+    setText("kpi-context-review", `All time ${_dashNum(total.pending_review)}` + (priorReview ? `, ${_dashNum(priorReview)} from earlier days` : ""));
+    setText("kpi-context-approved", `All time ${_dashNum(total.approved)}` + (priorApproved ? `, ${_dashNum(priorApproved)} from earlier days` : ""));
+    setText("kpi-context-submitted", `All time ${_dashNum(total.submitted)}`);
+    setText("kpi-context-issues", iss ? `All time ${_dashNum(total.issues)}` : `Nothing to fix. All time ${_dashNum(total.issues)}`);
+    setText("kpi-context-orders", `${_dashNum(total.pending_orders)} pending`);
+    const issuesTile = document.getElementById("dash-count-issues");
+    if (issuesTile) issuesTile.classList.toggle("is-bad", iss > 0);
 
-    // KPI Context Footnotes (Dual Shift vs All-Time Clarity)
-    if (isShift) {
-        const priorReview = Math.max(0, (total.pending_review || 0) - (shift.pending_review || 0));
-        const priorApprv = Math.max(0, (total.approved || 0) - (shift.approved || 0));
-        setText("kpi-context-review", `All-time: ${total.pending_review || 0} (${priorReview} prior carryover)`);
-        setText("kpi-context-approved", `All-time: ${total.approved || 0} (${priorApprv} prior carryover)`);
-        setText("kpi-context-submitted", `All-time: ${total.submitted || 0}`);
-        setText("kpi-context-issues", `All-time: ${total.issues || 0}`);
-        setText("kpi-context-orders", `Pending sync: ${total.pending_orders || 0}`);
-    } else {
-        setText("kpi-context-review", `Today's shift: ${shift.pending_review || 0}`);
-        setText("kpi-context-approved", `Today's shift: ${shift.approved || 0}`);
-        setText("kpi-context-submitted", `Today's shift: ${shift.submitted || 0}`);
-        setText("kpi-context-issues", `Today's shift: ${shift.issues || 0}`);
-        setText("kpi-context-orders", `Total registry`);
-    }
+    // Five steps
+    setText("flow-count-ingest", _dashNum(photos));
+    setText("dash-step-batches", _dashNum(batches));
+    setText("flow-count-pairs", _dashNum(pairs));
+    setText("flow-count-vision", _dashNum(pairs));
+    setText("flow-count-review", _dashNum(rev));
+    setText("flow-count-submitted", _dashNum(sub));
+    setText("dash-step-ready", _dashNum(app));
 
-    // 5-Stage Pipeline Cards
-    if (isShift) {
-        setText("flow-count-ingest", shift.total_photos || 0);
-        setText("flow-count-pairs", shift.total_pairs || 0);
-        setText("flow-count-vision", shift.total_pairs || 0);
-        setText("flow-count-review", shift.pending_review || 0);
-        setText("flow-count-submitted", shift.submitted || 0);
-    } else {
-        setText("flow-count-ingest", total.total_photos || (total.total_pairs ? total.total_pairs * 2 : 0));
-        setText("flow-count-pairs", total.total_pairs || 0);
-        setText("flow-count-vision", total.total_pairs || 0);
-        setText("flow-count-review", total.pending_review || 0);
-        setText("flow-count-submitted", total.submitted || 0);
+    let current = 1;
+    if (photos) current = 2;
+    if (pairs) current = 4;
+    if (pairs && !rev) current = 5;
+    for (let i = 1; i <= 5; i++) {
+        const li = document.getElementById(`dash-step-${i}`);
+        if (!li) continue;
+        const done = i < current || (i === 5 && pairs > 0 && !rev && !app && sub > 0);
+        li.classList.toggle("is-done", done);
+        li.classList.toggle("is-current", i === current && !done);
     }
 
-    // Telemetry Panel
-    setText("dash-total-orders", total.total_orders || 0);
-    setText("dash-shift-date-val", shift.date || "Today");
-    setText("dash-shift-batches-val", `${shift.batches_count || 0} today (${total.batches_count || 0} total)`);
-    setText("dash-shift-photos-val", `${shift.total_photos || 0} today (${total.total_photos || 0} total)`);
+    // Phone progress bar
+    const bar = document.getElementById("dash-progress");
+    if (bar) {
+        const parts = { sub, app, rev, bad: iss };
+        let sum = 0;
+        Object.keys(parts).forEach((k) => {
+            const seg = document.getElementById(`dash-progress-${k}`);
+            if (seg) seg.style.flexGrow = String(parts[k]);
+            sum += parts[k];
+        });
+        bar.classList.toggle("is-empty", sum === 0);
+        bar.setAttribute("aria-label", `${sub} on ITMS, ${app} approved, ${rev} waiting for review, ${iss} need fixing`);
+    }
+
+    // Footer
+    setText("dash-shift-photos-val", `${_dashNum(photos)} photos this day (${_dashNum(total.total_photos)} in all)`);
+    setText("dash-shift-batches-val", `${_dashNum(batches)} batches this day (${_dashNum(total.batches_count)} in all)`);
 }
 
 async function fetchStats() {
@@ -115,11 +116,11 @@ async function fetchStats() {
             telemetryTotalStats = s;
             telemetryShiftStats = s.shift || null;
 
-            // Update Header Nav Queue Badge to show Today's Queue (or total pending review)
+            // Menu badge on Review: pairs waiting for review this day
             const shiftPending = s.shift ? s.shift.pending_review : s.pending_review;
             setText("badge-nav-queue", shiftPending !== undefined ? shiftPending : (s.pending_review || 0));
 
-            // Queue Tab Approved Counter and Submit Button
+            // Review tab approved counter and submit button
             const shiftAppCount = s.shift && s.shift.approved !== undefined ? s.shift.approved : (s.approved || 0);
             const totalAppCount = s.approved !== undefined ? s.approved : 0;
             const activeScope = typeof currentQueueDateScope !== "undefined" ? currentQueueDateScope : "TODAY";
@@ -128,19 +129,25 @@ async function fetchStats() {
             setText("queue-approved-count-text", `${effectiveAppCount} approved pair${effectiveAppCount === 1 ? '' : 's'} ready (${activeScope})`);
             const qAppBtn = document.getElementById("btn-queue-batch-submit");
             if (qAppBtn) {
-                qAppBtn.innerHTML = `🚀 Submit Approved (${effectiveAppCount}) <span class="hotkey">B</span>`;
+                qAppBtn.innerHTML = `${typeof icon === "function" ? icon("send") : ""} Submit approved (${effectiveAppCount}) <span class="hotkey">B</span>`;
                 qAppBtn.disabled = (effectiveAppCount === 0);
                 qAppBtn.style.opacity = effectiveAppCount === 0 ? "0.6" : "1";
                 qAppBtn.style.cursor = effectiveAppCount === 0 ? "not-allowed" : "pointer";
             }
 
+            // Submission lock state (one submission at a time across the bond)
+            const isLocked = Boolean(data.submission_locked !== undefined ? data.submission_locked : s.submission_locked);
+            const lockInfo = data.submission_lock_info || s.submission_lock_info || null;
+            if (typeof updateSubmissionLockState === "function") {
+                updateSubmissionLockState(isLocked, lockInfo);
+            }
+
             updateDashboardDisplay();
-            initDashboardMobileQr();
             if (typeof fetchStockDetails === "function") {
                 fetchStockDetails();
             }
 
-            // Real-time synchronization of dry-run mode from config.json
+            // Live/dry-run state from config.json (shown in the menu footer)
             if (data.dry_run !== undefined && typeof updateDryRunBadges === "function") {
                 updateDryRunBadges(Boolean(data.dry_run));
             }
@@ -150,97 +157,73 @@ async function fetchStats() {
     }
 }
 
-let dashMobileQrInstance = null;
-
-function renderDashQr(url) {
-    const canvasElem = document.getElementById("dash-qr-canvas");
-    if (!canvasElem || !window.QRCode) return;
-    canvasElem.innerHTML = "";
-    dashMobileQrInstance = new QRCode(canvasElem, {
-        text: url,
-        width: 140,
-        height: 140,
-        colorDark: "#000000",
-        colorLight: "#ffffff",
-        correctLevel: QRCode.CorrectLevel.M
+// ---------------------------------------------------------------------------
+// Stock ledger: tab_stock.js writes the numbers and dark-theme colours into the
+// kpi-* cells. Turn its "Variance" text into the Difference row and mark a
+// shortfall in red, using classes instead of its inline colours.
+// ---------------------------------------------------------------------------
+function _dashTidyStockLedger() {
+    const varSub = document.getElementById("kpi-sub-physical");
+    const diff = document.getElementById("dash-stock-diff");
+    if (varSub && diff) {
+        const m = (varSub.textContent || "").match(/-?\+?\d[\d,]*/);
+        const v = m ? parseInt(m[0].replace(/[,+]/g, ""), 10) : 0;
+        const txt = v > 0 ? `+${v.toLocaleString()}` : (v < 0 ? `−${Math.abs(v).toLocaleString()}` : "0");
+        if (diff.textContent !== txt) diff.textContent = txt;
+        const row = document.getElementById("dash-stock-diff-row");
+        if (row) row.classList.toggle("is-bad", v !== 0);
+    }
+    const closingSub = document.getElementById("kpi-sub-closing");
+    const closingRow = document.getElementById("kpi-card-closing");
+    if (closingSub && closingRow) {
+        const shortfall = /shortfall/i.test(closingSub.textContent || "");
+        closingRow.classList.toggle("is-bad", shortfall);
+        const clean = shortfall ? "Shortfall: record missing deliveries" : "Calculated balance";
+        if (closingSub.textContent !== clean) closingSub.textContent = clean;
+    }
+    ["kpi-sub-opening", "kpi-sub-received", "kpi-sub-installed"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el && el.textContent.indexOf(" | ") !== -1) el.textContent = el.textContent.replace(" | ", ", ");
     });
 }
 
-function onDashboardMobileIpChanged(selectedUrl) {
-    if (!selectedUrl) return;
-    const urlElem = document.getElementById("dash-mobile-direct-url");
-    if (urlElem) urlElem.textContent = selectedUrl;
-    renderDashQr(selectedUrl);
+function _dashWatchStockLedger() {
+    const table = document.querySelector("#pane-dashboard .t-ledger");
+    if (!table || !window.MutationObserver) return;
+    let queued = false;
+    const obs = new MutationObserver(() => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => { queued = false; _dashTidyStockLedger(); });
+    });
+    obs.observe(table, { subtree: true, childList: true, characterData: true });
+    _dashTidyStockLedger();
 }
 
-async function initDashboardMobileQr() {
-    try {
-        const resp = await fetch("/api/network/info/");
-        if (!resp.ok) return;
-        const data = await resp.json();
-
-        const urlElem = document.getElementById("dash-mobile-direct-url");
-        const pillElem = document.getElementById("dash-qr-hotspot-pill");
-        const selectElem = document.getElementById("dash-mobile-ip-select");
-
-        if (urlElem) urlElem.textContent = data.primary_url;
-
-        if (pillElem) {
-            if (data.connection_mode === "CLOUD_VPS") {
-                pillElem.className = "badge badge-green";
-                pillElem.textContent = "☁️ Cloud VPS Active";
-            } else if (data.connection_mode === "LAPTOP_HOTSPOT") {
-                pillElem.className = "badge badge-green";
-                pillElem.textContent = "💻 Laptop Hotspot Active";
-            } else if (data.connection_mode === "PHONE_HOTSPOT") {
-                pillElem.className = "badge badge-green";
-                pillElem.textContent = "📱 Phone Hotspot Active";
-            } else {
-                pillElem.className = "badge badge-yellow";
-                pillElem.textContent = `🌐 Wi-Fi LAN (${data.primary_ip})`;
-            }
-        }
-
-        if (selectElem && data.candidate_urls) {
-            // Only update dropdown options if they have changed or user hasn't overridden
-            const currentSelected = selectElem.value;
-            const newOptions = data.candidate_urls.map(c => 
-                `<option value="${c.url}" ${c.url === (currentSelected || data.primary_url) ? 'selected' : ''}>${c.ip} (${c.type})</option>`
-            ).join("");
-            if (selectElem.innerHTML !== newOptions) {
-                selectElem.innerHTML = newOptions;
-            }
-        }
-
-        if (!selectElem || !selectElem.value || selectElem.value === data.primary_url) {
-            renderDashQr(data.primary_url);
-        }
-
-        // Synchronize real-time mobile status and connected phones
-        if (typeof pollMobileCompanionStatus === "function") {
-            await pollMobileCompanionStatus();
-        }
-    } catch (err) {
-        console.warn("Dashboard mobile QR error:", err);
-    }
+// ---------------------------------------------------------------------------
+// Phone connection. The QR code, address choice, copy link and guide live in the
+// "Open on phone" dialog (modals.html, utils.js). These stay as safe no-ops for
+// any old caller; the status poll keeps the menu's phone badge and the
+// "new photos from phone" refresh working.
+// ---------------------------------------------------------------------------
+function onDashboardMobileIpChanged(selectedUrl) {
+    if (!selectedUrl) return;
+    if (typeof onMobileIpChanged === "function") onMobileIpChanged(selectedUrl);
 }
 
 function copyDashMobileUrl() {
-    const urlElem = document.getElementById("dash-mobile-direct-url");
-    if (!urlElem) return;
-    const text = urlElem.textContent.trim();
+    if (typeof copyMobileUrl === "function") copyMobileUrl();
+}
 
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(() => {
-            if (typeof showToast === "function") {
-                showToast("Mobile Companion URL copied to clipboard!", "success");
-            }
-        });
+async function initDashboardMobileQr() {
+    if (typeof pollMobileCompanionStatus === "function") {
+        try { await pollMobileCompanionStatus(); } catch (err) { console.warn("Phone status error:", err); }
     }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+    _dashWatchStockLedger();
     initDashboardMobileQr();
-    // Live network poll every 10s so Wi-Fi changes auto-sync to QR and URL
+    // Poll every 10s so phone connections and new phone photos show up
     setInterval(initDashboardMobileQr, 10000);
 });

@@ -1,352 +1,154 @@
-<!-- TAB 1: EXECUTIVE DASHBOARD -->
-<div class="tab-pane active" id="pane-dashboard">
-    <div class="dashboard-scroll">
-        <!-- Shift Scope & Telemetry Header Banner -->
-        <div class="dash-shift-banner">
-            <div class="dash-shift-info">
-                <span class="badge badge-green" id="dash-shift-badge">● TODAY'S SHIFT</span>
-                <span class="dash-shift-date" id="dash-shift-date-text">Shift: Loading...</span>
-                <span class="dash-shift-summary" id="dash-shift-summary-text">Loading today's metrics...</span>
-            </div>
-        </div>
+{% load close_ui %}
+<!-- TAB 1: TODAY -->
+<div class="tab-pane active c-page" id="pane-dashboard">
+    <div class="c-page-inner">
 
-        <!-- Operational KPI Metrics Cards Row (5-Column Grid, Pure White Text Standard) -->
-        <div class="dash-metrics-grid">
-            <div class="dash-metric-card border-review" onclick="switchNavTab(4); setWorkQueueFilter('PENDING');" title="Click to view Review Queue">
-                <div class="dash-metric-header">
-                    <span class="dash-metric-label">Pending Review</span>
-                    <span class="dash-metric-icon"><span class="ico ico-search" aria-hidden="true"></span></span>
-                </div>
-                <div class="dash-metric-val" id="kpi-review">0</div>
-                <span class="dash-metric-sub">Pairs awaiting inspection</span>
-                <span class="dash-metric-context" id="kpi-context-review">All-time: 0</span>
+        <header class="c-page-head">
+            <div>
+                <h1>Today</h1>
+                <p id="dash-shift-summary-text">Loading the day...</p>
             </div>
-
-            <div class="dash-metric-card border-approved" onclick="switchNavTab(4); setWorkQueueFilter('APPROVED');" title="Click to view Approved Pairs">
-                <div class="dash-metric-header">
-                    <span class="dash-metric-label">Approved</span>
-                    <span class="dash-metric-icon">✓</span>
-                </div>
-                <div class="dash-metric-val" id="kpi-approved">0</div>
-                <span class="dash-metric-sub">Ready for ITMS batching</span>
-                <span class="dash-metric-context" id="kpi-context-approved">All-time: 0</span>
-            </div>
-
-            <div class="dash-metric-card border-submitted" onclick="switchNavTab(4); setWorkQueueFilter('SUBMITTED');" title="Click to view Submitted Pairs">
-                <div class="dash-metric-header">
-                    <span class="dash-metric-label">Submitted</span>
-                    <span class="dash-metric-icon">🚀</span>
-                </div>
-                <div class="dash-metric-val" id="kpi-submitted">0</div>
-                <span class="dash-metric-sub">Finalized on stock.itms.ug</span>
-                <span class="dash-metric-context" id="kpi-context-submitted">All-time: 0</span>
-            </div>
-
-            <div class="dash-metric-card border-issues" onclick="switchNavTab(4); setWorkQueueFilter('ISSUES');" title="Click to view Issues">
-                <div class="dash-metric-header">
-                    <span class="dash-metric-label">Issues / Incomplete</span>
-                    <span class="dash-metric-icon"><span class="ico ico-alert" aria-hidden="true"></span></span>
-                </div>
-                <div class="dash-metric-val" id="kpi-issues">0</div>
-                <span class="dash-metric-sub">Missing angles or OCR conflicts</span>
-                <span class="dash-metric-context" id="kpi-context-issues">All-time: 0</span>
-            </div>
-
-            <div class="dash-metric-card border-orders" onclick="switchNavTab(2); switchItmsSubview('ORDERS');" title="Click to view Registry Orders">
-                <div class="dash-metric-header">
-                    <span class="dash-metric-label">Registry Orders</span>
-                    <span class="dash-metric-icon">📋</span>
-                </div>
-                <div class="dash-metric-val" id="kpi-orders">0</div>
-                <span class="dash-metric-sub">Active installation orders</span>
-                <span class="dash-metric-context" id="kpi-context-orders">Pending: 0</span>
-            </div>
-        </div>
-
-        <!-- Executive Stock & Logistics KPI Telematics (Moved to KPI Page for Maximum Operation Room) -->
-        <div class="dash-panel" id="dash-stock-kpi-section" style="margin-bottom: 16px; background:#0f172a; border:1px solid #334155; border-radius:var(--radius-md, 8px); padding:14px; box-shadow:0 4px 12px rgba(0,0,0,0.3);">
-            <div class="dash-panel-title" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <span style="font-size:1.15rem;">🏭</span>
-                    <span style="font-weight:800; color:#ffffff; font-size:0.95rem;">Bond Stock &amp; Logistics Telematics</span>
-                    <span class="badge badge-dark" id="dash-stock-shift-badge" style="font-size:0.75rem; color:#38bdf8; font-family:var(--font-mono);">Shift: Active</span>
-                </div>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="switchNavTab(5)" style="font-size:0.75rem; padding:3px 10px; border-color:#38bdf8; color:#38bdf8;">
-                    Open Stock Floor ➜
+            <div class="c-actions">
+                <button type="button" class="c-btn" onclick="triggerSyncOrders()">
+                    {% icon "refresh" %} Sync orders <kbd>Y</kbd>
+                </button>
+                <button type="button" class="c-btn primary" onclick="triggerBatchSubmit()">
+                    {% icon "send" %} <span id="dash-submit-label">Submit approved</span> <kbd>B</kbd>
                 </button>
             </div>
-            <div class="stock-kpi-grid" id="stock-kpi-grid" style="display: grid !important; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)) !important; gap: 8px !important; width: 100% !important; box-sizing: border-box !important;">
-                <div class="stock-kpi-card" id="kpi-card-opening" title="Opening physical safe room count at shift start" style="background:#111622; border:1px solid rgba(255,255,255,0.1); border-radius:6px; padding:8px 10px; display:flex; flex-direction:column; gap:3px;">
-                    <div class="stock-kpi-header" style="display:flex; align-items:center; gap:5px;">
-                        <span class="stock-kpi-icon">🌅</span>
-                        <span class="stock-kpi-label" style="font-size:0.68rem; font-weight:700; text-transform:uppercase; color:rgba(255,255,255,0.75);">Opening</span>
-                    </div>
-                    <div class="stock-kpi-val" id="kpi-val-opening" style="font-size:1.3rem; font-weight:800; font-family:var(--font-mono, monospace); color:#ffffff;">0</div>
-                    <div class="stock-kpi-sub" id="kpi-sub-opening" style="font-size:0.65rem; color:rgba(255,255,255,0.6);">Prev Day Close</div>
-                </div>
-                <div class="stock-kpi-card" id="kpi-card-received" title="Inbound delivery intake received from central depot" style="background:#111622; border:1px solid rgba(255,255,255,0.1); border-radius:6px; padding:8px 10px; display:flex; flex-direction:column; gap:3px;">
-                    <div class="stock-kpi-header" style="display:flex; align-items:center; gap:5px;">
-                        <span class="stock-kpi-icon">📦</span>
-                        <span class="stock-kpi-label" style="font-size:0.68rem; font-weight:700; text-transform:uppercase; color:rgba(255,255,255,0.75);">Received</span>
-                    </div>
-                    <div class="stock-kpi-val" id="kpi-val-received" style="font-size:1.3rem; font-weight:800; font-family:var(--font-mono, monospace); color:#ffffff;">0</div>
-                    <div class="stock-kpi-sub" id="kpi-sub-received" style="font-size:0.65rem; color:rgba(255,255,255,0.6);">Inbound Intake</div>
-                </div>
-                <div class="stock-kpi-card" id="kpi-card-dispatched" title="Kits scanned out to the installation line" style="background:#111622; border:1px solid rgba(255,255,255,0.1); border-radius:6px; padding:8px 10px; display:flex; flex-direction:column; gap:3px;">
-                    <div class="stock-kpi-header" style="display:flex; align-items:center; gap:5px;">
-                        <span class="stock-kpi-icon">🚀</span>
-                        <span class="stock-kpi-label" style="font-size:0.68rem; font-weight:700; text-transform:uppercase; color:rgba(255,255,255,0.75);">Dispatched</span>
-                    </div>
-                    <div class="stock-kpi-val" id="kpi-val-dispatched" style="font-size:1.3rem; font-weight:800; font-family:var(--font-mono, monospace); color:#ffffff;">0</div>
-                    <div class="stock-kpi-sub" id="kpi-sub-dispatched" style="font-size:0.65rem; color:rgba(255,255,255,0.6);">Taken to Line</div>
-                </div>
-                <div class="stock-kpi-card" id="kpi-card-installed" title="Confirmed completed vehicle installations in ITMS (Pending Orders + Archive)" style="background:#111622; border:1px solid rgba(255,255,255,0.1); border-radius:6px; padding:8px 10px; display:flex; flex-direction:column; gap:3px;">
-                    <div class="stock-kpi-header" style="display:flex; align-items:center; gap:5px;">
-                        <span class="stock-kpi-icon">🏍️</span>
-                        <span class="stock-kpi-label" style="font-size:0.68rem; font-weight:700; text-transform:uppercase; color:rgba(255,255,255,0.75);">Installed</span>
-                    </div>
-                    <div class="stock-kpi-val" id="kpi-val-installed" style="font-size:1.3rem; font-weight:800; font-family:var(--font-mono, monospace); color:#ffffff;">0</div>
-                    <div class="stock-kpi-sub" id="kpi-sub-installed" style="font-size:0.65rem; color:rgba(255,255,255,0.6);">Orders + Archive</div>
-                </div>
-                <div class="stock-kpi-card" id="kpi-card-closing" title="Calculated book balance: Opening + Received - Installed - Transfer Out + Transfer In" style="background:linear-gradient(180deg, rgba(56, 189, 248, 0.08) 0%, #111622 100%); border:1px solid rgba(255,255,255,0.1); border-top:3px solid #38bdf8; border-radius:6px; padding:8px 10px; display:flex; flex-direction:column; gap:3px;">
-                    <div class="stock-kpi-header" style="display:flex; align-items:center; gap:5px;">
-                        <span class="stock-kpi-icon">📊</span>
-                        <span class="stock-kpi-label" style="font-size:0.68rem; font-weight:700; text-transform:uppercase; color:rgba(255,255,255,0.75);">Closing Book</span>
-                    </div>
-                    <div class="stock-kpi-val" id="kpi-val-closing" style="font-size:1.3rem; font-weight:800; font-family:var(--font-mono, monospace); color:#ffffff;">0</div>
-                    <div class="stock-kpi-sub" id="kpi-sub-closing" style="font-size:0.65rem; color:rgba(255,255,255,0.6);">Calculated Balance</div>
-                </div>
-                <div class="stock-kpi-card" id="kpi-card-physical" title="Audited safe room physical count and variance delta" style="background:linear-gradient(180deg, rgba(245, 158, 11, 0.08) 0%, #111622 100%); border:1px solid rgba(255,255,255,0.1); border-top:3px solid #f59e0b; border-radius:6px; padding:8px 10px; display:flex; flex-direction:column; gap:3px;">
-                    <div class="stock-kpi-header" style="display:flex; align-items:center; gap:5px;">
-                        <span class="stock-kpi-icon"><span class="ico ico-search" aria-hidden="true"></span></span>
-                        <span class="stock-kpi-label" style="font-size:0.68rem; font-weight:700; text-transform:uppercase; color:rgba(255,255,255,0.75);">Physical Count</span>
-                    </div>
-                    <div class="stock-kpi-val" id="kpi-val-physical" style="font-size:1.3rem; font-weight:800; font-family:var(--font-mono, monospace); color:#ffffff;">0</div>
-                    <div class="stock-kpi-sub" id="kpi-sub-physical" style="font-size:0.65rem; color:rgba(255,255,255,0.6);">Variance: 0</div>
-                </div>
-                <div class="stock-kpi-card" id="kpi-card-unallocated" title="New kits in stock ready for vehicle allocation" style="background:linear-gradient(180deg, rgba(16, 185, 129, 0.08) 0%, #111622 100%); border:1px solid rgba(255,255,255,0.1); border-top:3px solid #10b981; border-radius:6px; padding:8px 10px; display:flex; flex-direction:column; gap:3px;">
-                    <div class="stock-kpi-header" style="display:flex; align-items:center; gap:5px;">
-                        <span class="stock-kpi-icon">✨</span>
-                        <span class="stock-kpi-label" style="font-size:0.68rem; font-weight:700; text-transform:uppercase; color:rgba(255,255,255,0.75);">Unallocated</span>
-                    </div>
-                    <div class="stock-kpi-val" id="kpi-val-unallocated" style="font-size:1.3rem; font-weight:800; font-family:var(--font-mono, monospace); color:#ffffff;">0</div>
-                    <div class="stock-kpi-sub" id="kpi-sub-unallocated" style="font-size:0.65rem; color:rgba(255,255,255,0.6);">Ready for Line</div>
-                </div>
-            </div>
+        </header>
+
+        <!-- Phone only: how far the day has got -->
+        <div class="t-progress" role="img" id="dash-progress" aria-label="Progress of the day">
+            <span class="seg sub" id="dash-progress-sub"></span>
+            <span class="seg app" id="dash-progress-app"></span>
+            <span class="seg rev" id="dash-progress-rev"></span>
+            <span class="seg bad" id="dash-progress-bad"></span>
         </div>
 
-        <!-- 5-Stage Pipeline Flow Visualizer -->
-        <div class="pipeline-flow-container">
-            <div class="flow-title">
-                <span>🚀 End-to-End Ingestion &amp; Verification Pipeline</span>
-                <span class="flow-subtitle">Click any stage or press hotkey to execute</span>
+        <section class="t-counts" aria-label="Counts for this day">
+            <button type="button" class="t-count" onclick="switchNavTab(4); setWorkQueueFilter('PENDING');">
+                <span class="t-count-label">Waiting for review</span>
+                <span class="t-count-num tnum" id="kpi-review">0</span>
+                <span class="t-count-sub" id="kpi-context-review">All time 0</span>
+            </button>
+            <button type="button" class="t-count" onclick="switchNavTab(4); setWorkQueueFilter('APPROVED');">
+                <span class="t-count-label">Approved, not sent</span>
+                <span class="t-count-num tnum" id="kpi-approved">0</span>
+                <span class="t-count-sub" id="kpi-context-approved">All time 0</span>
+            </button>
+            <button type="button" class="t-count" onclick="switchNavTab(4); setWorkQueueFilter('SUBMITTED');">
+                <span class="t-count-label">On ITMS</span>
+                <span class="t-count-num tnum" id="kpi-submitted">0</span>
+                <span class="t-count-sub" id="kpi-context-submitted">All time 0</span>
+            </button>
+            <button type="button" class="t-count" id="dash-count-issues" onclick="switchNavTab(4); setWorkQueueFilter('ISSUES');">
+                <span class="t-count-label">Need fixing</span>
+                <span class="t-count-num tnum" id="kpi-issues">0</span>
+                <span class="t-count-sub" id="kpi-context-issues">Missing photo or plate conflict</span>
+            </button>
+            <button type="button" class="t-count" onclick="switchNavTab(2); switchItmsSubview('ORDERS');">
+                <span class="t-count-label">ITMS orders</span>
+                <span class="t-count-num tnum" id="kpi-orders">0</span>
+                <span class="t-count-sub" id="kpi-context-orders">0 pending</span>
+            </button>
+        </section>
+
+        <section class="t-steps-wrap" aria-labelledby="dash-steps-h">
+            <div class="t-steps-head">
+                <h2 id="dash-steps-h">Close the day in five steps</h2>
+                <button type="button" class="c-btn sm ghost" onclick="triggerPipeline('full_pipeline')" title="Read plates, then match pairs">
+                    {% icon "play" %} Read and match all <kbd>P</kbd>
+                </button>
             </div>
-            <div class="flow-stages-row">
-                <!-- Stage 1: Ingestion -->
-                <div class="stage-card" onclick="switchNavTab(3)" title="Click to view batches or upload photos">
-                    <span class="stage-card-num">Stage 1 <span class="hotkey">I</span></span>
-                    <span class="stage-card-title">📥 Ingestion</span>
-                    <span class="stage-card-count" id="flow-count-ingest">0</span>
-                    <span class="stage-card-sub">Evidence Photos</span>
-                </div>
-                <span class="stage-connector">➜</span>
+            <ol class="t-steps">
+                <li class="t-step" id="dash-step-1">
+                    <span class="t-step-name"><span class="t-step-n">1</span> Bring in photos</span>
+                    <span class="t-step-state"><span class="tnum" id="flow-count-ingest">0</span> photos in <span class="tnum" id="dash-step-batches">0</span> batches</span>
+                    <span class="t-step-actions">
+                        <button type="button" class="c-btn sm" data-cap="capture.upload" onclick="switchNavTab(3); openBatchUploadModal();">{% icon "upload" %} Add photos <kbd>I</kbd></button>
+                        <button type="button" class="c-btn sm ghost" data-cap="capture.upload pipeline.run" onclick="switchNavTab(3)">Open batches</button>
+                    </span>
+                </li>
+                <li class="t-step" id="dash-step-2">
+                    <span class="t-step-name"><span class="t-step-n">2</span> Match pairs</span>
+                    <span class="t-step-state"><span class="tnum" id="flow-count-pairs">0</span> front and rear pairs</span>
+                    <span class="t-step-actions">
+                        <button type="button" class="c-btn sm" onclick="triggerMatching()">{% icon "match" %} Match pairs <kbd>M</kbd></button>
+                    </span>
+                </li>
+                <li class="t-step" id="dash-step-3">
+                    <span class="t-step-name"><span class="t-step-n">3</span> Read plates</span>
+                    <span class="t-step-state"><span class="tnum" id="flow-count-vision">0</span> pairs read</span>
+                    <span class="t-step-actions">
+                        <button type="button" class="c-btn sm" onclick="triggerPipeline('vision')">{% icon "scan" %} Read plates</button>
+                    </span>
+                </li>
+                <li class="t-step" id="dash-step-4">
+                    <span class="t-step-name"><span class="t-step-n">4</span> Review</span>
+                    <span class="t-step-state"><span class="tnum" id="flow-count-review">0</span> pairs left to review</span>
+                    <span class="t-step-actions">
+                        <button type="button" class="c-btn sm" onclick="switchNavTab(4)">{% icon "review" %} Open Review <kbd>4</kbd></button>
+                    </span>
+                </li>
+                <li class="t-step" id="dash-step-5">
+                    <span class="t-step-name"><span class="t-step-n">5</span> Submit to ITMS</span>
+                    <span class="t-step-state"><span class="tnum" id="flow-count-submitted">0</span> on ITMS, <span class="tnum" id="dash-step-ready">0</span> ready to send</span>
+                    <span class="t-step-actions">
+                        <button type="button" class="c-btn sm" onclick="triggerBatchSubmit()">{% icon "send" %} Submit <kbd>B</kbd></button>
+                    </span>
+                </li>
+            </ol>
+        </section>
 
-                <!-- Stage 2: Association -->
-                <div class="stage-card" onclick="triggerMatching()" title="Click to run physical pair matching">
-                    <span class="stage-card-num">Stage 2 <span class="hotkey">M</span></span>
-                    <span class="stage-card-title">🔗 Association</span>
-                    <span class="stage-card-count" id="flow-count-pairs">0</span>
-                    <span class="stage-card-sub">Vehicle Pairs</span>
-                </div>
-                <span class="stage-connector">➜</span>
-
-                <!-- Stage 3: Vision Engine -->
-                <div class="stage-card" onclick="triggerPipeline('vision')" title="Click to run YOLOv8 Plate Detection & OCR">
-                    <span class="stage-card-num">Stage 3 <span class="hotkey">P</span></span>
-                    <span class="stage-card-title">🧠 Joint Vision</span>
-                    <span class="stage-card-count" id="flow-count-vision">0</span>
-                    <span class="stage-card-sub">Detected Plates</span>
-                </div>
-                <span class="stage-connector">➜</span>
-
-                <!-- Stage 4: Review Queue -->
-                <div class="stage-card" onclick="switchNavTab(4)" title="Click to review and approve pairs">
-                    <span class="stage-card-num">Stage 4 <span class="hotkey">4</span></span>
-                    <span class="stage-card-title">📋 Operator Review</span>
-                    <span class="stage-card-count" id="flow-count-review">0</span>
-                    <span class="stage-card-sub">Pending Approvals</span>
-                </div>
-                <span class="stage-connector">➜</span>
-
-                <!-- Stage 5: Finalized -->
-                <div class="stage-card" onclick="triggerBatchSubmit()" title="Click to submit approved batch to ITMS">
-                    <span class="stage-card-num">Stage 5 <span class="hotkey">B</span></span>
-                    <span class="stage-card-title">🚀 ITMS Finalized</span>
-                    <span class="stage-card-count" id="flow-count-submitted">0</span>
-                    <span class="stage-card-sub">Submitted Orders</span>
-                </div>
+        <section class="c-panel t-stock" id="dash-stock-kpi-section" aria-labelledby="dash-stock-h">
+            <div class="c-panel-head">
+                <h2 id="dash-stock-h">Plate stock</h2>
+                <button type="button" class="t-link" onclick="switchNavTab(5)">Open Plate stock {% icon "chevron-right" %}</button>
             </div>
-        </div>
+            <table class="c-table t-ledger">
+                <tbody>
+                    <tr id="kpi-card-opening">
+                        <th scope="row">Opening balance <span class="t-sub" id="kpi-sub-opening">Close of the previous day</span></th>
+                        <td class="tnum" id="kpi-val-opening">0</td>
+                    </tr>
+                    <tr id="kpi-card-received">
+                        <th scope="row">Received <span class="t-sub" id="kpi-sub-received">Deliveries into the bond</span></th>
+                        <td class="tnum" id="kpi-val-received">0</td>
+                    </tr>
+                    <tr id="kpi-card-dispatched">
+                        <th scope="row">Taken to the line <span class="t-sub" id="kpi-sub-dispatched">Scanned out for fitting</span></th>
+                        <td class="tnum" id="kpi-val-dispatched">0</td>
+                    </tr>
+                    <tr id="kpi-card-installed">
+                        <th scope="row">Installed <span class="t-sub" id="kpi-sub-installed">Orders and archive</span></th>
+                        <td class="tnum" id="kpi-val-installed">0</td>
+                    </tr>
+                    <tr id="kpi-card-closing" class="is-total">
+                        <th scope="row">Book balance <span class="t-sub" id="kpi-sub-closing">Calculated balance</span></th>
+                        <td class="tnum" id="kpi-val-closing">0</td>
+                    </tr>
+                    <tr id="kpi-card-physical">
+                        <th scope="row">Counted on the shelf <span class="t-sub t-hidden-sub" id="kpi-sub-physical">Variance: 0</span></th>
+                        <td class="tnum" id="kpi-val-physical">0</td>
+                    </tr>
+                    <tr id="dash-stock-diff-row" class="is-total">
+                        <th scope="row">Difference <span class="t-sub">Counted minus book</span></th>
+                        <td class="tnum" id="dash-stock-diff">0</td>
+                    </tr>
+                    <tr id="kpi-card-unallocated">
+                        <th scope="row">Not allocated to an order <span class="t-sub" id="kpi-sub-unallocated">Ready for the line</span></th>
+                        <td class="tnum" id="kpi-val-unallocated">0</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
 
-        <!-- 📱 Wireless Mobile Camera Connect & Live QR Code Section -->
-        <div class="dash-panel" id="dash-mobile-qr-section">
-            <div class="dash-panel-title dash-qr-title-row">
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <span style="font-size:1.15rem;">📱</span>
-                    <span style="font-weight:800; color:#ffffff;">Wireless Mobile Camera Connect</span>
-                    <span class="badge badge-yellow" id="dash-qr-hotspot-pill">Zero-Install Companion</span>
-                </div>
-                <div style="display:flex; align-items:center; gap:10px;">
-                    <select id="dash-mobile-ip-select" onchange="onDashboardMobileIpChanged(this.value)" class="dash-ip-select form-select">
-                        <option value="">Detecting interfaces...</option>
-                    </select>
-                    <button type="button" class="btn btn-secondary btn-sm" onclick="openMobileConnectModal()">
-                        <span class="ico ico-search" aria-hidden="true"></span> Full Setup Guide
-                    </button>
-                </div>
-            </div>
-
-            <div class="dash-qr-grid">
-                <!-- QR Code Canvas Box -->
-                <div class="dash-qr-canvas-box">
-                    <div id="dash-qr-canvas">
-                        <!-- Rendered dynamically by qrcode.min.js -->
-                    </div>
-                    <span class="dash-qr-prompt">Scan with Phone Camera</span>
-                </div>
-
-                <!-- Instructions, Direct URL & Workflow Info -->
-                <div class="dash-qr-info-column">
-                    <!-- Direct Link URL Box -->
-                    <div class="dash-direct-url-card">
-                        <div>
-                            <div class="dash-direct-url-label">DIRECT MOBILE COMPANION URL</div>
-                            <div class="dash-direct-url-text" id="dash-mobile-direct-url">http://127.0.0.1:8000/mobile/</div>
-                        </div>
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="copyDashMobileUrl()">
-                            📋 Copy URL
-                        </button>
-                    </div>
-
-                    <!-- Workflow Mode Badges & Benefits -->
-                    <div class="dash-qr-modes-grid">
-                        <div class="dash-mode-card">
-                            <div class="dash-mode-card-title">
-                                <span>🏭</span> On-Conveyor Mode (1-by-1)
-                            </div>
-                            <div class="dash-mode-card-desc">
-                                Guided Front ➔ Rear photo capture. Pairs immediately to preserve source of truth before dispatch.
-                            </div>
-                        </div>
-                        <div class="dash-mode-card">
-                            <div class="dash-mode-card-title">
-                                <span>🚶</span> Off-Conveyor Mode (U-Turn)
-                            </div>
-                            <div class="dash-mode-card-desc">
-                                Rapid yard walk down Rears (1..N) and back up Fronts (N..1). Auto-aligned by trajectory matcher.
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Real-Time Connected Phones & Batch Capacity Telemetry -->
-                    <div class="dash-mobile-telemetry-row">
-                        <div id="dash-mobile-connection-status" style="display:flex; align-items:center; gap:8px;">
-                            <span class="badge badge-yellow" id="dash-mobile-devices-pill">📱 0/2 Phones Connected</span>
-                            <span id="dash-mobile-device-names">(Waiting for scan)</span>
-                        </div>
-                        <span id="dash-mobile-photos-counter">
-                            📦 Active Batch: 0/200 photos (0 pairs)
-                        </span>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- 2-Column Command Center Grid -->
-        <div class="dashboard-grid-2col">
-            <!-- Left: Quick-Action Launchpad -->
-            <div class="dash-panel">
-                <div class="dash-panel-title">
-                    <span>⚡ Quick Workflow Launchpad</span>
-                    <span class="badge badge-secondary" style="border-color:rgba(255,255,255,0.2); color:#ffffff;">Operator Hotkeys</span>
-                </div>
-                <div class="launchpad-grid">
-                    <button type="button" class="launchpad-btn" onclick="triggerPipeline('full_pipeline')">
-                        <span class="launchpad-icon">🧠</span>
-                        <span class="launchpad-label">Run Vision <span class="hotkey">P</span></span>
-                        <span class="launchpad-sub">YOLOv8 + OCR</span>
-                    </button>
-                    <button type="button" class="launchpad-btn" onclick="triggerMatching()">
-                        <span class="launchpad-icon">🔗</span>
-                        <span class="launchpad-label">Match Pairs <span class="hotkey">M</span></span>
-                        <span class="launchpad-sub">Fuzzy correlation</span>
-                    </button>
-                    <button type="button" class="launchpad-btn" onclick="triggerSyncOrders()">
-                        <span class="launchpad-icon">📥</span>
-                        <span class="launchpad-label">Sync Orders <span class="hotkey">Y</span></span>
-                        <span class="launchpad-sub">stock.itms.ug</span>
-                    </button>
-                    <button type="button" class="launchpad-btn" onclick="triggerBatchSubmit()">
-                        <span class="launchpad-icon">🚀</span>
-                        <span class="launchpad-label">Batch Submit <span class="hotkey">B</span></span>
-                        <span class="launchpad-sub">Push all approved</span>
-                    </button>
-                    <button type="button" class="launchpad-btn" onclick="switchNavTab(3); openBatchUploadModal();">
-                        <span class="launchpad-icon">📷</span>
-                        <span class="launchpad-label">Add Photos <span class="hotkey">I</span></span>
-                        <span class="launchpad-sub">Batch Ingest</span>
-                    </button>
-                    <a data-cap="reports.export" href="/api/export/report/" class="launchpad-btn" style="text-decoration:none;">
-                        <span class="launchpad-icon">📊</span>
-                        <span class="launchpad-label">Export CSV <span class="hotkey">E</span></span>
-                        <span class="launchpad-sub">Shift report</span>
-                    </a>
-                </div>
-            </div>
-
-            <!-- Right: System Status & Telemetry -->
-            <div class="dash-panel">
-                <div class="dash-panel-title">
-                    <span>🛡️ System Telemetry &amp; Environment</span>
-                    <span class="badge badge-secondary" id="dash-db-badge" style="border-color:rgba(255,255,255,0.2); color:#ffffff;">{{ database_badge }}</span>
-                </div>
-                <div class="telemetry-list">
-                    <div class="telemetry-row">
-                        <span class="telemetry-key">Operating Mode</span>
-                        <span class="badge {% if dry_run %}badge-yellow{% else %}badge-red{% endif %}" id="dash-mode-badge" onclick="toggleDryRun()" style="cursor:pointer;">
-                            {% if dry_run %}● Simulation Mode (Safe){% else %}● LIVE ITMS SERVER{% endif %}
-                        </span>
-                    </div>
-                    <div class="telemetry-row">
-                        <span class="telemetry-key">ITMS Connection</span>
-                        <span class="telemetry-val" id="dash-itms-status">Checking...</span>
-                    </div>
-                    <div class="telemetry-row">
-                        <span class="telemetry-key">Active Operator</span>
-                        <span class="telemetry-val">👤 {{ current_user.username|default:"Operator" }}</span>
-                    </div>
-                    <div class="telemetry-row">
-                        <span class="telemetry-key">Current Shift Date</span>
-                        <span class="telemetry-val" id="dash-shift-date-val">Loading...</span>
-                    </div>
-                    <div class="telemetry-row">
-                        <span class="telemetry-key">Shift Batches</span>
-                        <span class="telemetry-val" id="dash-shift-batches-val">0 today (0 total)</span>
-                    </div>
-                    <div class="telemetry-row">
-                        <span class="telemetry-key">Shift Evidence Photos</span>
-                        <span class="telemetry-val" id="dash-shift-photos-val">0 today (0 total)</span>
-                    </div>
-                    <div class="telemetry-row">
-                        <span class="telemetry-key">Total Registry Orders</span>
-                        <span class="telemetry-val" id="dash-total-orders">{{ total_orders }}</span>
-                    </div>
-                    <div class="telemetry-row">
-                        <span class="telemetry-key">Evidence Vault</span>
-                        <span class="telemetry-val" id="dash-vault-status">Active (media/vault)</span>
-                    </div>
-                </div>
-            </div>
-        </div>
+        <footer class="t-foot">
+            <span id="dash-shift-photos-val">0 photos today (0 in all)</span>
+            <span id="dash-shift-batches-val">0 batches today (0 in all)</span>
+            <span>Data: <span id="dash-db-badge">{{ database_badge }}</span></span>
+            <a data-cap="reports.export" href="/api/export/report/" class="t-link">{% icon "download" %} Export day report (CSV)</a>
+        </footer>
     </div>
 </div>

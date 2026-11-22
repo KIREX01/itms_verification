@@ -1,1 +1,89 @@
-/* Redesign: today screen. Uses tokens and components from close.css. */
+/* Redesign: Today screen (#pane-dashboard). Uses tokens and components from close.css. */
+
+#pane-dashboard { background: var(--c-ground); color: var(--c-ink); }
+#pane-dashboard .c-page-inner { gap: 26px; }
+#pane-dashboard h2 { margin: 0; font-size: 18px; font-weight: 650; }
+
+/* Text-style link button */
+#pane-dashboard .t-link { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0; border: none; background: none;
+    font: inherit; font-size: 14px; color: var(--c-ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+#pane-dashboard .t-link:hover { color: var(--c-muted); }
+
+/* ---------- Five counts ---------- */
+#pane-dashboard .t-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); background: var(--c-surface);
+    border: 1px solid var(--c-line); border-radius: var(--r-lg); overflow: hidden; }
+#pane-dashboard .t-count { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 16px 18px; margin: 0;
+    border: none; border-right: 1px solid var(--c-line-soft); background: transparent; color: var(--c-ink); font: inherit;
+    text-align: left; cursor: pointer; min-height: 44px; }
+#pane-dashboard .t-count:last-child { border-right: none; }
+#pane-dashboard .t-count:hover { background: var(--c-line-soft); }
+#pane-dashboard .t-count:focus-visible { outline: 2px solid var(--c-ink); outline-offset: -2px; }
+#pane-dashboard .t-count-label { font-size: 14px; color: var(--c-muted); }
+#pane-dashboard .t-count-num { font-size: 30px; font-weight: 760; font-stretch: 105%; line-height: 1.1; }
+#pane-dashboard .t-count-sub { font-size: 13px; color: var(--c-muted); }
+#pane-dashboard .t-count.is-bad .t-count-label,
+#pane-dashboard .t-count.is-bad .t-count-num { color: var(--c-bad); }
+
+/* ---------- Progress bar (phone only) ---------- */
+#pane-dashboard .t-progress { display: none; height: 12px; border-radius: 6px; overflow: hidden; gap: 2px; background: var(--c-sunken); }
+#pane-dashboard .t-progress .seg { flex: 0 0 0; flex-basis: 0; }
+#pane-dashboard .t-progress .seg.sub { background: var(--c-ink); }
+#pane-dashboard .t-progress .seg.app { background: #6B7178; }
+#pane-dashboard .t-progress .seg.rev { background: var(--c-faint); }
+#pane-dashboard .t-progress .seg.bad { background: var(--c-bad); }
+
+/* ---------- Five steps ---------- */
+#pane-dashboard .t-steps-wrap { display: flex; flex-direction: column; gap: 12px; }
+#pane-dashboard .t-steps-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+#pane-dashboard .t-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+#pane-dashboard .t-step { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: var(--r-lg);
+    background: var(--c-surface); border: 1px solid var(--c-line); }
+#pane-dashboard .t-step.is-done { background: var(--c-line-soft); }
+#pane-dashboard .t-step.is-current { border-color: var(--c-ink); }
+#pane-dashboard .t-step-name { display: flex; align-items: center; gap: 8px; font-weight: 650; }
+#pane-dashboard .t-step-n { width: 24px; height: 24px; border-radius: 12px; flex: none; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 700; background: var(--c-sunken); color: var(--c-ink); }
+#pane-dashboard .t-step.is-done .t-step-n { background: var(--c-ink); color: #FFFFFF; }
+#pane-dashboard .t-step.is-current .t-step-n { background: var(--c-surface); box-shadow: inset 0 0 0 2px var(--c-ink); }
+#pane-dashboard .t-step-state { font-size: 14px; color: var(--c-muted); min-height: 40px; }
+#pane-dashboard .t-step-state .tnum { color: var(--c-ink); font-weight: 600; }
+#pane-dashboard .t-step-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+
+/* ---------- Plate stock ledger ---------- */
+#pane-dashboard .t-stock { overflow: hidden; max-width: 640px; width: 100%; }
+#pane-dashboard .t-ledger { font-size: 15px; }
+#pane-dashboard .t-ledger th { font-weight: 400; padding: 9px 18px; }
+#pane-dashboard .t-ledger td { text-align: right; padding: 9px 18px; white-space: nowrap; vertical-align: top;
+    color: var(--c-ink) !important; /* tab_stock.js writes dark-theme colours inline */ }
+#pane-dashboard .t-ledger tr:last-child th, #pane-dashboard .t-ledger tr:last-child td { border-bottom: none; }
+#pane-dashboard .t-ledger .t-sub { display: block; font-size: 13px; color: var(--c-muted) !important; }
+#pane-dashboard .t-ledger .t-hidden-sub { display: none; }
+#pane-dashboard .t-ledger tr.is-total th, #pane-dashboard .t-ledger tr.is-total td { font-weight: 700; }
+#pane-dashboard .t-ledger tr.is-bad th, #pane-dashboard .t-ledger tr.is-bad td,
+#pane-dashboard .t-ledger tr.is-bad .t-sub { color: var(--c-bad) !important; }
+
+/* ---------- Footer line ---------- */
+#pane-dashboard .t-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; font-size: 13px; color: var(--c-muted);
+    border-top: 1px solid var(--c-line); padding-top: 14px; }
+#pane-dashboard .t-foot .t-link { font-size: 13px; color: var(--c-muted); margin-left: auto; }
+
+/* ---------- Phone ---------- */
+@media (max-width: 640px) {
+    #pane-dashboard .c-page-inner { gap: 20px; }
+    #pane-dashboard .c-page-head h1 { font-size: 24px; }
+    #pane-dashboard .c-page-head .c-actions { width: 100%; }
+    #pane-dashboard .c-page-head .c-actions .c-btn { flex: 1 1 auto; }
+    #pane-dashboard .t-progress { display: flex; }
+    #pane-dashboard .t-progress.is-empty { display: none; }
+    #pane-dashboard .t-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #pane-dashboard .t-count { border-right: 1px solid var(--c-line-soft); border-bottom: 1px solid var(--c-line-soft); padding: 12px 14px; }
+    #pane-dashboard .t-count:nth-child(2n) { border-right: none; }
+    #pane-dashboard .t-count:last-child { grid-column: 1 / -1; border-bottom: none; }
+    #pane-dashboard .t-count-num { font-size: 26px; }
+    #pane-dashboard .t-steps { grid-template-columns: 1fr; }
+    #pane-dashboard .t-step-state { min-height: 0; }
+    #pane-dashboard .t-step-actions .c-btn { min-height: 44px; }
+    #pane-dashboard .t-steps-head .c-btn { min-height: 44px; }
+    #pane-dashboard .t-ledger th, #pane-dashboard .t-ledger td { padding: 9px 14px; }
+    #pane-dashboard .t-foot .t-link { margin-left: 0; min-height: 44px; }
+}

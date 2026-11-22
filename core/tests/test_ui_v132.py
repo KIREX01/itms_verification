@@ -83,7 +83,7 @@ class DateFirstLayoutTests(TestCase):
         for name in ("add", "edit", "delete", "view", "yes", "no", "alert", "calendar", "clock", "search"):
             self.assertTrue((STATIC / "icons" / f"{name}.svg").is_file(), name)
         self.assertTrue((STATIC / "icons" / "LICENSE").is_file())
-        css = (STATIC / "css" / "app_layout.css").read_text(encoding="utf-8")
+        css = (STATIC / "css" / "close.css").read_text(encoding="utf-8")
         self.assertIn(".ico-edit", css)
 
 

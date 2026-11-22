@@ -43,9 +43,9 @@ function renderDayBar() {
         let text = "";
         if (iso) {
             const d = new Date(`${iso}T12:00:00`);
-            text = d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+            text = d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
         }
-        label.textContent = text ? (info.is_today ? `${text} · Today` : text) : "";
+        label.textContent = text ? (info.is_today ? text : `${text} (past day)`) : "";
     }
     if (todayBtn) todayBtn.classList.toggle("is-today", !!info.is_today);
     const bar = document.getElementById("day-bar");

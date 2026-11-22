@@ -74,6 +74,13 @@ function setText(id, text) {
     if (el) el.innerText = text;
 }
 
+/** A line icon that takes the text colour: icon("review") -> <span class="ico ico-review"></span>. */
+function icon(name, extraClass = "") {
+    if (!/^[a-z0-9-]+$/.test(name || "")) return "";
+    return `<span class="ico ico-${name}${extraClass ? " " + extraClass : ""}" aria-hidden="true"></span>`;
+}
+window.icon = icon;
+
 function escapeHtml(str) {
     return String(str)
         .replace(/&/g, "&amp;")

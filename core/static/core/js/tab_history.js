@@ -1,8 +1,6 @@
 /**
- * ITMS CLOSING SYSTEM - TAB 5: HISTORY & AUDIT LOGS
- * High-Velocity Verification & Audit Trail Explorer
- * Features: Mobile Touch Cards, In-Memory Fast Filter & Search,
- * Centralized Shift Synchronization, Responsive Pagination.
+ * CLOSE Copilot - tab 8: History
+ * Every event of the working day: filter, search, pages, and the event dialog.
  */
 
 var currentHistoryFilter = "ALL";
@@ -43,6 +41,7 @@ function setHistoryFilter(filter) {
             (normalized === "OVERRIDES" && chipFilter === "OVERRIDE") ||
             (normalized === "ISSUES" && chipFilter === "FAILED");
         c.classList.toggle("active", matches);
+        c.setAttribute("aria-selected", matches ? "true" : "false");
     });
     // In-memory filter or backend fetch if backend filtering is preferred
     historyCurrentPage = 1;
@@ -70,7 +69,7 @@ function cycleHistoryDateScope() {
     const nextScope = (currentHistoryDateScope === "TODAY") ? "ALL" : "TODAY";
     setHistoryDateScope(nextScope);
     if (typeof showToast === "function") {
-        showToast(`Audit Scope: ${nextScope === "TODAY" ? "Today's Shift" : "All Time"}`, "info");
+        showToast(`History: ${nextScope === "TODAY" ? "this day" : "all days"}`, "info");
     }
 }
 
@@ -78,7 +77,7 @@ function onHistorySearchInput(query) {
     historySearchQuery = (query || "").trim().toLowerCase();
     const clearBtn = document.getElementById("btn-clear-history-search");
     if (clearBtn) {
-        clearBtn.style.display = historySearchQuery ? "block" : "none";
+        clearBtn.style.display = historySearchQuery ? "inline-flex" : "none";
     }
     historyCurrentPage = 1;
     applyHistoryFiltering();
@@ -103,11 +102,9 @@ function changeHistoryPage(delta) {
     if (targetPage >= 1 && targetPage <= totalPages) {
         historyCurrentPage = targetPage;
         renderHistoryData();
-        // Scroll to top of table or card container
-        const tableContainer = document.getElementById("history-table-container");
-        if (tableContainer) tableContainer.scrollTop = 0;
-        const cardsContainer = document.getElementById("history-mobile-cards-list");
-        if (cardsContainer) cardsContainer.scrollTop = 0;
+        // Back to the top of the list
+        const pane = document.getElementById("pane-history");
+        if (pane) pane.scrollTop = 0;
     }
 }
 
@@ -150,6 +147,54 @@ function applyHistoryFiltering() {
     });
 }
 
+/** The plain-English kind of an event and whether it is a problem. */
+function historyEventKind(item) {
+    const act = (item.action || "").toUpperCase();
+    const res = (item.result || "").toUpperCase();
+    const stat = (item.pair_status || "").toUpperCase();
+    const plt = (item.plate || "").toUpperCase();
+    const ord = (item.order_number || "").toUpperCase();
+    const isProblem = res === "FAILURE" || res === "FAILED" || res === "ISSUES" ||
+        stat === "CONFLICT" || stat === "FAILED" || stat === "INCOMPLETE" || stat === "UNREGISTERED";
+    let kind;
+    if (act.includes("STOCK") || act.includes("DELIVERY") || act.includes("LEDGER") || act.includes("EMAIL") ||
+        ord === "EMAIL_DISPATCH" || ord === "LEDGER_OVERRIDE" || plt.startsWith("SHIFT_")) kind = "Stock";
+    else if (act === "SUBMIT" || act === "SUBMIT_PAIR" || act === "ITMS_SUBMISSION" || stat === "SUBMITTED") kind = "Submission";
+    else if (act === "MANUAL_OVERRIDE" || act === "OPERATOR_OVERRIDE" || act === "OPERATOR_SWAP" ||
+        act === "MANUAL_PLATE_ASSIGN" || act === "ORDER_PRIOR_CORRECT" || act === "IMAGE_REPLACED") kind = "Override";
+    else if (act === "PAIR_APPROVAL" || act === "OPERATOR_APPROVE" || act === "APPROVE" || stat === "APPROVED") kind = "Approval";
+    else if (act.includes("FLAG")) kind = "Flag";
+    else if (act === "VERIFY_PAIR") kind = "Review";
+    else if (isProblem) kind = "Problem";
+    else {
+        const words = act.replace(/_/g, " ").toLowerCase().trim();
+        kind = words ? words.charAt(0).toUpperCase() + words.slice(1) : "Event";
+    }
+    return { kind, isProblem };
+}
+
+/** "2026-11-22 21:23:09" -> "21:23" (the list is one working day). */
+function historyTime(ts) {
+    const m = /(\d{1,2}:\d{2})(?::\d{2})?/.exec(ts || "");
+    return m ? m[1] : (ts || "");
+}
+
+/** Turn the stored audit message into calmer text. */
+function historyMessageText(msg) {
+    return String(msg || "")
+        .replace(/\s*\|\s*/g, ". ")
+        .replace(/\b([A-Z]{2,}(?:_[A-Z]+)+)\b/g, s => s.replace(/_/g, " ").toLowerCase())
+        .replace(/\b(?!(?:ITMS|PSV|PMO|GPS|BLE|MVR|VIN|OCR|CSV)\b)[A-Z]{3,}\b/g, s => s.toLowerCase())
+        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]️?/gu, "")
+        .trim();
+}
+
+function historyPlateHtml(plate) {
+    const p = String(plate || "").trim();
+    if (!p || p === "N/A" || /^SHIFT_/i.test(p) || !/\d/.test(p)) return "";
+    return `<span class="plate">${escapeHtml(p)}</span>`;
+}
+
 function renderHistoryData() {
     const totalItems = filteredHistoryEvents.length;
     const totalPages = Math.max(1, Math.ceil(totalItems / historyPageSize));
@@ -159,162 +204,55 @@ function renderHistoryData() {
     const endIdx = (historyPageSize >= 999999) ? totalItems : Math.min(startIdx + historyPageSize, totalItems);
     const pageItems = filteredHistoryEvents.slice(startIdx, endIdx);
 
-    // Update summary and pagination controls
     const elSummary = document.getElementById("history-pagination-summary");
     if (elSummary) {
-        if (totalItems === 0) {
-            elSummary.textContent = "Showing 0 events";
-        } else {
-            elSummary.textContent = `Showing ${startIdx + 1}–${endIdx} of ${totalItems} audit events`;
-        }
+        elSummary.textContent = totalItems === 0 ? "No events" : `${startIdx + 1} to ${endIdx} of ${totalItems}`;
     }
-
-    const elTotalBadge = document.getElementById("history-total-count-badge");
-    if (elTotalBadge) {
-        elTotalBadge.textContent = `${totalItems} Events Found`;
+    const elTotal = document.getElementById("history-total-count-badge");
+    if (elTotal) {
+        const all = allHistoryEvents.length;
+        elTotal.textContent = totalItems === all
+            ? `${all} event${all === 1 ? "" : "s"} on this day.`
+            : `${totalItems} of ${all} events on this day match.`;
     }
-
-    const elPageIndicator = document.getElementById("history-page-indicator");
-    if (elPageIndicator) {
-        elPageIndicator.textContent = `Page ${historyCurrentPage} of ${totalPages}`;
-    }
+    const elPage = document.getElementById("history-page-indicator");
+    if (elPage) elPage.textContent = `Page ${historyCurrentPage} of ${totalPages}`;
 
     const btnPrev = document.getElementById("btn-hist-prev");
     const btnNext = document.getElementById("btn-hist-next");
     if (btnPrev) btnPrev.disabled = (historyCurrentPage <= 1);
     if (btnNext) btnNext.disabled = (historyCurrentPage >= totalPages || totalItems === 0);
 
-    // 1. Render Desktop/Tablet Table
-    const tbody = document.getElementById("history-table-tbody");
-    if (tbody) {
-        if (pageItems.length === 0) {
-            const emptyHint = historySearchQuery
-                ? `No audit logs matching search '${escapeHtml(historySearchQuery)}'.`
-                : `No verification events in ${currentHistoryDateScope === "TODAY" ? "Today's shift" : "All Time"} matching '${escapeHtml(currentHistoryFilter)}'.`;
-            tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:45px 20px; color:var(--ug-text-dim); font-size:0.88rem;">${emptyHint}</td></tr>`;
-        } else {
-            tbody.innerHTML = pageItems.map(l => {
-                const todayBadge = l.is_today 
-                    ? `<span class="badge badge-green" style="font-size:0.55rem; padding:1px 5px; margin-left:4px; font-weight:800;">TODAY</span>`
-                    : "";
-                const resClass = l.result === "SUCCESS" ? "badge-green" : ((l.result === "REVIEW" || l.result === "ISSUES") ? "badge-yellow" : "badge-red");
-
-                // Dual evidence photos thumbnail cell
-                const fUrl = l.front_url || "";
-                const fThumb = l.front_thumb_url || fUrl;
-                const rUrl = l.rear_url || "";
-                const rThumb = l.rear_thumb_url || rUrl;
-                let photosCell = `<span style="color:var(--ug-text-dim); font-size:0.75rem;">--</span>`;
-
-                if (fThumb || rThumb) {
-                    const fImgHtml = fThumb 
-                        ? `<img src="${escapeHtml(fThumb)}" alt="Front" class="history-grid-thumb" title="Front Angle (Click to zoom)" onclick="if(typeof openLightbox==='function'){openLightbox('${escapeHtml(fUrl || fThumb)}');}else{window.open('${escapeHtml(fUrl || fThumb)}','_blank');} event.stopPropagation();" onerror="this.style.display='none';">`
-                        : "";
-                    const rImgHtml = rThumb 
-                        ? `<img src="${escapeHtml(rThumb)}" alt="Rear" class="history-grid-thumb" title="Rear Angle (Click to zoom)" onclick="if(typeof openLightbox==='function'){openLightbox('${escapeHtml(rUrl || rThumb)}');}else{window.open('${escapeHtml(rUrl || rThumb)}','_blank');} event.stopPropagation();" onerror="this.style.display='none';">`
-                        : "";
-                    photosCell = `<div class="history-grid-thumbs-wrap">${fImgHtml}${rImgHtml}</div>`;
-                }
-
-                return `
-                <tr onclick="openHistoryModal('${escapeHtml(String(l.id))}')" style="cursor:pointer;" title="Click to view complete audit trail">
-                    <td style="font-size:0.75rem; color:var(--ug-text-dim); font-family:var(--font-mono); white-space:nowrap;">${escapeHtml(l.timestamp)}</td>
-                    <td>
-                        <strong style="color:var(--ug-yellow); font-family:var(--font-mono); font-size:0.85rem;">${escapeHtml(l.plate)}</strong>
-                        ${todayBadge}
-                    </td>
-                    <td style="text-align:center;">${photosCell}</td>
-                    <td><span style="font-family:var(--font-mono); font-size:0.78rem; color:#94a3b8;">${escapeHtml(l.order_number)}</span></td>
-                    <td><span class="badge badge-muted" style="font-size:0.7rem; font-weight:700;">${escapeHtml(l.action)}</span></td>
-                    <td><span class="badge ${resClass}" style="font-size:0.7rem; font-weight:800;">${escapeHtml(l.result)}</span></td>
-                    <td style="font-size:0.8rem; color:#ffffff; font-weight:600;">${escapeHtml(l.operator_name || l.operator)}</td>
-                    <td style="font-size:0.8rem; color:#ffffff; max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(l.message)}</td>
-                </tr>`;
-            }).join("");
-        }
+    const list = document.getElementById("history-event-list");
+    if (!list) return;
+    if (pageItems.length === 0) {
+        const hint = historySearchQuery
+            ? `Nothing on this day matches "${escapeHtml(historySearchQuery)}".`
+            : (currentHistoryFilter === "ALL" ? "Nothing has happened on this day yet." : "Nothing of this kind on this day.");
+        list.innerHTML = `<li class="hi-empty muted">${hint}</li>`;
+        return;
     }
-
-    // 2. Render Mobile Touch Cards
-    const cardsContainer = document.getElementById("history-mobile-cards-list");
-    if (cardsContainer) {
-        if (pageItems.length === 0) {
-            cardsContainer.innerHTML = `
-                <div style="text-align:center; padding:35px 15px; color:var(--ug-text-dim); background:#141720; border:1px solid var(--ug-border); border-radius:8px;">
-                    <i class="fas fa-search" style="font-size:1.8rem; margin-bottom:8px; display:block; opacity:0.5;"></i>
-                    <span>No audit events found for selected filters.</span>
-                </div>`;
-        } else {
-            cardsContainer.innerHTML = pageItems.map(l => {
-                const todayBadge = l.is_today 
-                    ? `<span class="badge badge-green" style="font-size:0.55rem; padding:1px 4px; margin-left:4px;">TODAY</span>`
-                    : "";
-                const resClass = l.result === "SUCCESS" ? "badge-green" : ((l.result === "REVIEW" || l.result === "ISSUES") ? "badge-yellow" : "badge-red");
-
-                // Mobile evidence photos strip
-                const fUrl = l.front_url || "";
-                const fThumb = l.front_thumb_url || fUrl;
-                const rUrl = l.rear_url || "";
-                const rThumb = l.rear_thumb_url || rUrl;
-                let mobilePhotosHtml = "";
-
-                if (fThumb || rThumb) {
-                    const fCard = fThumb
-                        ? `<div class="history-card-photo-box" onclick="if(typeof openLightbox==='function'){openLightbox('${escapeHtml(fUrl || fThumb)}');}else{window.open('${escapeHtml(fUrl || fThumb)}','_blank');} event.stopPropagation();" title="Front Angle (Tap to zoom)">
-                               <span class="history-photo-tag">FRONT</span>
-                               <img src="${escapeHtml(fThumb)}" alt="Front" class="history-card-photo-img" onerror="this.parentElement.style.display='none';">
-                           </div>`
-                        : "";
-                    const rCard = rThumb
-                        ? `<div class="history-card-photo-box" onclick="if(typeof openLightbox==='function'){openLightbox('${escapeHtml(rUrl || rThumb)}');}else{window.open('${escapeHtml(rUrl || rThumb)}','_blank');} event.stopPropagation();" title="Rear Angle (Tap to zoom)">
-                               <span class="history-photo-tag">REAR</span>
-                               <img src="${escapeHtml(rThumb)}" alt="Rear" class="history-card-photo-img" onerror="this.parentElement.style.display='none';">
-                           </div>`
-                        : "";
-                    mobilePhotosHtml = `<div class="history-card-photos-strip">${fCard}${rCard}</div>`;
-                }
-
-                return `
-                <div class="history-card-item" onclick="openHistoryModal('${escapeHtml(String(l.id))}')" role="button" tabindex="0">
-                    <div class="history-card-header">
-                        <div style="display:flex; align-items:center;">
-                            <strong style="color:var(--ug-yellow); font-family:var(--font-mono); font-size:0.95rem;">${escapeHtml(l.plate)}</strong>
-                            ${todayBadge}
-                        </div>
-                        <div style="display:flex; align-items:center; gap:6px;">
-                            <span class="badge ${resClass}" style="font-size:0.7rem; font-weight:800;">${escapeHtml(l.result)}</span>
-                        </div>
-                    </div>
-                    ${mobilePhotosHtml}
-                    <div class="history-card-meta">
-                        <div>
-                            <span class="badge badge-muted" style="font-size:0.68rem; font-weight:700;">${escapeHtml(l.action)}</span>
-                            <span style="font-family:var(--font-mono); font-size:0.75rem; color:#94a3b8; margin-left:4px;">#${escapeHtml(l.order_number)}</span>
-                        </div>
-                        <div style="font-size:0.72rem; color:var(--ug-text-dim); font-family:var(--font-mono);">
-                            ${escapeHtml(l.timestamp)}
-                        </div>
-                    </div>
-                    <div class="history-card-msg">
-                        ${escapeHtml(l.message)}
-                    </div>
-                    <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.72rem; color:var(--ug-text-muted);">
-                        <span><i class="fas fa-user-circle" style="margin-right:4px;"></i>${escapeHtml(l.operator_name || l.operator)}</span>
-                        <span style="color:#38bdf8; font-weight:700;">Inspect Detail &rarr;</span>
-                    </div>
-                </div>`;
-            }).join("");
-        }
-    }
+    list.innerHTML = pageItems.map(l => {
+        const { kind, isProblem } = historyEventKind(l);
+        const id = escapeHtml(String(l.id));
+        const order = l.order_number && !["N/A", "Unlinked", ""].includes(l.order_number) && !/^(EMAIL_DISPATCH|LEDGER_OVERRIDE)$/.test(l.order_number)
+            ? `<span class="muted">Order ${escapeHtml(l.order_number)}</span>` : "";
+        const who = l.operator_name || (l.operator ? String(l.operator).split(" (")[0] : "") || "System";
+        return `
+            <li class="hi-row${isProblem ? " is-bad" : ""}">
+                <span class="hi-time tnum" title="${escapeHtml(l.timestamp || "")}">${escapeHtml(historyTime(l.timestamp))}</span>
+                <span class="hi-kind">${escapeHtml(kind)}</span>
+                <span class="hi-text">${historyPlateHtml(l.plate)}${order}<span class="hi-msg">${escapeHtml(historyMessageText(l.message))}</span></span>
+                <span class="hi-who">${escapeHtml(who)}</span>
+                <button type="button" class="c-btn ghost sm hi-open" onclick="openHistoryModal('${id}')" aria-label="Open event ${id}">Open</button>
+            </li>`;
+    }).join("");
 }
 
 async function fetchHistoryEvents() {
-    const tbody = document.getElementById("history-table-tbody");
-    const cardsContainer = document.getElementById("history-mobile-cards-list");
-    if (tbody) {
-        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:35px; color:var(--ug-text-muted);"><i class="fas fa-spinner fa-spin" style="margin-right:8px;"></i>Loading verification audit events...</td></tr>`;
-    }
-    if (cardsContainer) {
-        cardsContainer.innerHTML = `<div style="text-align:center; padding:25px; color:var(--ug-text-muted);"><i class="fas fa-spinner fa-spin" style="margin-right:8px;"></i>Loading events...</div>`;
+    const list = document.getElementById("history-event-list");
+    if (list && !allHistoryEvents.length) {
+        list.innerHTML = `<li class="hi-empty muted">Loading…</li>`;
     }
 
     try {
@@ -335,8 +273,8 @@ async function fetchHistoryEvents() {
         }
     } catch (err) {
         console.warn("History fetch error:", err);
-        if (tbody) {
-            tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:35px; color:#ef4444;"><i class="fas fa-exclamation-triangle" style="margin-right:8px;"></i>Failed to load audit events. Please check connection and click Refresh.</td></tr>`;
+        if (list) {
+            list.innerHTML = `<li class="hi-empty bad">Could not load the history. Check the connection, then refresh.</li>`;
         }
     }
 }
@@ -346,7 +284,7 @@ function openHistoryModal(logId) {
     if (!log) return;
     activeHistoryLog = log;
 
-    setText("hist-modal-title", `Verification Activity Log #${log.id}`);
+    setText("hist-modal-title", `Event ${log.id}`);
     setText("hist-modal-time", log.timestamp || "--");
     setText("hist-modal-operator", log.operator_name || (log.operator ? log.operator.split(" (")[0] : "Operator"));
     setText("hist-modal-email", log.operator_email || "");
@@ -361,7 +299,7 @@ function openHistoryModal(logId) {
     setText("hist-modal-plate", log.plate || "--");
     setText("hist-modal-order", log.order_number && log.order_number !== "N/A" ? `#${log.order_number} (${log.order_plate || ""})` : "Unlinked");
     setText("hist-modal-pair", log.pair_id ? `Pair #${log.pair_id} (${log.pair_status || ""})` : "None");
-    setText("hist-modal-token", log.simulated_token || "None (Standard Verification)");
+    setText("hist-modal-token", log.simulated_token || "None");
     setText("hist-modal-message", log.message || "--");
 
     // Evidence photos preview

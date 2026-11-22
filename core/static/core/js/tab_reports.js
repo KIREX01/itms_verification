@@ -1,5 +1,5 @@
 /**
- * ITMS CLOSING SYSTEM - TAB 7: REPORTS & TOTALS CONTROLLER
+ * CLOSE Copilot - tab 6: Reports
  * Fetches real-time system-wide statistics, date-driven order & plate lifecycle breakdowns,
  * warehouse inventory allocations, and shift productivity metrics.
  */
@@ -58,14 +58,11 @@ function onReportDateChanged(val) {
 
 function updateReportActiveShiftDisplay(activeShift) {
     if (!activeShift) return;
+    const label = activeShift.formatted_date ? `${activeShift.formatted_date} (${activeShift.suffix})` : (activeShift.display || activeShift.suffix || "");
     const badge = document.getElementById("report-active-shift-badge");
-    if (badge) {
-        badge.textContent = activeShift.formatted_date ? `${activeShift.formatted_date} (${activeShift.suffix})` : (activeShift.display || activeShift.suffix || "All Dates");
-    }
+    if (badge) badge.textContent = label;
     const focusBadge = document.getElementById("report-selected-date-badge");
-    if (focusBadge) {
-        focusBadge.textContent = `Focus: ${activeShift.formatted_date || activeShift.suffix || "Active"}`;
-    }
+    if (focusBadge) focusBadge.textContent = label;
 }
 
 // React immediately to global shift date changes
@@ -91,274 +88,184 @@ function toggleReportScope() {
         badge.className = `badge ${isToday ? "badge-yellow" : "badge-green"}`;
     }
     if (btn) {
-        btn.textContent = isToday ? "📅 Scope: Today [D]" : "📅 Scope: All [D]";
+        btn.textContent = isToday ? "This day" : "All days";
     }
 
     fetchReportTotals();
 }
 
+/** A plate number as a plate chip. */
+function reportPlateChip(item) {
+    const txt = item.display_plate || item.plate || "";
+    return txt ? `<span class="plate">${escapeHtml(txt)}</span>` : `<span class="muted">No plate</span>`;
+}
+
+function reportSetText(id, value) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value;
+}
+
+function reportKvRows(entries, emptyText) {
+    if (!entries.length) return `<tr><td class="muted" colspan="2">${escapeHtml(emptyText)}</td></tr>`;
+    return entries.map(([name, n]) => `<tr><th scope="row">${escapeHtml(name)}</th><td class="tnum">${escapeHtml(String(n))}</td></tr>`).join("");
+}
+
 function renderReportTotals(t) {
     if (!t) return;
 
-    // Header timestamp
-    const ts = document.getElementById("report-generated-timestamp");
-    if (ts) {
-        ts.textContent = `Generated: ${t.generated_at || "Now"} • Live database synchronized`;
-    }
+    reportSetText("report-generated-timestamp", t.generated_at ? `Updated ${t.generated_at}` : "Updated just now");
 
-    // Date-Driven Breakdown & Suffix Analysis
-    const dd = t.date_driven || {};
-    renderDateDrivenSection(dd);
+    // Where every plate of the day is (PO suffix date check)
+    renderDateDrivenSection(t.date_driven || {});
 
-    // KPI Summary
     const p = t.photos || {};
     const b = t.batches || {};
     const pr = t.pairs || {};
     const o = t.orders || {};
     const k = t.kits || {};
 
-    const elPhotosTotal = document.getElementById("report-val-photos-total");
-    if (elPhotosTotal) elPhotosTotal.textContent = p.total ?? 0;
+    reportSetText("report-val-photos-total", p.total ?? 0);
+    reportSetText("report-val-photos-breakdown", `Front ${p.front ?? 0}, rear ${p.rear ?? 0}, today ${p.today ?? 0}`);
+    reportSetText("report-val-batches-total", b.total ?? 0);
+    reportSetText("report-val-batches-today", `Today ${b.today ?? 0}, about ${b.avg_photos_per_batch ?? 0} photos each`);
+    reportSetText("report-val-pairs-total", pr.total ?? 0);
+    reportSetText("report-val-pairs-approved", `Approved ${pr.approved ?? 0}, submitted ${pr.submitted ?? 0}`);
+    reportSetText("report-val-orders-total", o.total ?? 0);
+    reportSetText("report-val-orders-active", `Active ${o.active ?? 0}, archive ${o.archive ?? 0}`);
+    reportSetText("report-val-kits-total", k.total ?? 0);
+    reportSetText("report-val-kits-unallocated", `New ${k.new_unallocated ?? 0} (${k.unallocated_pct || "0%"})`);
 
-    const elPhotosBd = document.getElementById("report-val-photos-breakdown");
-    if (elPhotosBd) elPhotosBd.textContent = `Front: ${p.front ?? 0} │ Rear: ${p.rear ?? 0} │ Today: ${p.today ?? 0}`;
+    // Installation kits
+    reportSetText("report-kits-new-count", k.new_unallocated ?? 0);
+    reportSetText("report-kits-new-pct", `(${k.unallocated_pct || "0%"})`);
+    reportSetText("report-kits-alloc-count", k.allocated ?? 0);
+    reportSetText("report-kits-inst-count", k.installed ?? 0);
 
-    const elBatchesTotal = document.getElementById("report-val-batches-total");
-    if (elBatchesTotal) elBatchesTotal.textContent = b.total ?? 0;
-
-    const elBatchesToday = document.getElementById("report-val-batches-today");
-    if (elBatchesToday) elBatchesToday.textContent = `Today: ${b.today ?? 0} batches (${b.avg_photos_per_batch ?? 0} avg photos)`;
-
-    const elPairsTotal = document.getElementById("report-val-pairs-total");
-    if (elPairsTotal) elPairsTotal.textContent = pr.total ?? 0;
-
-    const elPairsApp = document.getElementById("report-val-pairs-approved");
-    if (elPairsApp) elPairsApp.textContent = `Approved: ${pr.approved ?? 0} │ Submitted: ${pr.submitted ?? 0}`;
-
-    const elOrdersTotal = document.getElementById("report-val-orders-total");
-    if (elOrdersTotal) elOrdersTotal.textContent = o.total ?? 0;
-
-    const elOrdersActive = document.getElementById("report-val-orders-active");
-    if (elOrdersActive) elOrdersActive.textContent = `Active: ${o.active ?? 0} │ Archive: ${o.archive ?? 0}`;
-
-    const elKitsTotal = document.getElementById("report-val-kits-total");
-    if (elKitsTotal) elKitsTotal.textContent = k.total ?? 0;
-
-    const elKitsUnalloc = document.getElementById("report-val-kits-unallocated");
-    if (elKitsUnalloc) elKitsUnalloc.textContent = `New: ${k.new_unallocated ?? 0} (${k.unallocated_pct || "0%"})`;
-
-    // Kits Section
-    const elKitsNewCount = document.getElementById("report-kits-new-count");
-    if (elKitsNewCount) elKitsNewCount.textContent = k.new_unallocated ?? 0;
-
-    const elKitsNewPct = document.getElementById("report-kits-new-pct");
-    if (elKitsNewPct) elKitsNewPct.textContent = `(${k.unallocated_pct || "0%"})`;
-
-    const elKitsAlloc = document.getElementById("report-kits-alloc-count");
-    if (elKitsAlloc) elKitsAlloc.textContent = k.allocated ?? 0;
-
-    const elKitsInst = document.getElementById("report-kits-inst-count");
-    if (elKitsInst) elKitsInst.textContent = k.installed ?? 0;
-
-    // Warehouse Table
     const tbodyWh = document.getElementById("report-warehouses-tbody");
     if (tbodyWh) {
         const warehouses = k.warehouses || [];
         if (warehouses.length === 0) {
-            tbodyWh.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:12px; color:#64748b;">No installation kits currently stored in local database.</td></tr>`;
+            tbodyWh.innerHTML = `<tr><td colspan="5" class="muted">No installation kits in stock yet.</td></tr>`;
         } else {
             tbodyWh.innerHTML = warehouses.map(w => `
-                <tr style="border-bottom:1px solid #1e293b;">
-                    <td style="padding:6px 10px; font-weight:600; color:#e2e8f0;">${escapeHtml(w.warehouse || "—")}</td>
-                    <td style="padding:6px 10px; text-align:center; font-weight:700;">${w.total || 0}</td>
-                    <td style="padding:6px 10px; text-align:center; color:#22c55e; font-weight:700;">${w.new || 0}</td>
-                    <td style="padding:6px 10px; text-align:center; color:#eab308; font-weight:700;">${w.allocated || 0}</td>
-                    <td style="padding:6px 10px; text-align:center; color:#3b82f6; font-weight:700;">${w.installed || 0}</td>
-                </tr>
-            `).join("");
+                <tr>
+                    <th scope="row">${escapeHtml(w.warehouse || "Not set")}</th>
+                    <td class="tnum">${w.total || 0}</td>
+                    <td class="tnum">${w.new || 0}</td>
+                    <td class="tnum">${w.allocated || 0}</td>
+                    <td class="tnum">${w.installed || 0}</td>
+                </tr>`).join("");
         }
     }
 
-    // Queue Section
-    const elQueueApp = document.getElementById("report-queue-approved");
-    if (elQueueApp) elQueueApp.textContent = pr.approved ?? 0;
+    // Review queue
+    reportSetText("report-queue-approved", pr.approved ?? 0);
+    reportSetText("report-queue-submitted", pr.submitted ?? 0);
+    reportSetText("report-queue-pending", pr.pending_review ?? 0);
+    reportSetText("report-queue-incomplete", pr.incomplete ?? 0);
+    reportSetText("report-queue-conflicts", pr.conflict ?? 0);
+    reportSetText("report-queue-failed", pr.failed ?? 0);
+    reportSetText("report-queue-manual", pr.manual_overrides ?? 0);
+    reportSetText("report-queue-success-rate", `${pr.submission_success_rate || "100%"} sent without error`);
+    // Problem rows turn red only when they hold something.
+    ["report-queue-incomplete", "report-queue-conflicts", "report-queue-failed"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el && el.parentElement) el.parentElement.classList.toggle("is-bad", Number(el.textContent) > 0);
+    });
 
-    const elQueueSub = document.getElementById("report-queue-submitted");
-    if (elQueueSub) elQueueSub.textContent = pr.submitted ?? 0;
-
-    const elQueuePend = document.getElementById("report-queue-pending");
-    if (elQueuePend) elQueuePend.textContent = pr.pending_review ?? 0;
-
-    const elQueueIncomp = document.getElementById("report-queue-incomplete");
-    if (elQueueIncomp) elQueueIncomp.textContent = pr.incomplete ?? 0;
-
-    const elQueueConf = document.getElementById("report-queue-conflicts");
-    if (elQueueConf) elQueueConf.textContent = pr.conflict ?? 0;
-
-    const elQueueFail = document.getElementById("report-queue-failed");
-    if (elQueueFail) elQueueFail.textContent = pr.failed ?? 0;
-
-    const elQueueMan = document.getElementById("report-queue-manual");
-    if (elQueueMan) elQueueMan.textContent = pr.manual_overrides ?? 0;
-
-    const elQueueRate = document.getElementById("report-queue-success-rate");
-    if (elQueueRate) elQueueRate.textContent = `${pr.submission_success_rate || "100%"} Success Rate`;
-
-    // Shift Section
-    const elShiftPhotos = document.getElementById("report-shift-photos");
-    if (elShiftPhotos) elShiftPhotos.textContent = p.today ?? 0;
-
-    const elShiftPairs = document.getElementById("report-shift-pairs");
-    if (elShiftPairs) elShiftPairs.textContent = pr.today ?? 0;
-
-    const elShiftApp = document.getElementById("report-shift-approved");
-    if (elShiftApp) elShiftApp.textContent = pr.today_approved ?? 0;
-
-    const elShiftSub = document.getElementById("report-shift-submitted");
-    if (elShiftSub) elShiftSub.textContent = pr.today_submitted ?? 0;
-
-    // Hardware Section
+    // This day
+    reportSetText("report-shift-photos", p.today ?? 0);
+    reportSetText("report-shift-pairs", pr.today ?? 0);
+    reportSetText("report-shift-approved", pr.today_approved ?? 0);
+    reportSetText("report-shift-submitted", pr.today_submitted ?? 0);
     const hw = t.hardware || {};
-    const elHwPlates = document.getElementById("report-hw-plates");
-    if (elHwPlates) elHwPlates.textContent = `${hw.front_plates ?? 0} Front / ${hw.rear_plates ?? 0} Rear`;
-
-    const elHwTrackers = document.getElementById("report-hw-trackers");
-    if (elHwTrackers) elHwTrackers.textContent = `${hw.gps_trackers ?? 0} GPS / ${hw.ble_trackers ?? 0} BLE`;
+    reportSetText("report-hw-plates", `${hw.front_plates ?? 0} front, ${hw.rear_plates ?? 0} rear`);
+    reportSetText("report-hw-trackers", `${hw.gps_trackers ?? 0} GPS, ${hw.ble_trackers ?? 0} beacons`);
 }
 
 function renderDateDrivenSection(dd) {
     if (!dd) return;
 
-    // 1. Populate/Sync Select Dropdown
+    // Day picker from older layouts, if one is still on the page
     const select = document.getElementById("report-date-select");
     if (select && dd.available_dates && dd.available_dates.length > 0) {
-        const currVal = dd.selected_date_suffix || "ALL";
-        // Only re-populate if count changed or empty
         if (select.options.length <= 1) {
-            select.innerHTML = `<option value="ALL">All Work Dates</option>` +
-                dd.available_dates.map(d => `
-                    <option value="${d.suffix}">${escapeHtml(d.label)} (${d.order_count} orders)</option>
-                `).join("");
+            select.innerHTML = `<option value="ALL">All work dates</option>` +
+                dd.available_dates.map(d => `<option value="${escapeHtml(d.suffix)}">${escapeHtml(d.label)} (${d.order_count} orders)</option>`).join("");
         }
-        select.value = currVal;
+        select.value = dd.selected_date_suffix || "ALL";
     }
 
-    // 2. Selected Date & Active Shift Badges
-    const elDateBadge = document.getElementById("report-selected-date-badge");
-    const elActiveShiftBadge = document.getElementById("report-active-shift-badge");
+    // PO suffix date verification
     const suf = dd.selected_date_suffix || "ALL";
-    const fmt = dd.selected_date_formatted || "All Dates";
-    if (elDateBadge) {
-        elDateBadge.textContent = `Focus: ${fmt} (${suf})`;
-    }
-    if (elActiveShiftBadge) {
-        elActiveShiftBadge.textContent = `${fmt} (${suf})`;
-    }
+    const fmt = dd.selected_date_formatted || "All dates";
+    reportSetText("report-selected-date-badge", `${fmt} (${suf})`);
+    reportSetText("report-active-shift-badge", `${fmt} (${suf})`);
+    const nOrders = dd.total_orders_for_date ?? 0;
+    const ordersWord = `${nOrders} order${nOrders === 1 ? "" : "s"}`;
+    reportSetText("report-po-check", dd.is_all_dates
+        ? `All work dates: ${ordersWord} in total.`
+        : `Order dates checked against the PO suffix ${suf}: ${ordersWord} for ${fmt}.`);
 
-    // 3. Category 1: Installed
+    // Installed, on the archive
     const inst = dd.installed_archive || {};
-    const elCat1Count = document.getElementById("report-cat1-count");
-    if (elCat1Count) elCat1Count.textContent = inst.count ?? 0;
-
-    const elCat1Pct = document.getElementById("report-cat1-pct");
-    if (elCat1Pct) elCat1Pct.textContent = inst.percentage || "0%";
-
-    const elCat1Officers = document.getElementById("report-cat1-officers");
-    if (elCat1Officers) {
-        const officerEntries = Object.entries(inst.officers || {});
-        if (officerEntries.length === 0) {
-            elCat1Officers.textContent = "Verified Officers: None recorded";
-        } else {
-            elCat1Officers.textContent = "Officers: " + officerEntries.slice(0, 3).map(([k, v]) => `${k} (${v})`).join(", ");
-        }
+    reportSetText("report-cat1-count", inst.count ?? 0);
+    reportSetText("report-cat1-pct", inst.percentage || "0%");
+    const officersEl = document.getElementById("report-cat1-officers");
+    if (officersEl) {
+        const officers = Object.entries(inst.officers || {}).sort((a, b) => b[1] - a[1]);
+        officersEl.innerHTML = reportKvRows(officers, "No installations recorded yet.");
     }
 
-    // 4. Category 2: Pending Installation
+    // Not installed yet, by stage
     const pend = dd.pending_orders || {};
-    const elCat2Count = document.getElementById("report-cat2-count");
-    if (elCat2Count) elCat2Count.textContent = pend.count ?? 0;
-
-    const elCat2Pct = document.getElementById("report-cat2-pct");
-    if (elCat2Pct) elCat2Pct.textContent = pend.percentage || "0%";
-
-    const elCat2Stages = document.getElementById("report-cat2-stages");
-    const elStagesPills = document.getElementById("report-cat2-stages-pills");
+    reportSetText("report-cat2-count", pend.count ?? 0);
+    reportSetText("report-cat2-pct", pend.percentage || "0%");
     const stageEntries = Object.entries(pend.stages || {});
-    if (elCat2Stages) {
-        if (stageEntries.length === 0) {
-            elCat2Stages.textContent = "Stages: None pending";
-        } else {
-            elCat2Stages.textContent = "Stages: " + stageEntries.map(([k, v]) => `${k} (${v})`).join(", ");
-        }
-    }
-    if (elStagesPills) {
-        if (stageEntries.length === 0) {
-            elStagesPills.innerHTML = `<span class="badge badge-dark" style="font-size:0.75rem; padding:2px 8px; color:#94a3b8;">No pending stages</span>`;
-        } else {
-            elStagesPills.innerHTML = stageEntries.map(([st, cnt]) => `
-                <span class="badge badge-yellow" style="font-size:0.72rem; padding:2px 6px; font-weight:700; color:#000000 !important; background:#fde047 !important; display:inline-flex; align-items:center; gap:4px;">
-                    <span>${escapeHtml(st)}:</span>
-                    <strong>${cnt}</strong>
-                </span>
-            `).join("");
-        }
-    }
+    reportSetText("report-cat2-stages", stageEntries.map(([k, v]) => `${k} (${v})`).join(", "));
+    const stagesEl = document.getElementById("report-cat2-stages-pills");
+    if (stagesEl) stagesEl.innerHTML = reportKvRows(stageEntries, "Nothing waiting to be installed.");
 
-    // 5. Category 3: Unallocated Plates
+    // On the line, not on an order (found by elimination)
     const unalloc = dd.unallocated_plates || {};
-    const elCat3Count = document.getElementById("report-cat3-count");
-    if (elCat3Count) elCat3Count.textContent = unalloc.total_count ?? 0;
+    reportSetText("report-cat3-count", unalloc.total_count ?? 0);
+    const recon = dd.stock_reconciliation || {};
+    const disp = (recon.floor_operations || {}).dispatched_count ?? 0;
+    reportSetText("report-cat3-breakdown", disp > 0
+        ? `${disp} taken to the line, less ${inst.count ?? 0} installed and ${pend.count ?? 0} not installed yet`
+        : "Found by elimination");
 
-    const elCat3Breakdown = document.getElementById("report-cat3-breakdown");
-    if (elCat3Breakdown) {
-        const recon = dd.stock_reconciliation || {};
-        const floor = recon.floor_operations || {};
-        const disp = floor.dispatched_count ?? 0;
-        if (disp > 0) {
-            elCat3Breakdown.textContent = `Elimination: ${disp} Out − ${inst.count ?? 0} Arch − ${pend.count ?? 0} Pend = ${unalloc.total_count ?? 0} Unallocated`;
-        } else {
-            elCat3Breakdown.textContent = `${unalloc.total_count ?? 0} floor unallocated discrepancy`;
-        }
-    }
-
-    // Spiked Undispatched Plates Detection & Alert Badge
+    // Plates on an order that never left the safe room
     const spiked = dd.spiked_undispatched || {};
     const spikedCount = spiked.total_count !== undefined ? spiked.total_count : (spiked.items || []).length;
     const cat3Badge = document.getElementById("report-cat3-badge");
     if (cat3Badge) {
         if (spikedCount > 0) {
-            cat3Badge.textContent = `⚠️ ${spikedCount} Spiked Undispatched`;
-            cat3Badge.className = "badge badge-warning";
-            cat3Badge.style.cursor = "pointer";
-            cat3Badge.onclick = () => downloadReportCsv('scanned_vs_skipped');
-            cat3Badge.title = "Click to download Scanned vs Skipped Discrepancy CSV";
+            cat3Badge.innerHTML = `<button type="button" class="rp-linkbtn" title="Download the scanned and skipped spreadsheet">${spikedCount} on an order but never taken out of the safe room</button>`;
+            cat3Badge.querySelector("button").onclick = () => downloadReportCsv("scanned_vs_skipped");
         } else {
-            cat3Badge.textContent = "Missing from Orders";
-            cat3Badge.className = "badge badge-red";
-            cat3Badge.onclick = null;
+            cat3Badge.textContent = "";
         }
     }
 
-    // 6. Category 4: Scanned vs Skipped Problem Identifier
+    // Scanned and skipped
     const sc = dd.scanned_vs_skipped || {};
-    const elSkippedCount = document.getElementById("report-skipped-count");
-    if (elSkippedCount) elSkippedCount.textContent = sc.total_skipped ?? 0;
+    reportSetText("report-skipped-count", sc.total_skipped ?? 0);
+    reportSetText("report-scanned-vs-skipped-ratio", `${sc.total_scanned ?? 0} scanned`);
+    reportSetText("report-scanned-vs-skipped-desc",
+        `${sc.total_scanned ?? 0} scanned: ${sc.camera_scanned ?? 0} by camera, ${sc.dispatch_scanned ?? 0} out of the safe room.`);
+    reportSetText("report-skipped-breakdown",
+        `Missing from safe room: ${sc.skipped_dispatch_count ?? 0}. Missing photos: ${sc.skipped_camera_count ?? 0}.`);
+    const skippedN = sc.total_skipped ?? 0;
+    reportSetText("report-skipped-table-count", skippedN > 0 ? `${skippedN} skipped` : "");
 
-    const elScannedRatio = document.getElementById("report-scanned-vs-skipped-ratio");
-    if (elScannedRatio) elScannedRatio.textContent = `${sc.total_scanned ?? 0} Scanned`;
-
-    const elScannedDesc = document.getElementById("report-scanned-vs-skipped-desc");
-    if (elScannedDesc) elScannedDesc.textContent = `Scanned: ${sc.total_scanned ?? 0} (${sc.camera_scanned ?? 0} Camera, ${sc.dispatch_scanned ?? 0} Dispatch)`;
-
-    const elSkippedBd = document.getElementById("report-skipped-breakdown");
-    if (elSkippedBd) {
-        elSkippedBd.textContent = `Missing Safe-Room: ${sc.skipped_dispatch_count ?? 0} • Missing Photos: ${sc.skipped_camera_count ?? 0}`;
-    }
-
-    const elSkippedTableCount = document.getElementById("report-skipped-table-count");
-    if (elSkippedTableCount) {
-        elSkippedTableCount.textContent = `${sc.total_skipped ?? 0} discrepancies`;
-    }
+    // Problems show in red only when there is something to act on.
+    const unallocN = Number(unalloc.total_count ?? 0);
+    [["report-cat3-count", unallocN], ["report-skipped-count", Number(skippedN)]].forEach(([id, n]) => {
+        const cat = document.getElementById(id)?.closest(".rp-cat");
+        if (cat) cat.classList.toggle("is-bad", n > 0);
+    });
+    document.getElementById("rp-un-h")?.classList.toggle("bad", unallocN > 0);
 
     cachedUnallocatedItems = unalloc.items || [];
     renderUnallocatedTable(cachedUnallocatedItems);
@@ -367,43 +274,39 @@ function renderDateDrivenSection(dd) {
     renderSkippedTable(cachedSkippedItems);
 }
 
+const REPORT_UNALLOC_SOURCE = {
+    PAIR_LINK_FAILED: "Photo pair not linked to an order",
+    DISPATCH_UNALLOCATED: "Taken to the line, no order",
+};
+
 function renderUnallocatedTable(items) {
     const tbody = document.getElementById("report-unallocated-tbody");
     if (!tbody) return;
+    const more = document.getElementById("report-unallocated-more");
 
     if (!items || items.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:14px; color:#64748b;">No unallocated plates detected. All plates matched to active orders or completed archive.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="4" class="muted">None. Every plate taken to the line is on an order or on the archive.</td></tr>`;
+        if (more) more.hidden = true;
         return;
     }
 
     tbody.innerHTML = items.slice(0, 100).map(item => {
-        const isPair = (item.source === "PAIR_LINK_FAILED");
-        const isDispatched = (item.source === "DISPATCH_UNALLOCATED");
-        const badgeClass = isPair ? "badge-red" : (isDispatched ? "badge-red" : "badge-yellow");
-        const badgeLabel = isPair ? "PAIR LINK FAILED" : (isDispatched ? "UNALLOCATED FLOOR" : "DISCREPANCY");
-        const sourceId = isPair ? `Pair #${item.source_id}` : (item.source_id || "Shift Out");
-
+        const label = REPORT_UNALLOC_SOURCE[item.source] || "Does not match";
+        const sourceId = item.source === "PAIR_LINK_FAILED" ? `Pair ${item.source_id}` : (item.source_id || "");
+        const reason = item.reason ? `<span class="rp-note">${escapeHtml(item.reason)}</span>` : "";
         return `
-            <tr style="border-bottom:1px solid #1e293b;">
-                <td style="padding:6px 10px; font-weight:700; color:#f8fafc;">
-                    <span class="badge ${badgeClass}" style="margin-right:6px; font-size:0.7rem;">${badgeLabel}</span>
-                    <span>${escapeHtml(item.display_plate || item.plate)}</span>
-                </td>
-                <td style="padding:6px 10px; color:#cbd5e1; font-family:monospace; font-size:0.8rem;">
-                    ${escapeHtml(sourceId)}
-                </td>
-                <td style="padding:6px 10px; color:#94a3b8; font-size:0.78rem;">
-                    ${escapeHtml(item.reason || "—")}
-                </td>
-                <td style="padding:6px 10px; color:#e2e8f0; font-size:0.8rem;">
-                    ${escapeHtml(item.warehouse || item.status || "—")}
-                </td>
-                <td style="padding:6px 10px; color:#64748b; font-size:0.78rem;">
-                    ${escapeHtml(item.date || "—")}
-                </td>
-            </tr>
-        `;
+            <tr>
+                <td>${reportPlateChip(item)}</td>
+                <td><span class="bad">${escapeHtml(label)}</span>${sourceId ? `<span class="rp-note">${escapeHtml(sourceId)}</span>` : ""}${reason}</td>
+                <td>${escapeHtml(item.warehouse || item.status || "")}</td>
+                <td class="tnum muted">${escapeHtml(item.date || "")}</td>
+            </tr>`;
     }).join("");
+
+    if (more) {
+        more.hidden = items.length <= 100;
+        more.textContent = `Showing 100 of ${items.length}. Download the CSV for all of them.`;
+    }
 }
 
 function filterUnallocatedTable(query) {
@@ -424,41 +327,33 @@ function filterUnallocatedTable(query) {
     renderUnallocatedTable(filtered);
 }
 
+const REPORT_SKIP_LABEL = {
+    SKIPPED_SAFE_ROOM_SCAN: "Not scanned out of the safe room",
+    SKIPPED_CAMERA_PHOTOS: "No photos taken",
+};
+
 function renderSkippedTable(items) {
     const tbody = document.getElementById("report-skipped-tbody");
     if (!tbody) return;
 
     if (!items || items.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:14px; color:#64748b;">No operational discrepancies detected. All orders properly scanned with photos and safe-room dispatches.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" class="muted">Nothing skipped. Every plate was scanned out of the safe room and photographed.</td></tr>`;
         return;
     }
 
     tbody.innerHTML = items.slice(0, 100).map(item => {
-        const badgeClass = item.problem_class || "badge-warning";
-        const badgeLabel = item.problem_badge || "⚠️ Discrepancy";
-
+        const label = REPORT_SKIP_LABEL[item.problem_type]
+            || String(item.problem_badge || "Skipped").replace(/[^\p{L}\p{N}\s.,()-]/gu, "").trim();
+        const order = item.order_number && item.order_number !== "—" ? item.order_number : "No order";
+        const vin = item.vin && item.vin !== "—" ? item.vin : "";
         return `
-            <tr style="border-bottom:1px solid #1e293b;">
-                <td style="padding:6px 10px; font-weight:700; color:#f8fafc;">
-                    <span class="badge ${badgeClass}" style="margin-right:6px; font-size:0.7rem;">${badgeLabel}</span>
-                    <span>${escapeHtml(item.display_plate || item.plate)}</span>
-                </td>
-                <td style="padding:6px 10px; color:#cbd5e1; font-family:monospace; font-size:0.8rem;">
-                    <div>${escapeHtml(item.order_number || "—")}</div>
-                    <div style="font-size:0.75rem; color:#94a3b8;">${escapeHtml(item.stage || "—")}</div>
-                </td>
-                <td style="padding:6px 10px; color:#f59e0b; font-size:0.78rem;">
-                    ${escapeHtml(item.reason || "—")}
-                </td>
-                <td style="padding:6px 10px; color:#e2e8f0; font-size:0.8rem;">
-                    <div>${escapeHtml(item.vin || "—")}</div>
-                    <div style="font-size:0.75rem; color:#64748b;">${escapeHtml(item.warehouse || "AGM")}</div>
-                </td>
-                <td style="padding:6px 10px; color:#38bdf8; font-size:0.78rem; font-weight:600;">
-                    ${escapeHtml(item.action_required || "—")}
-                </td>
-            </tr>
-        `;
+            <tr>
+                <td>${reportPlateChip(item)}</td>
+                <td>${escapeHtml(order)}<span class="rp-note">${escapeHtml(item.stage || "")}</span></td>
+                <td><span class="bad">${escapeHtml(label)}</span><span class="rp-note">${escapeHtml(item.reason || "")}</span></td>
+                <td>${escapeHtml(vin)}<span class="rp-note">${escapeHtml(item.warehouse || "")}</span></td>
+                <td>${escapeHtml(item.action_required || "")}</td>
+            </tr>`;
     }).join("");
 }
 
@@ -501,7 +396,7 @@ async function copySkippedRawPlates() {
     const ok = await copyTextToClipboard(textToCopy);
     if (ok) {
         if (typeof showToast === "function") {
-            showToast(`📋 Copied ${plates.length} skipped plate(s) to clipboard.`, "success");
+            showToast(`Copied ${plates.length} skipped plate${plates.length === 1 ? "" : "s"}.`, "success");
         }
     } else {
         if (typeof showToast === "function") {
@@ -559,7 +454,7 @@ async function copyUnallocatedRawPlates() {
     const ok = await copyTextToClipboard(text);
     if (ok) {
         if (typeof showToast === "function") {
-            showToast(`✓ Copied ${plates.length} raw plate numbers to clipboard for MVR!`, "success");
+            showToast(`Copied ${plates.length} plate number${plates.length === 1 ? "" : "s"} for the MVR officers.`, "success");
         }
     } else {
         if (typeof showToast === "function") {
@@ -589,7 +484,7 @@ async function copyMvrDocket() {
         const ok = await copyTextToClipboard(docketText);
         if (ok) {
             if (typeof showToast === "function") {
-                showToast(`✓ Copied MVR Allocation Exception Docket (${count} unallocated) to clipboard!`, "success");
+                showToast(`Copied the MVR docket (${count} plate${count === 1 ? "" : "s"}).`, "success");
             }
         } else {
             if (typeof showToast === "function") {
@@ -665,7 +560,7 @@ if (typeof window.downloadCsvFile !== "function") {
             document.body.removeChild(a);
 
             if (typeof showToast === "function") {
-                showToast(`📥 Downloaded ${filename}`, "success");
+                showToast(`Downloaded ${filename}`, "success");
             }
         } catch (err) {
             console.warn("Direct fetch download failed, falling back to direct navigation:", err);
@@ -737,7 +632,7 @@ async function submitShiftReconciliation() {
 
     if (runBtn) {
         runBtn.disabled = true;
-        runBtn.textContent = "⏳ Reconciling & Updating Inventory...";
+        runBtn.textContent = "Reconciling…";
     }
 
     try {
@@ -784,7 +679,7 @@ async function submitShiftReconciliation() {
         }
 
         if (typeof showToast === "function") {
-            showToast(`✓ Shift reconciled! ${data.summary?.unallocated_count ?? 0} unallocated, ${data.summary?.reconciled_installed_count ?? 0} archived.`, "success");
+            showToast(`Day reconciled: ${data.summary?.unallocated_count ?? 0} not on an order, ${data.summary?.reconciled_installed_count ?? 0} installed.`, "success");
         }
 
         // Refresh underlying totals in reports tab
@@ -795,7 +690,7 @@ async function submitShiftReconciliation() {
     } finally {
         if (runBtn) {
             runBtn.disabled = false;
-            runBtn.textContent = "🚀 Run Shift Reconciliation";
+            runBtn.textContent = "Run reconciliation";
         }
     }
 }
@@ -871,7 +766,7 @@ async function submitStockKitSync() {
 
     if (runBtn) {
         runBtn.disabled = true;
-        runBtn.textContent = "⏳ Syncing & Provisioning...";
+        runBtn.textContent = "Syncing kits…";
     }
 
     try {
@@ -897,17 +792,17 @@ async function submitStockKitSync() {
             const resMsg = document.getElementById("sync-kits-res-msg");
             const resSeries = document.getElementById("sync-kits-res-series");
 
-            if (resTitle) resTitle.textContent = `✓ Provisioned ${data.result?.new_kits_ready_count ?? 0} Kits as 'New'`;
+            if (resTitle) resTitle.textContent = `${data.result?.new_kits_ready_count ?? 0} kits ready as new`;
             if (resTime) resTime.textContent = `${data.result?.duration_ms ?? 0}ms`;
             if (resMsg) resMsg.textContent = data.result?.message || "Stock kits synchronized.";
 
             const seriesObj = data.result?.series_breakdown || {};
-            const seriesStr = Object.entries(seriesObj).map(([s, c]) => `${s}: ${c}`).join(" │ ") || "All series ready";
-            if (resSeries) resSeries.textContent = `Series Breakdown: ${seriesStr}`;
+            const seriesStr = Object.entries(seriesObj).map(([s, c]) => `${s}: ${c}`).join(", ") || "All series ready";
+            if (resSeries) resSeries.textContent = `By series: ${seriesStr}`;
         }
 
         if (typeof showToast === "function") {
-            showToast(`✓ Kits synced: ${data.result?.new_kits_ready_count ?? 0} ready as 'New'!`, "success");
+            showToast(`Kits synced: ${data.result?.new_kits_ready_count ?? 0} ready as new.`, "success");
         }
 
         // Refresh live stats in modal and reports pane
@@ -919,7 +814,7 @@ async function submitStockKitSync() {
     } finally {
         if (runBtn) {
             runBtn.disabled = false;
-            runBtn.textContent = "⚡ Sync & Provision Kits";
+            runBtn.textContent = "Sync kits";
         }
     }
 }
@@ -936,14 +831,14 @@ async function syncReportShiftOrders() {
     const dateSelect = document.getElementById("report-date-select");
     const selectedDate = (dateSelect && dateSelect.value) ? dateSelect.value : (reportCurrentDate || "TODAY");
 
-    const origText = btn ? btn.innerHTML : "⚡ Sync Shift Orders";
+    const origText = btn ? btn.innerHTML : "Sync day orders";
     if (btn) {
         btn.disabled = true;
-        btn.innerHTML = "⏳ Syncing ITMS Shift...";
+        btn.innerHTML = "<span>Syncing…</span>";
     }
 
     if (typeof showToast === "function") {
-        showToast(`⏳ Synchronizing ITMS active orders & shift archive for ${selectedDate}...`, "info");
+        showToast(`Syncing this day's orders from ITMS (${selectedDate})…`, "info");
     }
 
     try {
@@ -962,7 +857,7 @@ async function syncReportShiftOrders() {
         });
         const data = await res.json();
         if (data.success) {
-            const msg = `✓ Shift Sync Complete: ${data.active_seen || 0} active, ${data.archive_seen || 0} archive (${data.target_date || selectedDate})`;
+            const msg = `Day orders synced: ${data.active_seen || 0} active, ${data.archive_seen || 0} on the archive (${data.target_date || selectedDate}).`;
             if (typeof showToast === "function") showToast(msg, "success");
             await fetchReportTotals();
         } else {

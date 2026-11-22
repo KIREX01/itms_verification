@@ -1,1 +1,62 @@
 /* Redesign: history screen. Uses tokens and components from close.css. */
+
+#pane-history > .c-page-inner { flex: none; padding-top: 8px; }
+#pane-history .c-page-head { align-items: center; }
+#pane-history .c-page-head a.c-btn { text-decoration: none; box-sizing: border-box; }
+
+/* Filters and search */
+#pane-history .hi-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+#pane-history .history-filter-chips { flex-wrap: wrap !important; overflow: visible !important; white-space: normal !important; border: none !important; }
+#pane-history .c-seg > button.history-chip { min-height: 36px; padding: 0 12px !important; border: none !important; border-radius: 7px;
+    background: transparent !important; color: var(--c-ink) !important; font: inherit; font-size: 14px !important; font-weight: 400;
+    box-shadow: none !important; cursor: pointer; flex: 0 0 auto !important; min-width: 0; }
+#pane-history .c-seg > button.history-chip.active { background: var(--c-surface) !important; font-weight: 650; }
+#pane-history .hi-drawer { flex: 1 1 260px; display: flex; margin: 0; padding: 0; background: none; border: none; box-shadow: none; animation: none; }
+#pane-history .hi-search { flex: 1; min-width: 0; }
+#pane-history .hi-search input { background: transparent !important; color: var(--c-ink) !important; border: none !important; box-shadow: none !important; padding: 0 !important; min-height: 40px; font-size: 15px; }
+#pane-history .hi-search .c-btn { min-height: 32px; width: 32px; }
+
+/* Event list */
+#pane-history .hi-panel { overflow: hidden; }
+#pane-history .hi-list { list-style: none; margin: 0; padding: 0; }
+#pane-history .hi-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 18px;
+    border-bottom: 1px solid var(--c-line-soft); }
+#pane-history .hi-time { width: 48px; flex: none; font-size: 14px; color: var(--c-muted); }
+#pane-history .hi-kind { width: 100px; flex: none; font-size: 13px; font-weight: 650; }
+#pane-history .hi-row.is-bad .hi-kind { color: var(--c-bad); }
+#pane-history .hi-text { flex: 1 1 260px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+#pane-history .hi-msg { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+#pane-history .hi-text .muted { font-size: 14px; }
+#pane-history .hi-who { font-size: 14px; color: var(--c-muted); }
+#pane-history .hi-open { text-decoration: underline; padding: 0 8px; }
+#pane-history .hi-empty { padding: 28px 18px; text-align: center; border-bottom: 1px solid var(--c-line-soft); }
+
+/* Pages */
+#pane-history .hi-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 18px; font-size: 14px; color: var(--c-muted); }
+#pane-history .hi-size { display: flex; align-items: center; gap: 8px; }
+#pane-history .hi-size .c-select { min-height: 36px; padding: 0 32px 0 10px; background-color: var(--c-surface) !important; color: var(--c-ink) !important;
+    border: 1px solid var(--c-line) !important; font-size: 14px; color-scheme: light;
+    background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2316181B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e") !important; }
+#pane-history .hi-pages { display: flex; align-items: center; gap: 8px; }
+
+/* Phone: the search sits behind the Search button (shared drawer toggle). */
+#pane-history .mobile-filter-funnel-btn { display: none !important; }
+@media (max-width: 768px) {
+    #pane-history .mobile-filter-funnel-btn { display: inline-flex !important; background: var(--c-surface) !important;
+        border: 1px solid var(--c-line) !important; color: var(--c-ink) !important; font-size: 15px !important; font-weight: 500 !important;
+        min-height: 44px !important; padding: 0 14px !important; box-shadow: none !important; border-radius: var(--r-md) !important; }
+    #pane-history .mobile-filter-funnel-btn.active { border-color: var(--c-ink) !important; color: var(--c-ink) !important; box-shadow: none !important; }
+    #pane-history .hi-drawer { display: none !important; flex-basis: 100%; }
+    #pane-history .hi-drawer.is-open { display: flex !important; }
+    #pane-history .hi-search { min-height: 44px; }
+    #pane-history .c-seg { width: 100%; box-sizing: border-box; }
+    #pane-history .c-seg > button.history-chip { flex: 1 1 auto !important; min-height: 44px; }
+    #pane-history .hi-row { padding: 12px 16px; gap: 4px 12px; }
+    #pane-history .hi-text { flex-basis: 100%; order: 4; }
+    #pane-history .hi-who { order: 2; margin-left: auto; }
+    #pane-history .hi-open { order: 3; min-height: 44px; margin-right: -8px; }
+    #pane-history .hi-pager { justify-content: center; }
+    #pane-history .hi-pages .c-btn { min-height: 44px; }
+}
+#pane-history .hi-search input::placeholder { color: var(--c-muted) !important; opacity: 1; }

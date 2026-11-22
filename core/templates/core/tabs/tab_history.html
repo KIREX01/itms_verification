@@ -1,345 +1,89 @@
-<!-- TAB 5: HISTORY & AUDIT LOGS -->
-<div class="tab-pane" id="pane-history">
-    <div class="history-pane-container">
-        <!-- High-Contrast Styling Overrides for Audit Explorer -->
-        <style>
-            #pane-history .scope-pill-btn {
-                background-color: #1e293b !important;
-                border: 1px solid rgba(255, 255, 255, 0.22) !important;
-                color: #ffffff !important;
-                font-weight: 700 !important;
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                padding: 6px 12px;
-                border-radius: 4px;
-                font-size: 0.82rem;
-                transition: all 0.15s ease;
-            }
-            #pane-history .scope-pill-btn:hover {
-                background-color: #334155 !important;
-                border-color: rgba(255, 255, 255, 0.4) !important;
-                color: #ffffff !important;
-                box-shadow: 0 0 8px rgba(255, 255, 255, 0.15);
-            }
-            #pane-history .scope-pill-btn.active {
-                background-color: #9a3412 !important;
-                border-color: #ea580c !important;
-                color: #ffffff !important;
-                box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4) !important;
-            }
-            #pane-history .history-chip {
-                background-color: #1e293b !important;
-                border: 1px solid rgba(255, 255, 255, 0.15) !important;
-                color: #ffffff !important;
-                font-weight: 700;
-                padding: 6px 14px;
-                font-size: 0.8rem;
-                border-radius: 4px;
-                cursor: pointer;
-                transition: all 0.15s ease;
-            }
-            #pane-history .history-chip:hover {
-                background-color: #334155 !important;
-                color: #ffffff !important;
-                border-color: rgba(255, 255, 255, 0.3) !important;
-            }
-            #pane-history .history-chip.active {
-                background-color: #f59e0b !important;
-                border-color: #d97706 !important;
-                color: #000000 !important;
-                font-weight: 800;
-            }
-            .history-card-item {
-                background-color: #141720;
-                border: 1px solid var(--ug-border);
-                border-radius: 8px;
-                padding: 12px 14px;
-                margin-bottom: 8px;
-                cursor: pointer;
-                transition: transform 0.1s ease, border-color 0.15s ease, background-color 0.15s ease;
-                display: flex;
-                flex-direction: column;
-                gap: 8px;
-            }
-            .history-card-item:hover, .history-card-item:active {
-                background-color: #1e2230;
-                border-color: var(--ug-yellow);
-                transform: translateY(-1px);
-            }
-            .history-card-header {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 8px;
-            }
-            .history-card-meta {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 6px;
-                flex-wrap: wrap;
-                font-size: 0.78rem;
-                color: var(--ug-text-muted);
-            }
-            .history-card-msg {
-                font-size: 0.8rem;
-                color: #ffffff;
-                background: #0d0f14;
-                border: 1px solid rgba(255, 255, 255, 0.08);
-                border-radius: 4px;
-                padding: 6px 10px;
-                line-height: 1.35;
-                font-family: var(--font-mono);
-                word-break: break-word;
-            }
-            .history-search-box {
-                position: relative;
-                display: flex;
-                align-items: center;
-                flex: 1;
-                max-width: 360px;
-            }
-            .history-search-box input {
-                width: 100%;
-                background: #0c1017;
-                color: #ffffff;
-                border: 1px solid #334155;
-                border-radius: 4px;
-                padding: 6px 30px 6px 32px;
-                font-size: 0.82rem;
-                font-family: var(--font-mono);
-            }
-            .history-search-box input:focus {
-                border-color: var(--ug-yellow);
-                outline: none;
-                box-shadow: 0 0 0 2px rgba(252, 220, 4, 0.2);
-            }
-            .history-search-icon {
-                position: absolute;
-                left: 10px;
-                font-size: 0.78rem;
-                color: var(--ug-text-dim);
-                pointer-events: none;
-            }
-            .history-search-clear {
-                position: absolute;
-                right: 8px;
-                background: transparent;
-                border: none;
-                color: var(--ug-text-dim);
-                font-size: 1rem;
-                cursor: pointer;
-                padding: 0 4px;
-            }
-            .history-search-clear:hover {
-                color: #ffffff;
-            }
-            .history-pagination-bar {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 12px;
-                padding: 10px 16px;
-                background-color: #111622;
-                border-top: 1px solid var(--ug-border);
-                flex-wrap: wrap;
-                flex-shrink: 0;
-            }
-            .history-pagination-btn {
-                background-color: #1e293b !important;
-                border: 1px solid rgba(255, 255, 255, 0.25) !important;
-                color: #ffffff !important;
-                font-weight: 700 !important;
-                padding: 5px 12px;
-                border-radius: 4px;
-                font-size: 0.8rem;
-                cursor: pointer;
-            }
-            .history-pagination-btn:hover:not(:disabled) {
-                background-color: #334155 !important;
-                color: #ffffff !important;
-            }
-            .history-pagination-btn:disabled {
-                opacity: 0.4;
-                cursor: not-allowed;
-            }
-        </style>
+{% load close_ui %}
+<!-- TAB 8: HISTORY (everything that happened on the working day) -->
+<div class="tab-pane c-page" id="pane-history">
+    <div class="c-page-inner hi">
 
-        <!-- Top Header & Primary Scope Toolbar -->
-        <div class="history-toolbar-card">
-            <div class="history-toolbar-left">
-                <span class="history-title" style="font-size:0.95rem; font-weight:800; color:#ffffff; display:inline-flex; align-items:center; gap:8px;">
-                    <i class="fas fa-history text-warning"></i>
-                    <span>Verification &amp; Audit Trail</span>
-                </span>
-                
-                <div class="history-shift-pill-container" style="display:inline-flex; align-items:center; gap:6px;">
-                    <span class="badge badge-dark" style="display:inline-flex; align-items:center; gap:6px; padding:5px 10px; font-size:0.8rem; font-weight:700; background:#0c1017; border:1px solid #334155; border-radius:4px;">
-                        <span style="color:#ffffff !important;">Active Shift:</span>
-                        <strong id="history-active-shift-badge" style="color:#38bdf8; font-family:var(--font-mono);">Loading...</strong>
-                    </span>
-                </div>
-            </div>
-
-            <div class="history-toolbar-right">
-                <!-- Date Scope Filter & Actions -->
-                <div class="scope-pills-group" style="margin-left:0; display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
-                    <button class="scope-pill-btn" id="btn-hist-refresh" onclick="fetchHistoryEvents()" title="Refresh records">
-                        <i class="fas fa-sync-alt text-cyan"></i>
-                        <span>Refresh</span>
-                    </button>
-                    <a data-cap="reports.export" href="/api/export/report/" class="scope-pill-btn" id="btn-hist-csv" style="text-decoration:none; color:#10b981 !important;" title="Export Shift Audit Report CSV">
-                        <i class="fas fa-file-csv"></i>
-                        <span>CSV</span>
-                    </a>
-                </div>
-            </div>
-        </div>
-
-        <!-- Early Stub to prevent ReferenceErrors during initial script download -->
+        <!-- Early stubs so clicks before tab_history.js loads are not lost -->
         <script>
             if (typeof window.setHistoryFilter === "undefined") {
                 window.setHistoryFilter = function(filter) {
                     window._pendingHistoryFilter = filter;
                     document.querySelectorAll(".history-chip").forEach(function(c) {
-                        c.classList.toggle("active", c.getAttribute("data-hfilter") === filter);
+                        var on = c.getAttribute("data-hfilter") === filter;
+                        c.classList.toggle("active", on);
+                        c.setAttribute("aria-selected", on ? "true" : "false");
                     });
                 };
             }
             if (typeof window.setHistoryDateScope === "undefined") {
-                window.setHistoryDateScope = function(scope) {
-                    window._pendingHistoryDateScope = scope;
-                    var btnToday = document.getElementById("btn-hscope-today");
-                    var btnAll = document.getElementById("btn-hscope-all");
-                    if (btnToday) btnToday.classList.toggle("active", scope === "TODAY");
-                    if (btnAll) btnAll.classList.toggle("active", scope === "ALL");
-                };
+                window.setHistoryDateScope = function(scope) { window._pendingHistoryDateScope = scope; };
             }
-            if (typeof window.fetchHistoryEvents === "undefined") {
-                window.fetchHistoryEvents = function() {};
-            }
-            if (typeof window.clearHistorySearch === "undefined") {
-                window.clearHistorySearch = function() {};
-            }
-            if (typeof window.changeHistoryPage === "undefined") {
-                window.changeHistoryPage = function() {};
-            }
-            if (typeof window.onHistorySearchInput === "undefined") {
-                window.onHistorySearchInput = function() {};
-            }
+            if (typeof window.fetchHistoryEvents === "undefined") { window.fetchHistoryEvents = function() {}; }
+            if (typeof window.clearHistorySearch === "undefined") { window.clearHistorySearch = function() {}; }
+            if (typeof window.changeHistoryPage === "undefined") { window.changeHistoryPage = function() {}; }
+            if (typeof window.onHistorySearchInput === "undefined") { window.onHistorySearchInput = function() {}; }
         </script>
 
-        <!-- Secondary Filter Controls & Live Search Bar -->
-        <div class="history-toolbar-card" style="padding:8px 14px; background-color:#0f131c; border-color:rgba(255,255,255,0.08);">
-            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; width:100%; justify-content:space-between;">
-                <!-- Filter Chips & Funnel Button Strip -->
-                <div class="history-subnav-strip" style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                    <!-- Filter Chips (Visible Subnavigation) -->
-                    <div class="history-filter-chips" style="flex:1; display:flex; gap:6px; overflow-x:auto; -webkit-overflow-scrolling:touch; padding-bottom:2px;">
-                        <button class="history-chip active" data-hfilter="ALL" onclick="window.setHistoryFilter('ALL')" title="All historical verification and audit events">All Events</button>
-                        <button class="history-chip" data-hfilter="SUBMISSIONS" onclick="window.setHistoryFilter('SUBMISSIONS')" title="ITMS transmissions and final submissions">Submissions</button>
-                        <button class="history-chip" data-hfilter="APPROVALS" onclick="window.setHistoryFilter('APPROVALS')" title="Operator verified and approved pairs">Approvals</button>
-                        <button class="history-chip" data-hfilter="OVERRIDES" onclick="window.setHistoryFilter('OVERRIDES')" title="Manual plate corrections, swaps, and overrides">Overrides</button>
-                        <button class="history-chip" data-hfilter="ISSUES" onclick="window.setHistoryFilter('ISSUES')" title="OCR conflicts, validation rejections, and submission errors">Issues &amp; Fails</button>
-                        <button class="history-chip" data-hfilter="STOCK" onclick="window.setHistoryFilter('STOCK')" title="Stock ledger adjustments, inventory movements, and emails">Stock &amp; Audits</button>
-                    </div>
-
-                    <!-- Funnel Icon Trigger -->
-                    <button type="button" class="mobile-filter-funnel-btn" id="btn-history-filter-funnel" onclick="toggleMobileFilterPanel('history-filter-drawer', this)" title="Filter by search, scope, or exports" aria-label="Toggle Filters">
-                        <svg class="funnel-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
-                        <span>Filters</span>
-                    </button>
-                </div>
-
-                <!-- Collapsible Filter Drawer (Search & Scope Controls) -->
-                <div class="collapsible-filter-drawer" id="history-filter-drawer">
-                    <!-- Live Search Box -->
-                    <div class="history-search-box" style="flex:1;">
-                        <i class="fas fa-search history-search-icon"></i>
-                        <input type="text" id="history-search-input" placeholder="Search plate, order #, operator..." oninput="onHistorySearchInput(this.value)" autocomplete="off">
-                        <button type="button" class="history-search-clear" id="btn-clear-history-search" onclick="clearHistorySearch()" style="display:none;" title="Clear search">&times;</button>
-                    </div>
-
-                    <!-- Scope Pills Group (Mobile Mirror) -->
-                    <div class="scope-pills-group hide-desktop" style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; width:100%;">
-                        <button class="scope-pill-btn" onclick="window.fetchHistoryEvents()" style="flex:1; text-align:center;">
-                            <i class="fas fa-sync-alt"></i> <span>Refresh</span>
-                        </button>
-                        <a data-cap="reports.export" href="{% url 'core:api_export_report' %}" class="scope-pill-btn" style="flex:1; text-align:center; text-decoration:none;">
-                            <i class="fas fa-file-csv"></i> <span>CSV</span>
-                        </a>
-                    </div>
-                </div>
-
-                <!-- Total Count Badge -->
-                <div class="history-summary-wrap hide-mobile">
-                    <span class="badge badge-dark" id="history-total-count-badge" style="font-weight:700; color:#ffffff; font-size:0.8rem; background:#1e293b; border:1px solid #334155; padding:5px 10px;">
-                        Loading...
-                    </span>
-                </div>
+        <div class="c-page-head">
+            <div>
+                <h1>History</h1>
+                <p><span id="history-total-count-badge">Loading…</span><span id="history-active-shift-badge" hidden></span></p>
+            </div>
+            <div class="c-actions">
+                <a data-cap="reports.export" href="/api/export/report/" class="c-btn" id="btn-hist-csv" title="Download the day as a spreadsheet">
+                    {% icon "download" %}<span>Export CSV</span>
+                </a>
+                <button type="button" class="c-btn icon" id="btn-hist-refresh" onclick="fetchHistoryEvents()" title="Refresh" aria-label="Refresh">
+                    {% icon "refresh" %}
+                </button>
             </div>
         </div>
 
-        <!-- History Content Container: Desktop Table vs Mobile Cards -->
-        <div class="history-table-card">
-            <!-- 1. Desktop & Tablet Data Table -->
-            <div class="history-table-scroll" id="history-table-container">
-                <table class="itms-grid-table">
-                    <thead>
-                        <tr>
-                            <th style="width:145px;">Timestamp</th>
-                            <th style="width:130px;">Vehicle Plate</th>
-                            <th style="width:115px; text-align:center;">Evidence Photos</th>
-                            <th style="width:140px;">Matched Order #</th>
-                            <th style="width:135px;">Action</th>
-                            <th style="width:105px;">Status</th>
-                            <th style="width:130px;">Operator</th>
-                            <th>Audit Message / Execution Trace</th>
-                        </tr>
-                    </thead>
-                    <tbody id="history-table-tbody">
-                        <tr>
-                            <td colspan="8" style="text-align:center; padding:40px; color:var(--ug-text-muted);">
-                                Loading historical verification audit events...
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
+        <div class="hi-tools">
+            <div class="c-seg history-filter-chips" role="tablist" aria-label="Show">
+                <button type="button" role="tab" class="history-chip active" aria-selected="true" data-hfilter="ALL" onclick="window.setHistoryFilter('ALL')">All</button>
+                <button type="button" role="tab" class="history-chip" aria-selected="false" data-hfilter="SUBMISSIONS" onclick="window.setHistoryFilter('SUBMISSIONS')" title="Pairs sent to ITMS">Submissions</button>
+                <button type="button" role="tab" class="history-chip" aria-selected="false" data-hfilter="APPROVALS" onclick="window.setHistoryFilter('APPROVALS')" title="Pairs approved in Review">Approvals</button>
+                <button type="button" role="tab" class="history-chip" aria-selected="false" data-hfilter="OVERRIDES" onclick="window.setHistoryFilter('OVERRIDES')" title="Plates, orders or photos changed by hand">Overrides</button>
+                <button type="button" role="tab" class="history-chip" aria-selected="false" data-hfilter="ISSUES" onclick="window.setHistoryFilter('ISSUES')" title="Failures, mismatches and incomplete pairs">Problems</button>
+                <button type="button" role="tab" class="history-chip" aria-selected="false" data-hfilter="STOCK" onclick="window.setHistoryFilter('STOCK')" title="Stock movements, counts and emails">Stock and counts</button>
             </div>
 
-            <!-- 2. Mobile Responsive Touch Cards Container -->
-            <div id="history-mobile-cards-list" style="display:none; padding:10px; overflow-y:auto; flex:1;">
-                <!-- Populated dynamically on mobile viewports -->
-            </div>
+            <button type="button" class="c-btn mobile-filter-funnel-btn" id="btn-history-filter-funnel" onclick="toggleMobileFilterPanel('history-filter-drawer', this)" aria-label="Show search" title="Search">
+                {% icon "search" %}<span>Search</span>
+            </button>
 
-            <!-- 3. High-Velocity Pagination Toolbar -->
-            <div class="history-pagination-bar">
-                <div style="font-size:0.8rem; color:var(--ug-text-muted); font-weight:600;" id="history-pagination-summary">
-                    Showing 0 of 0 events
-                </div>
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <button type="button" class="history-pagination-btn" id="btn-hist-prev" onclick="changeHistoryPage(-1)" disabled>
-                        &ltrif; Prev
-                    </button>
-                    <span id="history-page-indicator" style="font-size:0.82rem; font-weight:700; color:#38bdf8; font-family:var(--font-mono); padding:0 4px;">
-                        Page 1 of 1
-                    </span>
-                    <button type="button" class="history-pagination-btn" id="btn-hist-next" onclick="changeHistoryPage(1)" disabled>
-                        Next &rtrif;
-                    </button>
-                </div>
-                <div style="display:flex; align-items:center; gap:6px;">
-                    <label for="history-page-size" style="font-size:0.75rem; color:var(--ug-text-muted); font-weight:600;" class="hide-mobile">Page Size:</label>
-                    <select id="history-page-size" onchange="setHistoryPageSize(this.value)" style="background:#0c1017; color:#ffffff; border:1px solid #334155; padding:4px 8px; border-radius:4px; font-size:0.8rem; font-weight:700;">
-                        <option value="15">15 / page</option>
-                        <option value="25" selected>25 / page</option>
-                        <option value="50">50 / page</option>
-                        <option value="100">100 / page</option>
-                        <option value="ALL">All Events</option>
+            <div class="collapsible-filter-drawer hi-drawer" id="history-filter-drawer">
+                <label class="c-search hi-search">
+                    {% icon "search" %}
+                    <input type="search" id="history-search-input" placeholder="Search plate, order or person" oninput="onHistorySearchInput(this.value)" autocomplete="off" aria-label="Search history">
+                    <button type="button" class="c-btn ghost icon sm" id="btn-clear-history-search" onclick="clearHistorySearch()" style="display:none;" title="Clear search" aria-label="Clear search">{% icon "no" %}</button>
+                </label>
+            </div>
+        </div>
+
+        <section class="c-panel hi-panel" aria-label="Events">
+            <ol class="hi-list" id="history-event-list">
+                <li class="hi-empty muted">Loading…</li>
+            </ol>
+            <div class="hi-pager">
+                <label class="hi-size" for="history-page-size">Per page
+                    <select id="history-page-size" class="c-select" onchange="setHistoryPageSize(this.value)">
+                        <option value="15">15</option>
+                        <option value="25" selected>25</option>
+                        <option value="50">50</option>
+                        <option value="100">100</option>
+                        <option value="ALL">All</option>
                     </select>
-                </div>
+                </label>
+                <span class="tnum" id="history-pagination-summary">0 events</span>
+                <span class="hi-pages">
+                    <button type="button" class="c-btn sm" id="btn-hist-prev" onclick="changeHistoryPage(-1)" disabled>{% icon "chevron-left" %}<span>Previous</span></button>
+                    <span class="muted tnum" id="history-page-indicator">Page 1 of 1</span>
+                    <button type="button" class="c-btn sm" id="btn-hist-next" onclick="changeHistoryPage(1)" disabled><span>Next</span>{% icon "chevron-right" %}</button>
+                </span>
             </div>
-        </div>
+        </section>
+
     </div>
 </div>

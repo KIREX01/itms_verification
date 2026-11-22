@@ -56,23 +56,18 @@
         for (let i = 1; i <= 3; i++) {
             const pill = document.getElementById(`step-pill-${i}`);
             if (!pill) continue;
-            if (i === activeStep) {
-                pill.style.background = "rgba(59, 130, 246, 0.25)";
-                pill.style.borderColor = "#3b82f6";
-                pill.style.color = "#ffffff";
-                pill.style.fontWeight = "800";
-            } else if (i < activeStep) {
-                pill.style.background = "rgba(16, 185, 129, 0.2)";
-                pill.style.borderColor = "#10b981";
-                pill.style.color = "#4ade80";
-                pill.style.fontWeight = "700";
-            } else {
-                pill.style.background = "transparent";
-                pill.style.borderColor = "transparent";
-                pill.style.color = "rgba(255, 255, 255, 0.6)";
-                pill.style.fontWeight = "600";
-            }
+            pill.classList.toggle("is-active", i === activeStep);
+            pill.classList.toggle("is-done", i < activeStep);
+            pill.textContent = i < activeStep ? "\u2713" : String(i);
+            pill.setAttribute("aria-label", i < activeStep ? `Step ${i} done` : `Step ${i}`);
         }
+    }
+
+    function setStageBadge(text, state) {
+        const stageBadge = document.getElementById("order-install-stage-badge");
+        if (!stageBadge) return;
+        stageBadge.className = "qi-stage" + (state ? " is-" + state : "");
+        stageBadge.innerText = text;
     }
 
     /**
@@ -123,13 +118,10 @@
         const stageBadge = document.getElementById("order-install-stage-badge");
         const progBanner = document.getElementById("order-install-progress-banner");
 
-        if (plateEl) plateEl.innerText = "Loading...";
-        if (orderNumEl) orderNumEl.innerText = `Order #${orderIdent}`;
-        if (vinEl) vinEl.innerText = "---";
-        if (stageBadge) {
-            stageBadge.className = "badge badge-yellow";
-            stageBadge.innerText = "Detecting Stage...";
-        }
+        if (plateEl) plateEl.innerText = "Loading…";
+        if (orderNumEl) orderNumEl.innerText = `Order ${orderIdent}`;
+        if (vinEl) vinEl.innerText = "—";
+        setStageBadge("Checking stage…");
         if (progBanner) progBanner.style.display = "none";
 
         // Reset photo boxes
@@ -151,10 +143,7 @@
 
             if (!data.success) {
                 notify(data.error || "Failed to load order install details.", "error");
-                if (stageBadge) {
-                    stageBadge.className = "badge badge-red";
-                    stageBadge.innerText = "Error Loading";
-                }
+                setStageBadge("Could not load", "bad");
                 return;
             }
 
@@ -163,16 +152,16 @@
 
             const o = data.order || {};
 
-            if (plateEl) plateEl.innerText = o.registration_number || "NO PLATE";
-            if (orderNumEl) orderNumEl.innerText = `Order #${o.order_number || orderIdent}`;
-            if (vinEl) vinEl.innerText = o.vin || "---";
+            if (plateEl) plateEl.innerText = o.registration_number || "No plate";
+            if (orderNumEl) orderNumEl.innerText = `Order ${o.order_number || orderIdent}`;
+            if (vinEl) vinEl.innerText = o.vin || "—";
 
             const whEl = document.getElementById("order-install-warehouse");
-            if (whEl) whEl.innerText = o.warehouse_name || "AGM Bonded Warehouse";
+            if (whEl) whEl.innerText = o.warehouse_name || "—";
 
             const offDateEl = document.getElementById("order-install-officer-date");
             if (offDateEl) {
-                offDateEl.innerText = o.status ? `Status: ${o.status}` : "";
+                offDateEl.innerText = o.status ? `ITMS status: ${o.status}` : "";
             }
 
             // Populate Step 1 Hardware inputs
@@ -229,33 +218,25 @@
      * Update the stage badge UI based on detected ITMS stage
      */
     function updateStageBadge(stage) {
-        const stageBadge = document.getElementById("order-install-stage-badge");
-        if (!stageBadge) return;
-
         switch (stage) {
             case "STAGE_1_INSTALLATION":
-                stageBadge.className = "badge badge-yellow";
-                stageBadge.innerText = "Stage 1: Fitment";
+                setStageBadge("Needs plates and tracker");
                 setInstallStepper(1);
                 break;
             case "STAGE_2_EVIDENCE":
-                stageBadge.className = "badge badge-blue";
-                stageBadge.innerText = "Stage 2: Photos";
+                setStageBadge("Needs photos");
                 setInstallStepper(2);
                 break;
             case "STAGE_3_CONFIRMATION":
-                stageBadge.className = "badge badge-green";
-                stageBadge.innerText = "Stage 3: Finalize";
+                setStageBadge("Ready to finish");
                 setInstallStepper(3);
                 break;
             case "STAGE_ARCHIVED":
-                stageBadge.className = "badge badge-green";
-                stageBadge.innerText = "Installed & Archived";
+                setStageBadge("Installed and archived", "good");
                 setInstallStepper(3);
                 break;
             default:
-                stageBadge.className = "badge badge-secondary";
-                stageBadge.innerText = stage || "Ready";
+                setStageBadge(stage || "Ready");
                 setInstallStepper(1);
                 break;
         }
@@ -280,7 +261,7 @@
         const originalText = btn ? btn.innerHTML : "";
         if (btn) {
             btn.disabled = true;
-            btn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> Saving...`;
+            btn.innerHTML = "Saving…";
         }
 
         const fd = new FormData();
@@ -300,11 +281,11 @@
             const data = await resp.json();
 
             if (!data.success) {
-                notify(data.error || "Failed to save hardware fitment Step 1.", "error");
+                notify(data.error || "Could not save step 1.", "error");
                 return;
             }
 
-            notify("Step 1 hardware fitment saved! Proceed to Step 2 evidence photos.", "success");
+            notify("Step 1 saved. Now add the front and rear photos.", "success");
             session.stage = data.stage || "STAGE_2_EVIDENCE";
             updateStageBadge(session.stage);
             setInstallStepper(2);
@@ -312,7 +293,7 @@
             // Focus front photo upload
             const frontBox = document.getElementById("order-front-preview-box");
             if (frontBox) {
-                frontBox.style.outline = "2px solid #3b82f6";
+                frontBox.style.outline = "2px solid var(--c-ink)";
                 setTimeout(() => (frontBox.style.outline = "none"), 2000);
             }
         } catch (err) {
@@ -376,12 +357,12 @@
             img.style.display = "block";
         }
         if (badge) {
-            badge.className = "badge badge-green";
-            badge.innerText = "✓ Photo Attached";
+            badge.className = "qi-tag is-good";
+            badge.innerText = "Photo added";
         }
         if (ocrPill && ocrPlate) {
-            ocrPill.className = "badge badge-yellow";
-            ocrPill.innerText = `OCR: ${ocrPlate}`;
+            ocrPill.className = "qi-tag";
+            ocrPill.innerText = `Plate read: ${ocrPlate}`;
         }
     }
 
@@ -395,18 +376,18 @@
         const ocrPill = document.getElementById(`order-${angle}-ocr-pill`);
         const input = document.getElementById(`order-${angle}-photo-input`);
 
-        if (placeholder) placeholder.style.display = "block";
+        if (placeholder) placeholder.style.display = "";
         if (img) {
             img.src = "";
             img.style.display = "none";
         }
         if (badge) {
-            badge.className = "badge badge-dark";
-            badge.innerText = "Empty";
+            badge.className = "qi-tag";
+            badge.innerText = "No photo yet";
         }
         if (ocrPill) {
-            ocrPill.className = "badge badge-dark";
-            ocrPill.innerText = "OCR: ---";
+            ocrPill.className = "qi-tag muted";
+            ocrPill.innerText = "Plate read: —";
         }
         if (input) input.value = "";
     }
@@ -452,25 +433,25 @@
         session.isSubmitting = true;
         if (submitBtn) {
             submitBtn.disabled = true;
-            submitBtn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> Submitting...`;
+            submitBtn.innerHTML = "Sending…";
         }
         if (progBanner) {
             progBanner.style.display = "flex";
-            if (progTitle) progTitle.innerText = "1/3 Submitting Hardware Fitment...";
-            if (progDesc) progDesc.innerText = "Contacting ITMS portal to register serials...";
+            if (progTitle) progTitle.innerText = "1 of 3: sending plates and tracker…";
+            if (progDesc) progDesc.innerText = "Recording the serials on ITMS.";
         }
 
         setTimeout(() => {
             if (session.isSubmitting && progTitle) {
-                progTitle.innerText = "2/3 Uploading Dual Evidence Photos...";
-                if (progDesc) progDesc.innerText = "Ingesting front & rear plate photos to vault...";
+                progTitle.innerText = "2 of 3: uploading the front and rear photos…";
+                if (progDesc) progDesc.innerText = "This can take a moment on a slow connection.";
             }
         }, 1200);
 
         setTimeout(() => {
             if (session.isSubmitting && progTitle) {
-                progTitle.innerText = "3/3 Finalizing Order & Dispatching Telematics...";
-                if (progDesc) progDesc.innerText = "Writing audit trail and confirming installation...";
+                progTitle.innerText = "3 of 3: finishing the order on ITMS…";
+                if (progDesc) progDesc.innerText = "Recording it in History.";
             }
         }, 2500);
 
@@ -484,13 +465,13 @@
             const data = await resp.json();
 
             if (!data.success) {
-                notify(data.error || "Order submission failed.", "error");
+                notify(data.error || "Could not send the order to ITMS.", "error");
                 return;
             }
 
             // Success feedback
-            const simText = data.dry_run ? " [Simulation Mode]" : "";
-            notify(`🎉 Order #${data.order_number || session.orderNumber} finalized and submitted successfully!${simText}`, "success");
+            const simText = data.dry_run ? " (practice run, nothing changed on ITMS)" : "";
+            notify(`Order ${data.order_number || session.orderNumber} finished and sent to ITMS${simText}.`, "success");
 
             // Close modal
             window.closeOrderInstallModal();
@@ -509,7 +490,7 @@
             session.isSubmitting = false;
             if (submitBtn) {
                 submitBtn.disabled = false;
-                submitBtn.innerHTML = `<span>🚀 Finalize &amp; Submit to ITMS</span>`;
+                submitBtn.innerHTML = "Finish and submit to ITMS";
             }
             if (progBanner) {
                 progBanner.style.display = "none";
@@ -524,10 +505,9 @@
         const rows = document.querySelectorAll("#itms-explorer-tbody tr");
         rows.forEach((row) => {
             if (row.innerText.includes(orderNumber)) {
-                const statusCell = row.querySelector("td:nth-child(4) .badge");
+                const statusCell = row.querySelector("td:nth-child(4)");
                 if (statusCell) {
-                    statusCell.className = "badge badge-green";
-                    statusCell.innerText = "INSTALLED";
+                    statusCell.innerHTML = `<span class="itms-stage"><span class="c-dot good" aria-hidden="true"></span>Installed</span>`;
                 }
             }
         });

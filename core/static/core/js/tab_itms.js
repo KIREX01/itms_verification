@@ -1,8 +1,37 @@
 /**
- * ITMS CLOSING SYSTEM - TAB 2: ITMS CONNECT & ORDERS/ARCHIVE EXPLORER
- * Handles stock.itms.ug authentication, order registry browsing, telemetry inspection,
- * and direct web link rendering of installation evidence photos.
+ * CLOSE Copilot - TAB 2: ITMS ORDERS
+ * ITMS sign-in and connection strip, the active orders / archive / kits explorer,
+ * the order inspector and links to the evidence photos held on ITMS.
  */
+
+const ITMS_DASH = "—";
+
+function itmsClock(value) {
+    let d = null;
+    if (value instanceof Date) d = value;
+    else if (typeof value === "number" && value > 0) d = new Date(value < 1e12 ? value * 1000 : value);
+    else if (typeof value === "string" && value) {
+        const n = Number(value);
+        d = Number.isFinite(n) && n > 0 ? new Date(n < 1e12 ? n * 1000 : n) : new Date(value);
+    }
+    if (!d || Number.isNaN(d.getTime())) return "";
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function renderItmsLastSync(st) {
+    const el = document.getElementById("itms-last-sync");
+    if (!el) return;
+    if (window.itmsLastSyncAt) {
+        el.textContent = `Last sync ${itmsClock(window.itmsLastSyncAt)}`;
+    } else if (st && st.authenticated && st.last_verified_at) {
+        const t = itmsClock(st.last_verified_at);
+        el.textContent = t ? `Session checked ${t}` : "";
+    } else {
+        el.textContent = "";
+    }
+}
+
+var itmsAutoSubviewDone = false;
 
 async function fetchItmsStatus(force = false) {
     try {
@@ -12,10 +41,13 @@ async function fetchItmsStatus(force = false) {
             const st = data.status;
             const badge = document.getElementById("header-itms-badge");
             const dashStatus = document.getElementById("dash-itms-status");
+            const strip = document.getElementById("itms-conn-strip");
+            const dot = document.getElementById("itms-conn-dot");
             const sessionBadge = document.getElementById("itms-session-badge");
             const accountEmail = document.getElementById("itms-account-email");
             const accountDetails = document.getElementById("itms-account-details");
             const btnDisconnectView = document.getElementById("btn-disconnect-itms-view");
+            const btnSync = document.getElementById("btn-itms-sync-all");
             const settingsEmail = document.getElementById("settings-itms-email");
             const modalBadge = document.getElementById("itms-modal-badge");
             const modalUser = document.getElementById("itms-modal-user");
@@ -25,40 +57,57 @@ async function fetchItmsStatus(force = false) {
             if (st.authenticated) {
                 if (badge) {
                     badge.className = "badge badge-green";
-                    badge.innerText = "● Connected";
+                    badge.innerText = "ITMS connected";
                 }
-                if (dashStatus) dashStatus.innerHTML = `<span style="color:var(--ug-green); font-weight:700;">● Online (${escapeHtml(st.user_email)})</span>`;
-                if (sessionBadge) {
-                    sessionBadge.className = "badge badge-green";
-                    sessionBadge.innerText = "● Authenticated & Active";
+                if (dashStatus) dashStatus.textContent = `Connected (${st.user_email || "ITMS"})`;
+                if (strip) strip.dataset.state = "connected";
+                if (dot) dot.className = "c-dot good";
+                if (sessionBadge) sessionBadge.innerText = "Connected to ITMS";
+                if (accountEmail) {
+                    accountEmail.innerHTML = st.user_email
+                        ? `Signed in as <strong>${escapeHtml(st.user_email)}</strong>`
+                        : "Signed in";
                 }
-                if (accountEmail) accountEmail.innerText = st.user_email || "Connected Operator";
-                if (accountDetails) accountDetails.innerText = `Session active on ${st.url}. Session expires in ~${st.expires_in_days} day(s).`;
-                if (btnDisconnectView) btnDisconnectView.style.display = "block";
+                if (accountDetails) {
+                    const days = Number(st.expires_in_days);
+                    accountDetails.innerText = `Session on ${st.url || "stock.itms.ug"}` +
+                        (Number.isFinite(days) && days > 0 ? `, ends in about ${days} day${days === 1 ? "" : "s"}.` : ".");
+                }
+                if (btnDisconnectView) btnDisconnectView.style.display = "inline-flex";
+                if (btnSync) btnSync.classList.add("primary");
                 if (settingsEmail) settingsEmail.innerText = `${st.user_email} (stock.itms.ug)`;
-                if (modalBadge) { modalBadge.className = "badge badge-green"; modalBadge.innerText = "● Connected"; }
-                if (modalUser) modalUser.innerText = st.user_email || "Connected Operator";
+                if (modalBadge) { modalBadge.className = "badge badge-green"; modalBadge.innerText = "Connected"; }
+                if (modalUser) modalUser.innerText = st.user_email || "Connected operator";
                 if (modalDetail) modalDetail.innerText = `Session active on ${st.url || "stock.itms.ug"}.`;
                 if (modalBtnDisconnect) modalBtnDisconnect.style.display = "inline-block";
             } else {
                 if (badge) {
                     badge.className = "badge badge-yellow";
-                    badge.innerText = "● Disconnected";
+                    badge.innerText = "ITMS not connected";
                 }
-                if (dashStatus) dashStatus.innerHTML = `<span style="color:var(--ug-yellow);">● Disconnected (Offline)</span>`;
-                if (sessionBadge) {
-                    sessionBadge.className = "badge badge-yellow";
-                    sessionBadge.innerText = "● Not Connected";
-                }
-                if (accountEmail) accountEmail.innerText = "No Account Connected";
-                if (accountDetails) accountDetails.innerText = "Connect your stock.itms.ug credentials to enable live order synchronization and evidence submissions.";
+                if (dashStatus) dashStatus.textContent = "Not connected";
+                if (strip) strip.dataset.state = "disconnected";
+                if (dot) dot.className = "c-dot bad";
+                if (sessionBadge) sessionBadge.innerText = "Not connected to ITMS";
+                if (accountEmail) accountEmail.innerText = "No account connected";
+                if (accountDetails) accountDetails.innerText = "Orders, archive and kits come from ITMS. Sign in to look them up and send installs.";
                 if (btnDisconnectView) btnDisconnectView.style.display = "none";
+                if (btnSync) btnSync.classList.remove("primary");
                 if (settingsEmail) settingsEmail.innerText = "Not connected. Submissions in simulation mode.";
-                if (modalBadge) { modalBadge.className = "badge badge-yellow"; modalBadge.innerText = "● Disconnected"; }
-                if (modalUser) modalUser.innerText = "No Account Connected";
+                if (modalBadge) { modalBadge.className = "badge badge-yellow"; modalBadge.innerText = "Not connected"; }
+                if (modalUser) modalUser.innerText = "No account connected";
                 if (modalDetail) modalDetail.innerText = "Connect your ITMS portal credentials.";
                 if (modalBtnDisconnect) modalBtnDisconnect.style.display = "none";
+
+                // A new day with no session: open the sign-in form once.
+                if (!itmsAutoSubviewDone && itmsCurrentSubview !== "CONNECT") {
+                    switchItmsSubview("CONNECT");
+                }
             }
+            itmsAutoSubviewDone = true;
+            renderItmsLastSync(st);
+            const btnAccount = document.getElementById("btn-sub-connect");
+            if (btnAccount) btnAccount.innerText = st.authenticated ? "Change account" : "Sign in";
 
             if (data.active_bond) {
                 const bondBadge = document.getElementById("itms-active-bond-badge");
@@ -120,7 +169,7 @@ async function onBondSelectionChanged() {
         });
         const data = await res.json();
         if (data.success) {
-            showToast(`Operating facility set to ${code}.`, "info");
+            showToast(`Working bond set to ${code}.`, "info");
             const bondBadge = document.getElementById("itms-active-bond-badge");
             if (bondBadge && data.active_bond) {
                 bondBadge.innerText = `${data.active_bond.name} (${data.active_bond.code})`;
@@ -132,10 +181,10 @@ async function onBondSelectionChanged() {
                 fetchStockReconciliation();
             }
         } else {
-            showToast(data.error || "Failed to switch operating bond.", "error");
+            showToast(data.error || "Could not switch the bond.", "error");
         }
     } catch (err) {
-        showToast("Error switching operating bond: " + err, "error");
+        showToast("Error switching the bond: " + err, "error");
     }
 }
 
@@ -159,7 +208,7 @@ async function submitItmsConnect() {
     }
 
     if (!email || !password) {
-        showToast("ITMS Email and Password are required.", "error");
+        showToast("Enter your ITMS username and password.", "error");
         return;
     }
 
@@ -170,7 +219,7 @@ async function submitItmsConnect() {
     const btnModal = document.getElementById("btn-itms-connect");
     const btnPane = document.getElementById("btn-submit-itms-connect");
     if (btnModal) { btnModal.disabled = true; btnModal.innerText = "Connecting..."; }
-    if (btnPane) { btnPane.disabled = true; btnPane.innerText = "Authenticating against ITMS..."; }
+    if (btnPane) { btnPane.disabled = true; btnPane.innerText = "Signing in…"; }
 
     try {
         const res = await fetch("/api/itms/connect/", {
@@ -180,7 +229,7 @@ async function submitItmsConnect() {
         });
         const data = await res.json();
         if (data.success) {
-            showToast(data.message || "Connected to ITMS WebApp successfully.", "success");
+            showToast(data.message || "Connected to ITMS.", "success");
             if (typeof appendConsoleLog === "function") appendConsoleLog(`ITMS session authenticated as '${email}' for ${bondCode}.`, "success");
             if (modalPass) modalPass.value = "";
             const inputPass = document.getElementById("itms-input-password");
@@ -189,14 +238,14 @@ async function submitItmsConnect() {
             fetchItmsStatus(true);
             if (typeof switchItmsSubview === "function") switchItmsSubview("ORDERS");
         } else {
-            showToast(data.message || data.error || "ITMS authentication failed.", "error");
+            showToast(data.message || data.error || "ITMS sign-in failed.", "error");
             if (typeof appendConsoleLog === "function") appendConsoleLog(`ITMS login failed: ${data.error || data.message}`, "error");
         }
     } catch (err) {
         showToast("Connection error: " + err, "error");
     } finally {
         if (btnModal) { btnModal.disabled = false; btnModal.innerText = "Connect Account"; }
-        if (btnPane) { btnPane.disabled = false; btnPane.innerText = "Connect & Sign In"; }
+        if (btnPane) { btnPane.disabled = false; btnPane.innerText = "Connect and sign in"; }
     }
 }
 
@@ -205,13 +254,13 @@ async function submitItmsCredentials() {
 }
 
 async function disconnectItms() {
-    if (!confirm("Are you sure you want to disconnect this ITMS WebApp account?")) return;
+    if (!confirm("Disconnect this ITMS account? Orders stop loading until someone signs in again.")) return;
     try {
         const res = await fetch("/api/itms/disconnect/", { method: "POST" });
         const data = await res.json();
         if (data.success) {
-            showToast("Disconnected from ITMS WebApp.", "info");
-            appendConsoleLog("Disconnected from ITMS WebApp session.", "warning");
+            showToast("Disconnected from ITMS.", "info");
+            if (typeof appendConsoleLog === "function") appendConsoleLog("Disconnected from ITMS WebApp session.", "warning");
             fetchItmsStatus(true);
             switchItmsSubview("CONNECT");
         }
@@ -227,10 +276,43 @@ var itmsExplorerPage = 1;
 var itmsExplorerSearch = "";
 var selectedItmsOrder = null;
 
+const ITMS_ORDER_HEAD = `<tr>
+    <th scope="col">Order</th>
+    <th scope="col">Plate</th>
+    <th scope="col" class="hide-mobile">VIN</th>
+    <th scope="col">Stage</th>
+    <th scope="col" class="hide-mobile itms-col-wh">Warehouse</th>
+    <th scope="col" class="hide-mobile">Officer</th>
+    <th scope="col" class="hide-mobile">Date</th>
+</tr>`;
+
+const ITMS_KIT_HEAD = `<tr>
+    <th scope="col">Kit</th>
+    <th scope="col">Plate</th>
+    <th scope="col" class="hide-mobile">Front plate</th>
+    <th scope="col" class="hide-mobile">Rear plate</th>
+    <th scope="col" class="hide-mobile">Front tracker</th>
+    <th scope="col" class="hide-mobile">Rear tracker</th>
+    <th scope="col" class="hide-mobile">GPS tracker</th>
+    <th scope="col" class="hide-mobile itms-col-wh">Warehouse</th>
+    <th scope="col">Status</th>
+    <th scope="col" class="hide-mobile">Created</th>
+</tr>`;
+
+function itmsColCount() {
+    return (itmsCurrentSubview === "KITS") ? 10 : 7;
+}
+
+function itmsMessageRow(text, isProblem = false) {
+    return `<tr><td colspan="${itmsColCount()}" class="itms-empty${isProblem ? " is-bad" : ""}">${text}</td></tr>`;
+}
+
 function switchItmsSubview(subview) {
     itmsCurrentSubview = subview;
-    const mobBar = document.getElementById("itms-mobile-selected-bar");
-    if (mobBar) mobBar.style.display = "none";
+    itmsAutoSubviewDone = true;
+
+    const pane = document.getElementById("pane-itms");
+    if (pane) pane.dataset.subview = subview;
 
     const btnConnect = document.getElementById("btn-sub-connect");
     const btnOrders = document.getElementById("btn-sub-orders");
@@ -238,49 +320,30 @@ function switchItmsSubview(subview) {
     const btnKits = document.getElementById("btn-sub-kits");
     const viewConnect = document.getElementById("itms-view-connect");
     const viewOrders = document.getElementById("itms-view-orders");
-    const subviewControls = document.getElementById("itms-subview-controls");
     const thead = document.getElementById("itms-explorer-thead");
 
-    if (btnConnect) btnConnect.classList.toggle("active", subview === "CONNECT");
-    if (btnOrders) btnOrders.classList.toggle("active", subview === "ORDERS");
-    if (btnArchive) btnArchive.classList.toggle("active", subview === "ARCHIVE");
-    if (btnKits) btnKits.classList.toggle("active", subview === "KITS");
+    if (btnConnect) {
+        btnConnect.classList.toggle("active", subview === "CONNECT");
+        btnConnect.setAttribute("aria-expanded", subview === "CONNECT" ? "true" : "false");
+    }
+    [[btnOrders, "ORDERS"], [btnArchive, "ARCHIVE"], [btnKits, "KITS"]].forEach(([btn, name]) => {
+        if (!btn) return;
+        btn.classList.toggle("active", subview === name);
+        btn.setAttribute("aria-selected", subview === name ? "true" : "false");
+    });
 
     if (thead) {
-        if (subview === "KITS") {
-            thead.innerHTML = `<tr>
-                <th style="width:130px;">#</th>
-                <th style="width:110px;">Registration number</th>
-                <th class="hide-mobile" style="width:110px;">Front Plate</th>
-                <th class="hide-mobile" style="width:110px;">Rear Plate</th>
-                <th class="hide-mobile" style="width:130px;">Front Tracker</th>
-                <th class="hide-mobile" style="width:130px;">Rear Tracker</th>
-                <th class="hide-mobile" style="width:130px;">GPS Tracker</th>
-                <th class="hide-mobile" style="width:140px;">Warehouse</th>
-                <th style="width:90px;">Status</th>
-                <th class="hide-mobile" style="width:100px;">Created date</th>
-            </tr>`;
-        } else {
-            thead.innerHTML = `<tr>
-                <th style="width:160px;">Order #</th>
-                <th style="width:120px;">Plate</th>
-                <th class="hide-mobile" style="width:160px;">VIN / Chassis</th>
-                <th style="width:110px;">Status</th>
-                <th class="hide-mobile" style="width:140px;">Warehouse</th>
-                <th class="hide-mobile" style="width:130px;">Officer</th>
-                <th class="hide-mobile" style="width:130px;">Date</th>
-            </tr>`;
-        }
+        thead.innerHTML = (subview === "KITS") ? ITMS_KIT_HEAD : ITMS_ORDER_HEAD;
     }
 
     if (subview === "CONNECT") {
         if (viewConnect) viewConnect.classList.add("active");
         if (viewOrders) viewOrders.classList.remove("active");
-        if (subviewControls) subviewControls.style.display = "none";
+        const email = document.getElementById("itms-input-email");
+        if (email && email.offsetParent && window.innerWidth > 900) email.focus();
     } else {
         if (viewConnect) viewConnect.classList.remove("active");
         if (viewOrders) viewOrders.classList.add("active");
-        if (subviewControls) subviewControls.style.display = "flex";
         itmsExplorerPage = 1;
         fetchItmsExplorerOrders();
     }
@@ -296,6 +359,10 @@ function doItmsExplorerSearch() {
     const input = document.getElementById("itms-explorer-search");
     itmsExplorerSearch = input.value.trim();
     itmsExplorerPage = 1;
+    if (itmsCurrentSubview === "CONNECT") {
+        switchItmsSubview("ORDERS");
+        return;
+    }
     fetchItmsExplorerOrders();
 }
 
@@ -304,6 +371,7 @@ function clearItmsExplorerSearch() {
     input.value = "";
     itmsExplorerSearch = "";
     itmsExplorerPage = 1;
+    if (itmsCurrentSubview === "CONNECT") return;
     fetchItmsExplorerOrders();
 }
 
@@ -322,16 +390,11 @@ async function fetchItmsExplorerOrders() {
     }
 
     const tbody = document.getElementById("itms-explorer-tbody");
-    const labelKind = (tabName === "kits") ? "installation kits" : `${tabName} orders`;
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:30px; color:var(--ug-text-muted);">
-        Fetching live ${labelKind} from ITMS...
-    </td></tr>`;
+    const labelKind = (tabName === "kits") ? "kits" : (tabName === "archive" ? "archive records" : "active orders");
+    tbody.innerHTML = itmsMessageRow(`Loading ${labelKind} from ITMS…`);
 
     const sourceTag = document.getElementById("itms-explorer-source-tag");
-    if (sourceTag) {
-        sourceTag.innerText = "Live ITMS";
-        sourceTag.className = "badge badge-yellow";
-    }
+    if (sourceTag) sourceTag.innerText = "Live ITMS";
 
     try {
         const url = `/api/itms/orders/?tab=${encodeURIComponent(tabName)}&source=live&page=${itmsExplorerPage}&search=${encodeURIComponent(itmsExplorerSearch)}`;
@@ -342,94 +405,93 @@ async function fetchItmsExplorerOrders() {
             itmsExplorerOrders = data.orders || data.kits || [];
             renderItmsOrdersTable(itmsExplorerOrders);
 
-            setText("itms-explorer-summary", data.summary || `Showing ${itmsExplorerOrders.length} records`);
-            setText("itms-explorer-page-label", `Page ${itmsExplorerPage}${data.total_pages ? ' of ' + data.total_pages : ''}`);
+            setText("itms-explorer-summary", data.summary || `${itmsExplorerOrders.length} ${itmsExplorerOrders.length === 1 ? "record" : "records"} on this page`);
+            setText("itms-explorer-page-label", `Page ${itmsExplorerPage}${data.total_pages ? " of " + data.total_pages : ""}`);
             document.getElementById("btn-explorer-prev").disabled = (itmsExplorerPage <= 1);
             document.getElementById("btn-explorer-next").disabled = !data.has_next_page;
 
-            // Auto-select first item if available (desktop only, to keep table visible on mobile)
-            if (itmsExplorerOrders.length > 0 && window.innerWidth > 768) {
-                selectItmsOrder(itmsExplorerOrders[0]);
+            // Desktop: show the first record in the side panel straight away.
+            if (itmsExplorerOrders.length > 0 && window.innerWidth > 900) {
+                selectItmsOrder(itmsExplorerOrders[0], 0);
             }
         } else {
-            tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:30px; color:#f87171;">
-                ${escapeHtml(data.error || "Failed loading records from ITMS.")}
-            </td></tr>`;
+            itmsExplorerOrders = [];
+            const notLinked = /NOT_LINKED|CONNECTION_REQUIRED|AUTHENTICATION/i.test(String(data.code || ""));
+            tbody.innerHTML = notLinked
+                ? itmsMessageRow("ITMS is not connected, so there is nothing to show yet. Sign in above to load orders.")
+                : itmsMessageRow(escapeHtml(data.error || "Could not load records from ITMS."), true);
+            setText("itms-explorer-summary", "Not loaded");
+            document.getElementById("btn-explorer-prev").disabled = (itmsExplorerPage <= 1);
+            document.getElementById("btn-explorer-next").disabled = true;
         }
     } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:30px; color:#f87171;">
-            Connection error: ${escapeHtml(String(err))}
-        </td></tr>`;
+        tbody.innerHTML = itmsMessageRow(`Connection error: ${escapeHtml(String(err))}`, true);
+        setText("itms-explorer-summary", "Not loaded");
     }
+}
+
+function itmsStageCell(status) {
+    const low = String(status || "").toLowerCase();
+    const done = low.includes("installed") || low.includes("archive");
+    return `<span class="itms-stage"><span class="c-dot${done ? " good" : ""}" aria-hidden="true"></span>${escapeHtml(status)}</span>`;
+}
+
+function itmsPlateChip(value) {
+    const v = String(value || "").trim();
+    if (!v || v === "---" || v === ITMS_DASH) return `<span class="muted">${ITMS_DASH}</span>`;
+    return `<span class="plate">${escapeHtml(v)}</span>`;
 }
 
 function renderItmsOrdersTable(items) {
     const tbody = document.getElementById("itms-explorer-tbody");
     if (!items || items.length === 0) {
-        const colCount = (itmsCurrentSubview === "KITS") ? 10 : 7;
-        tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align:center; padding:40px; color:var(--ug-text-dim);">
-            No records found matching criteria.
-        </td></tr>`;
+        tbody.innerHTML = itmsMessageRow(itmsExplorerSearch
+            ? `Nothing matches “${escapeHtml(itmsExplorerSearch)}”.`
+            : (itmsCurrentSubview === "KITS" ? "No kits on ITMS for this bond." : (itmsCurrentSubview === "ARCHIVE" ? "No archive records yet." : "No active orders right now.")));
         return;
     }
 
+    const rowAttrs = (idx) => `id="itms-row-${idx}" tabindex="0" onclick="selectItmsOrderAtIndex(${idx})" onkeydown="if(event.key==='Enter'){selectItmsOrderAtIndex(${idx})}"`;
+
     if (itmsCurrentSubview === "KITS") {
         tbody.innerHTML = items.map((k, idx) => {
-            const kitCode = escapeHtml(k.kit_code || k.number || "---");
-            const regPlate = escapeHtml(k.registration_number || "---");
-            const frontPlate = escapeHtml(k.front_plate || (k.details_json && k.details_json.front_plate && k.details_json.front_plate.serial_number) || "---");
-            const rearPlate = escapeHtml(k.rear_plate || (k.details_json && k.details_json.rear_plate && k.details_json.rear_plate.serial_number) || "---");
-            const frontTracker = escapeHtml(k.front_tracker || (k.details_json && k.details_json.front_tracker && k.details_json.front_tracker.serial_number) || "---");
-            const rearTracker = escapeHtml(k.rear_tracker || (k.details_json && k.details_json.rear_tracker && k.details_json.rear_tracker.serial_number) || "---");
-            const gps = escapeHtml(k.gps_tracker || (k.details_json && k.details_json.gps_tracker && k.details_json.gps_tracker.serial_number) || "---");
-            const status = escapeHtml(k.status || "New");
-            const wh = escapeHtml(k.warehouse || "---");
-            const created = escapeHtml(k.created_date || "---");
+            const dj = k.details_json || {};
+            const kitCode = escapeHtml(k.kit_code || k.number || ITMS_DASH);
+            const frontPlate = escapeHtml(k.front_plate || (dj.front_plate && dj.front_plate.serial_number) || ITMS_DASH);
+            const rearPlate = escapeHtml(k.rear_plate || (dj.rear_plate && dj.rear_plate.serial_number) || ITMS_DASH);
+            const frontTracker = escapeHtml(k.front_tracker || (dj.front_tracker && dj.front_tracker.serial_number) || ITMS_DASH);
+            const rearTracker = escapeHtml(k.rear_tracker || (dj.rear_tracker && dj.rear_tracker.serial_number) || ITMS_DASH);
+            const gps = escapeHtml(k.gps_tracker || (dj.gps_tracker && dj.gps_tracker.serial_number) || ITMS_DASH);
+            const wh = escapeHtml(k.warehouse || ITMS_DASH);
+            const created = escapeHtml(k.created_date || ITMS_DASH);
 
-            let badgeClass = "badge-green";
-            const stLow = status.toLowerCase();
-            if (stLow.includes("installed")) {
-                badgeClass = "badge-blue";
-            } else if (stLow.includes("allocat")) {
-                badgeClass = "badge-yellow";
-            }
-
-            return `<tr id="itms-row-${idx}" onclick="selectItmsOrderAtIndex(${idx})">
-                <td><strong style="color:#ffffff !important; font-family:var(--font-mono);">${kitCode}</strong></td>
+            return `<tr ${rowAttrs(idx)}>
+                <td class="itms-strong">${kitCode}</td>
                 <td>
-                    <span style="color:#ffffff !important; font-family:var(--font-mono); font-weight:800;">${regPlate}</span>
-                    <div class="itms-mobile-row-sub">
-                        <span>FP: <code>${frontPlate}</code> • RP: <code>${rearPlate}</code></span>
-                        <span>GPS: <code style="color:#a78bfa;">${gps}</code></span>
-                        <span>Trk: <code style="color:#38bdf8;">${frontTracker || rearTracker}</code></span>
-                    </div>
+                    ${itmsPlateChip(k.registration_number)}
+                    <div class="itms-row-sub">Plates ${frontPlate} / ${rearPlate} · GPS ${gps}</div>
                 </td>
-                <td class="hide-mobile"><span style="font-family:var(--font-mono); font-size:0.75rem; color:var(--ug-text-muted);">${frontPlate}</span></td>
-                <td class="hide-mobile"><span style="font-family:var(--font-mono); font-size:0.75rem; color:var(--ug-text-muted);">${rearPlate}</span></td>
-                <td class="hide-mobile"><span style="font-family:var(--font-mono); font-size:0.75rem; color:#38bdf8;">${frontTracker}</span></td>
-                <td class="hide-mobile"><span style="font-family:var(--font-mono); font-size:0.75rem; color:#38bdf8;">${rearTracker}</span></td>
-                <td class="hide-mobile"><span style="font-family:var(--font-mono); font-size:0.75rem; color:#a78bfa;">${gps}</span></td>
-                <td class="hide-mobile"><span style="font-size:0.75rem; color:var(--ug-text-muted);">${wh}</span></td>
-                <td>
-                    <span class="badge ${badgeClass}">${status}</span>
-                    <span class="itms-mobile-chevron">›</span>
-                </td>
-                <td class="hide-mobile"><span style="font-size:0.75rem; color:var(--ug-text-dim);">${created}</span></td>
+                <td class="hide-mobile">${frontPlate}</td>
+                <td class="hide-mobile">${rearPlate}</td>
+                <td class="hide-mobile">${frontTracker}</td>
+                <td class="hide-mobile">${rearTracker}</td>
+                <td class="hide-mobile">${gps}</td>
+                <td class="hide-mobile itms-col-wh">${wh}</td>
+                <td>${itmsStageCell(k.status || "New")}</td>
+                <td class="hide-mobile muted">${created}</td>
             </tr>`;
         }).join("");
         return;
     }
 
     tbody.innerHTML = items.map((o, idx) => {
-        const orderNum = escapeHtml(o.order_number || "---");
-        const regPlate = escapeHtml(o.registration_number || "---");
-        const vin = escapeHtml(o.vin || "---");
-        const status = escapeHtml(o.order_status || o.status || "Pending");
-        const wh = escapeHtml(o.warehouse || o.warehouse_name || "---");
-        const officer = escapeHtml(o.officer || o.installation_officer || "---");
-        const date = escapeHtml(o.installation_date || "---");
+        const orderNum = escapeHtml(o.order_number || ITMS_DASH);
+        const vin = escapeHtml(o.vin || ITMS_DASH);
+        const wh = escapeHtml(o.warehouse || o.warehouse_name || ITMS_DASH);
+        const officer = escapeHtml(o.officer || o.installation_officer || ITMS_DASH);
+        const date = escapeHtml(o.installation_date || ITMS_DASH);
         const hasPhoto = Boolean(o.has_photos || (o.photos && o.photos.length > 0));
-        const photoBadge = hasPhoto ? '<span title="Evidence photos available" style="margin-left:5px; font-size:0.75rem; vertical-align:middle; cursor:pointer;">📷</span>' : '';
+        const photoMark = hasPhoto ? `<span class="itms-photo-mark" title="Photos on ITMS">${icon("camera")}<span class="sr-only">Photos on ITMS</span></span>` : "";
 
         const hw = o.hardware || {};
         const gpsId = escapeHtml(o.gps_tracker_id || hw.gps_tracker_id || (o.gps_tracker && o.gps_tracker.serial_number) || "");
@@ -437,435 +499,161 @@ function renderItmsOrdersTable(items) {
         const rbId = escapeHtml(o.rear_beacon_id || hw.rear_beacon_id || (o.rear_beacon && o.rear_beacon.serial_number) || "");
         const fpId = escapeHtml(o.front_plate_serial || hw.front_plate_serial || (o.front_plate && o.front_plate.serial_number) || "");
         const rpId = escapeHtml(o.rear_plate_serial || hw.rear_plate_serial || (o.rear_plate && o.rear_plate.serial_number) || "");
+        const sub = [
+            o.vin ? `VIN ${vin}` : "",
+            gpsId ? `GPS ${gpsId}` : "",
+            (fbId || rbId) ? `Beacon ${fbId || rbId}` : "",
+            (fpId || rpId) ? `Plates ${fpId || ITMS_DASH} / ${rpId || ITMS_DASH}` : "",
+        ].filter(Boolean).join(" · ");
 
-        return `<tr id="itms-row-${idx}" onclick="selectItmsOrderAtIndex(${idx})">
-            <td><strong style="color:#fff; font-family:var(--font-mono);">${orderNum}</strong></td>
+        return `<tr ${rowAttrs(idx)}>
+            <td class="itms-strong">${orderNum}</td>
             <td>
-                <span style="color:#ffffff !important; font-family:var(--font-mono); font-weight:800;">${regPlate}</span>${photoBadge}
-                <div class="itms-mobile-row-sub">
-                    ${vin && vin !== "---" ? `<span>VIN: <code>${vin}</code></span>` : ""}
-                    ${gpsId ? `<span>GPS: <code style="color:#c084fc;">${gpsId}</code></span>` : ""}
-                    ${fbId || rbId ? `<span>BLE: <code style="color:#38bdf8;">${fbId || rbId}</code></span>` : ""}
-                    ${fpId || rpId ? `<span>Plates: <code>${fpId}</code> / <code>${rpId}</code></span>` : ""}
-                </div>
+                <span class="itms-plate-cell">${itmsPlateChip(o.registration_number)}${photoMark}</span>
+                ${sub ? `<div class="itms-row-sub">${sub}</div>` : ""}
             </td>
-            <td class="hide-mobile"><span style="font-family:var(--font-mono); font-size:0.75rem; color:var(--ug-text-muted);">${vin}</span></td>
-            <td>
-                <span class="badge ${status.toLowerCase().includes('installed') ? 'badge-green' : 'badge-yellow'}">${status}</span>
-                <span class="itms-mobile-chevron">›</span>
-            </td>
-            <td class="hide-mobile"><span style="font-size:0.75rem; color:var(--ug-text-muted);">${wh}</span></td>
-            <td class="hide-mobile"><span style="font-size:0.75rem; color:var(--ug-text-muted);">${officer}</span></td>
-            <td class="hide-mobile"><span style="font-size:0.75rem; color:var(--ug-text-dim);">${date}</span></td>
+            <td class="hide-mobile">${vin}</td>
+            <td>${itmsStageCell(o.order_status || o.status || "Pending")}</td>
+            <td class="hide-mobile itms-col-wh">${wh}</td>
+            <td class="hide-mobile">${officer}</td>
+            <td class="hide-mobile muted">${date}</td>
         </tr>`;
     }).join("");
 }
 
 function renderItmsPhotoCards(photos, isKit = false) {
     if (!photos || photos.length === 0) {
-        return `<div style="grid-column:1/-1; padding:22px; text-align:center; color:rgba(255,255,255,0.7); font-size:0.8rem; background:var(--ug-black-surface); border-radius:var(--radius-md); line-height:1.5;">
-            ${isKit ? "Physical Kit enrolled in warehouse stock. Evidence photos attach dynamically when fitment is completed." : "No photos uploaded on ITMS for this order."}
-        </div>`;
+        return `<p class="muted itms-photos-empty">${isKit
+            ? "Kits have no photos. Photos are added when the kit is fitted to a vehicle."
+            : "No photos on ITMS for this order yet."}</p>`;
     }
 
     return photos.map(p => {
-        const lbl = escapeHtml(p.label || (p.orientation === "FRONT" ? "Front Plate" : "Rear Plate"));
-        const rawUrl = p.url || "";
-        const url = escapeHtml(rawUrl);
-        const icon = (p.orientation === "FRONT") ? "📷" : "📸";
-        return `<div class="photo-link-card">
-            <div class="photo-link-label">
-                <span style="font-weight:700; color:#ffffff;">${icon} ${lbl}</span>
-                <span class="badge badge-secondary" style="font-size:0.68rem; padding:2px 6px; font-weight:700; color:#ffffff;">${escapeHtml(p.orientation || "EVIDENCE")}</span>
-            </div>
-            <div class="photo-link-thumb" onclick="if(typeof openLightbox==='function'){openLightbox('${url}')}else{window.open('${url}','_blank')}" title="Click for full view">
+        const lbl = escapeHtml(p.label || (p.orientation === "FRONT" ? "Front plate" : "Rear plate"));
+        const url = escapeHtml(p.url || "");
+        const open = `if(typeof openLightbox==='function'){openLightbox('${url}')}else{window.open('${url}','_blank')}`;
+        return `<figure class="itms-photo">
+            <button type="button" class="itms-photo-thumb" onclick="${open}" title="Enlarge">
                 <img src="${url}" alt="${lbl}" loading="lazy" onerror="previewUnavailableFallback(this)">
-            </div>
-            <div class="photo-link-footer" style="display:flex; justify-content:space-between; align-items:center;">
-                <a href="${url}" target="_blank" rel="noopener noreferrer" style="color:#38bdf8; text-decoration:none; display:inline-flex; align-items:center; gap:4px; font-weight:700;">
-                    <span>Open Link</span> <span>↗</span>
-                </a>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof openLightbox==='function'){openLightbox('${url}')}else{window.open('${url}','_blank')}; event.stopPropagation();" style="font-size:0.7rem; padding:3px 9px; color:#ffffff; background:#1e293b; border:1px solid rgba(255,255,255,0.25);">
-                    🔍 Enlarge
-                </button>
-            </div>
-        </div>`;
+            </button>
+            <figcaption>
+                <span>${lbl}</span>
+                <a href="${url}" target="_blank" rel="noopener noreferrer">Open ${icon("external")}</a>
+            </figcaption>
+        </figure>`;
     }).join("");
+}
+
+function itmsVal(v) {
+    if (v === undefined || v === null) return ITMS_DASH;
+    const s = String(v).trim();
+    return (!s || s === "---") ? ITMS_DASH : s;
+}
+
+/** One titled block of label/value rows. Values are escaped here. */
+function itmsDetailBlock(title, rows) {
+    return `<section class="itms-dl-block">
+        <h3>${escapeHtml(title)}</h3>
+        <dl class="itms-dl">
+            ${rows.map(([label, value, cls]) => `<dt>${escapeHtml(label)}</dt><dd${cls ? ` class="${cls}"` : ""}>${escapeHtml(itmsVal(value))}</dd>`).join("")}
+        </dl>
+    </section>`;
 }
 
 function renderItmsDetailsHtml(order, isKit, isArchive) {
     if (!order) {
-        return `<div style="padding:28px 10px; text-align:center; color:rgba(255,255,255,0.7); font-size:0.82rem;">
-            Select a record to view details.
-        </div>`;
+        return `<p class="muted itms-insp-hint">Pick a record to see its details.</p>`;
     }
 
-    // CASE 1: INSTALLATION KITS (matching https://stock.itms.ug/installation-kit/<uuid>/main/information)
+    const obj = (v) => (v && typeof v === "object") ? v : {};
+    const dj = order.details_json || {};
+
+    // Installation kit (as on https://stock.itms.ug/installation-kit/<uuid>/main/information)
     if (isKit) {
-        const infoReg = escapeHtml(order.registration_number || order.kit_code || "---");
-        const infoStatus = escapeHtml(order.status || order.order_status || "New");
-        const infoUser = escapeHtml(order.created_by_user || (order.details_json && order.details_json.created_by_user) || "Kwoleka Peter");
-        const infoDate = escapeHtml(order.created_date || order.installation_date || "---");
-        const infoWh = escapeHtml(order.warehouse || order.warehouse_name || "AGM SOLUTIONS UGANDA LIMITED (SPIRO) - INSTALLATION");
+        const infoWh = order.warehouse || order.warehouse_name || "";
+        const part = (key, articleKey, fallbackSerialKey) => {
+            const raw = order[key] || dj[key] || {};
+            const o = obj(raw);
+            return {
+                article: order[articleKey] || o.article_name || "",
+                serial: (typeof raw === "object" ? o.serial_number : raw) || (fallbackSerialKey ? order[fallbackSerialKey] : "") || "",
+                reg: o.registration_number || order.registration_number || "",
+                mac: o.mac_address || "",
+                wh: o.current_warehouse || o.warehouse || infoWh,
+            };
+        };
+        const fp = part("front_plate", "front_plate_article");
+        const rp = part("rear_plate", "rear_plate_article");
+        const gps = part("gps_tracker", "gps_article");
+        const sim = part("sim_card", "sim_article", "sim_serial");
+        sim.mac = order.sim_mac || sim.mac;
+        const ft = part("front_tracker", "front_tracker_article");
+        ft.mac = order.front_tracker_mac || ft.mac;
+        const rt = part("rear_tracker", "rear_tracker_article");
+        rt.mac = order.rear_tracker_mac || rt.mac;
 
-        const fp = order.front_plate || (order.details_json && order.details_json.front_plate) || {};
-        const fpArticle = escapeHtml(order.front_plate_article || (typeof fp === "object" ? fp.article_name : "") || "PN-PBL-M-UMA-SQR-BWW");
-        const fpSerial = escapeHtml((typeof fp === "object" ? fp.serial_number : fp) || order.front_plate || "---");
-        const fpReg = escapeHtml((typeof fp === "object" ? fp.registration_number : "") || order.registration_number || "---");
-        const fpWh = escapeHtml((typeof fp === "object" ? (fp.current_warehouse || fp.warehouse) : "") || infoWh);
+        const plateRows = (p) => [["Article", p.article], ["Serial number", p.serial, "tnum"], ["Registration", p.reg], ["Warehouse", p.wh]];
+        const deviceRows = (p) => [["Article", p.article], ["Serial number", p.serial, "tnum"], ["MAC address", p.mac, "tnum"], ["Warehouse", p.wh]];
 
-        const rp = order.rear_plate || (order.details_json && order.details_json.rear_plate) || {};
-        const rpArticle = escapeHtml(order.rear_plate_article || (typeof rp === "object" ? rp.article_name : "") || "PN-PBL-M-UMA-SQR-BWW");
-        const rpSerial = escapeHtml((typeof rp === "object" ? rp.serial_number : rp) || order.rear_plate || "---");
-        const rpReg = escapeHtml((typeof rp === "object" ? rp.registration_number : "") || order.registration_number || "---");
-        const rpWh = escapeHtml((typeof rp === "object" ? (rp.current_warehouse || rp.warehouse) : "") || infoWh);
-
-        const gps = order.gps_tracker || (order.details_json && order.details_json.gps_tracker) || {};
-        const gpsArticle = escapeHtml(order.gps_article || (typeof gps === "object" ? gps.article_name : "") || "GPS");
-        const gpsSerial = escapeHtml((typeof gps === "object" ? gps.serial_number : gps) || order.gps_tracker || "---");
-        const gpsMac = escapeHtml((typeof gps === "object" ? gps.mac_address : "") || "");
-        const gpsWh = escapeHtml((typeof gps === "object" ? (gps.current_warehouse || gps.warehouse) : "") || infoWh);
-
-        const sim = order.sim_card || (order.details_json && order.details_json.sim_card) || {};
-        const simArticle = escapeHtml(order.sim_article || (typeof sim === "object" ? sim.article_name : "") || "SIM chip");
-        const simSerial = escapeHtml((typeof sim === "object" ? sim.serial_number : sim) || order.sim_serial || "---");
-        const simMac = escapeHtml(order.sim_mac || (typeof sim === "object" ? sim.mac_address : "") || "");
-        const simWh = escapeHtml((typeof sim === "object" ? (sim.current_warehouse || sim.warehouse) : "") || infoWh);
-
-        const ft = order.front_tracker || (order.details_json && order.details_json.front_tracker) || {};
-        const ftArticle = escapeHtml(order.front_tracker_article || (typeof ft === "object" ? ft.article_name : "") || "BLE");
-        const ftSerial = escapeHtml((typeof ft === "object" ? ft.serial_number : ft) || order.front_tracker || "---");
-        const ftMac = escapeHtml(order.front_tracker_mac || (typeof ft === "object" ? ft.mac_address : "") || "");
-        const ftWh = escapeHtml((typeof ft === "object" ? (ft.current_warehouse || ft.warehouse) : "") || infoWh);
-
-        const rt = order.rear_tracker || (order.details_json && order.details_json.rear_tracker) || {};
-        const rtArticle = escapeHtml(order.rear_tracker_article || (typeof rt === "object" ? rt.article_name : "") || "BLE");
-        const rtSerial = escapeHtml((typeof rt === "object" ? rt.serial_number : rt) || order.rear_tracker || "---");
-        const rtMac = escapeHtml(order.rear_tracker_mac || (typeof rt === "object" ? rt.mac_address : "") || "");
-        const rtWh = escapeHtml((typeof rt === "object" ? (rt.current_warehouse || rt.warehouse) : "") || infoWh);
-
-        return `
-        <!-- Information -->
-        <div class="itms-detail-card">
-            <div class="itms-detail-card-title accent-sky">
-                <span>ℹ️</span> Information
-            </div>
-            <div class="hardware-box" style="padding:0; border:none; background:transparent;">
-                <div class="hw-row">
-                    <span class="hw-label">Registration number:</span>
-                    <span class="hw-val" style="color:#fde047 !important;">${infoReg}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Status:</span>
-                    <span class="hw-val"><span class="badge ${infoStatus.toLowerCase().includes('installed') ? 'badge-blue' : 'badge-green'}">${infoStatus}</span></span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Created by user:</span>
-                    <span class="hw-val">${infoUser}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Created date:</span>
-                    <span class="hw-val">${infoDate}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Current warehouse:</span>
-                    <span class="hw-val itms-val-wrap">${infoWh}</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- Front plate -->
-        <div class="itms-detail-card">
-            <div class="itms-detail-card-title accent-sky">
-                <span>🚘</span> Front plate
-            </div>
-            <div class="hardware-box" style="padding:0; border:none; background:transparent;">
-                <div class="hw-row">
-                    <span class="hw-label">Article name:</span>
-                    <span class="hw-val itms-val-wrap" style="color:#94a3b8 !important;">${fpArticle}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Serial number:</span>
-                    <span class="hw-val">${fpSerial}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Registration number:</span>
-                    <span class="hw-val" style="color:#fde047 !important;">${fpReg}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Current warehouse:</span>
-                    <span class="hw-val itms-val-wrap">${fpWh}</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- Rear plate -->
-        <div class="itms-detail-card">
-            <div class="itms-detail-card-title accent-sky">
-                <span>🚘</span> Rear plate
-            </div>
-            <div class="hardware-box" style="padding:0; border:none; background:transparent;">
-                <div class="hw-row">
-                    <span class="hw-label">Article name:</span>
-                    <span class="hw-val itms-val-wrap" style="color:#94a3b8 !important;">${rpArticle}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Serial number:</span>
-                    <span class="hw-val">${rpSerial}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Registration number:</span>
-                    <span class="hw-val" style="color:#fde047 !important;">${rpReg}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Current warehouse:</span>
-                    <span class="hw-val itms-val-wrap">${rpWh}</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- GPS tracker -->
-        <div class="itms-detail-card">
-            <div class="itms-detail-card-title accent-purple">
-                <span>🛰️</span> GPS tracker
-            </div>
-            <div class="hardware-box" style="padding:0; border:none; background:transparent;">
-                <div class="hw-row">
-                    <span class="hw-label">Article name:</span>
-                    <span class="hw-val itms-val-wrap" style="color:#94a3b8 !important;">${gpsArticle}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Serial number:</span>
-                    <span class="hw-val" style="color:#c084fc !important;">${gpsSerial}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">MAC address:</span>
-                    <span class="hw-val">${gpsMac || "---"}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Current warehouse:</span>
-                    <span class="hw-val itms-val-wrap">${gpsWh}</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- SIM Card -->
-        <div class="itms-detail-card">
-            <div class="itms-detail-card-title accent-amber">
-                <span>📶</span> SIM Card
-            </div>
-            <div class="hardware-box" style="padding:0; border:none; background:transparent;">
-                <div class="hw-row">
-                    <span class="hw-label">Article name:</span>
-                    <span class="hw-val itms-val-wrap" style="color:#94a3b8 !important;">${simArticle}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Serial number:</span>
-                    <span class="hw-val" style="color:#fbbf24 !important;">${simSerial}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">MAC address:</span>
-                    <span class="hw-val">${simMac || "---"}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Current warehouse:</span>
-                    <span class="hw-val itms-val-wrap">${simWh}</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- Front tracker -->
-        <div class="itms-detail-card">
-            <div class="itms-detail-card-title accent-sky">
-                <span>📡</span> Front tracker
-            </div>
-            <div class="hardware-box" style="padding:0; border:none; background:transparent;">
-                <div class="hw-row">
-                    <span class="hw-label">Article name:</span>
-                    <span class="hw-val itms-val-wrap" style="color:#94a3b8 !important;">${ftArticle}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Serial number:</span>
-                    <span class="hw-val" style="color:#38bdf8 !important;">${ftSerial}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">MAC address:</span>
-                    <span class="hw-val">${ftMac || "---"}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Current warehouse:</span>
-                    <span class="hw-val itms-val-wrap">${ftWh}</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- Rear tracker -->
-        <div class="itms-detail-card">
-            <div class="itms-detail-card-title accent-sky">
-                <span>📡</span> Rear tracker
-            </div>
-            <div class="hardware-box" style="padding:0; border:none; background:transparent;">
-                <div class="hw-row">
-                    <span class="hw-label">Article name:</span>
-                    <span class="hw-val itms-val-wrap" style="color:#94a3b8 !important;">${rtArticle}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Serial number:</span>
-                    <span class="hw-val" style="color:#38bdf8 !important;">${rtSerial}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">MAC address:</span>
-                    <span class="hw-val">${rtMac || "---"}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Current warehouse:</span>
-                    <span class="hw-val itms-val-wrap">${rtWh}</span>
-                </div>
-            </div>
-        </div>`;
+        return [
+            itmsDetailBlock("Kit", [
+                ["Registration", order.registration_number || order.kit_code],
+                ["Status", order.status || order.order_status || "New"],
+                ["Created by", order.created_by_user || dj.created_by_user],
+                ["Created", order.created_date || order.installation_date],
+                ["Warehouse", infoWh],
+            ]),
+            itmsDetailBlock("Front plate", plateRows(fp)),
+            itmsDetailBlock("Rear plate", plateRows(rp)),
+            itmsDetailBlock("GPS tracker", deviceRows(gps)),
+            itmsDetailBlock("SIM card", deviceRows(sim)),
+            itmsDetailBlock("Front tracker", deviceRows(ft)),
+            itmsDetailBlock("Rear tracker", deviceRows(rt)),
+        ].join("");
     }
-
-    // CASE 2: COMPLETED ARCHIVE (matching user specification)
-    if (isArchive) {
-        const installedBy = escapeHtml(order.installation_officer || order.installed_by || order.officer || "EMMY AKENA");
-        const warehouse = escapeHtml(order.warehouse_name || order.warehouse || "AGM SOLUTIONS UGANDA LIMITED (SPIRO) - INSTALLATION");
-        const vin = escapeHtml(order.vin || "---");
-
-        const hw = order.hardware || (order.order_details && order.order_details.hardware) || {};
-        const reg = order.registration_number || "";
-
-        const fpArticle = (order.front_plate && order.front_plate.article_name) || hw.front_plate_type || "PN-PBL-M-UMA-SQR-BWW";
-        const fpSerial = (order.front_plate && order.front_plate.serial_number) || hw.front_plate_serial || order.front_plate_serial || order.front_plate || "---";
-        const fpStr = `${fpArticle} (${fpSerial}) (${reg})`;
-
-        const rpArticle = (order.rear_plate && order.rear_plate.article_name) || hw.rear_plate_type || "PN-PBL-M-UMA-SQR-BWW";
-        const rpSerial = (order.rear_plate && order.rear_plate.serial_number) || hw.rear_plate_serial || order.rear_plate_serial || order.rear_plate || "---";
-        const rpStr = `${rpArticle} (${rpSerial}) (${reg})`;
-
-        const gpsSerial = (order.gps_tracker && order.gps_tracker.serial_number) || hw.gps_tracker_id || order.gps_tracker_id || order.gps_tracker || "---";
-        const gpsStr = `GPS (${gpsSerial})`;
-
-        const fbSerial = (order.front_beacon && order.front_beacon.serial_number) || hw.front_beacon_id || order.front_beacon_id || order.front_tracker || "---";
-        const fbStr = `BLE (${fbSerial})`;
-
-        const rbSerial = (order.rear_beacon && order.rear_beacon.serial_number) || hw.rear_beacon_id || order.rear_beacon_id || order.rear_tracker || "---";
-        const rbStr = `BLE (${rbSerial})`;
-
-        return `
-        <!-- Archive Header Overview -->
-        <div class="itms-detail-card">
-            <div class="itms-detail-card-title accent-green">
-                <span>✅</span> Archive Fitment Overview
-            </div>
-            <div class="hardware-box" style="padding:0; border:none; background:transparent;">
-                <div class="hw-row">
-                    <span class="hw-label">Installed By:</span>
-                    <span class="hw-val">${installedBy}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Installation Warehouse:</span>
-                    <span class="hw-val itms-val-wrap">${warehouse}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Vehicle VIN/Chassis No.:</span>
-                    <span class="hw-val" style="color:#38bdf8 !important;">${vin}</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- Details -->
-        <div class="itms-detail-card">
-            <div class="itms-detail-card-title accent-yellow">
-                <span>📋</span> Details
-            </div>
-            <div class="hardware-box" style="padding:0; border:none; background:transparent;">
-                <div class="hw-row">
-                    <span class="hw-label">Front license plate:</span>
-                    <span class="hw-val itms-val-wrap">${escapeHtml(fpStr)}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Rear license plate:</span>
-                    <span class="hw-val itms-val-wrap">${escapeHtml(rpStr)}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">GPS Tracker:</span>
-                    <span class="hw-val" style="color:#c084fc !important;">${escapeHtml(gpsStr)}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Front beacon:</span>
-                    <span class="hw-val" style="color:#38bdf8 !important;">${escapeHtml(fbStr)}</span>
-                </div>
-                <div class="hw-row">
-                    <span class="hw-label">Rear beacon:</span>
-                    <span class="hw-val" style="color:#38bdf8 !important;">${escapeHtml(rbStr)}</span>
-                </div>
-            </div>
-        </div>`;
-    }
-
-    // CASE 3: ACTIVE ORDERS (matching user specification)
-    const vin = escapeHtml(order.vin || "---");
-    const oldPlate = escapeHtml(order.old_registration_number || (order.details_json && order.details_json["Old plate number"]) || "---");
 
     const hw = order.hardware || (order.order_details && order.order_details.hardware) || {};
-    const frontPlate = escapeHtml((order.front_plate && order.front_plate.serial_number) || hw.front_plate_serial || order.front_plate_serial || "---");
-    const rearPlate = escapeHtml((order.rear_plate && order.rear_plate.serial_number) || hw.rear_plate_serial || order.rear_plate_serial || "---");
-    const regNum = escapeHtml(order.registration_number || "---");
+    const serial = (key) => obj(order[key]).serial_number || "";
 
-    const gpsTracker = escapeHtml((order.gps_tracker && order.gps_tracker.serial_number) || hw.gps_tracker_id || order.gps_tracker_id || "---");
-    const frontBeacon = escapeHtml((order.front_beacon && order.front_beacon.serial_number) || hw.front_beacon_id || order.front_beacon_id || "---");
-    const rearBeacon = escapeHtml((order.rear_beacon && order.rear_beacon.serial_number) || hw.rear_beacon_id || order.rear_beacon_id || "---");
+    // Completed archive record
+    if (isArchive) {
+        const reg = order.registration_number || "";
+        const plateStr = (key, typeKey, serialKey) => {
+            const article = obj(order[key]).article_name || hw[typeKey] || "";
+            const s = serial(key) || hw[serialKey] || order[serialKey] || (typeof order[key] === "string" ? order[key] : "") || "";
+            return [article, s ? `(${s})` : "", reg ? `(${reg})` : ""].filter(Boolean).join(" ");
+        };
+        return [
+            itmsDetailBlock("Fitted", [
+                ["Fitted by", order.installation_officer || order.installed_by || order.officer],
+                ["Warehouse", order.warehouse_name || order.warehouse],
+                ["VIN", order.vin, "tnum"],
+            ]),
+            itmsDetailBlock("Parts", [
+                ["Front plate", plateStr("front_plate", "front_plate_type", "front_plate_serial")],
+                ["Rear plate", plateStr("rear_plate", "rear_plate_type", "rear_plate_serial")],
+                ["GPS tracker", serial("gps_tracker") || hw.gps_tracker_id || order.gps_tracker_id || (typeof order.gps_tracker === "string" ? order.gps_tracker : ""), "tnum"],
+                ["Front beacon", serial("front_beacon") || hw.front_beacon_id || order.front_beacon_id || (typeof order.front_tracker === "string" ? order.front_tracker : ""), "tnum"],
+                ["Rear beacon", serial("rear_beacon") || hw.rear_beacon_id || order.rear_beacon_id || (typeof order.rear_tracker === "string" ? order.rear_tracker : ""), "tnum"],
+            ]),
+        ].join("");
+    }
 
-    return `
-    <!-- Vehicle Details -->
-    <div class="itms-detail-card">
-        <div class="itms-detail-card-title accent-sky">
-            <span>🚗</span> Vehicle Details
-        </div>
-        <div class="hardware-box" style="padding:0; border:none; background:transparent;">
-            <div class="hw-row">
-                <span class="hw-label">Vehicle VIN/Chassis No.</span>
-                <span class="hw-val">${vin}</span>
-            </div>
-            <div class="hw-row">
-                <span class="hw-label">Old plate number</span>
-                <span class="hw-val" style="color:var(--ug-text-dim);">${oldPlate}</span>
-            </div>
-            <div class="hw-row">
-                <span class="hw-label">Front License Plate *</span>
-                <span class="hw-val">${frontPlate}</span>
-            </div>
-            <div class="hw-row">
-                <span class="hw-label">Rear License Plate *</span>
-                <span class="hw-val">${rearPlate}</span>
-            </div>
-            <div class="hw-row">
-                <span class="hw-label">Registration Number</span>
-                <span class="hw-val" style="color:#fde047 !important; font-size:0.95rem; font-weight:900;">${regNum}</span>
-            </div>
-        </div>
-    </div>
-
-    <!-- Tracker Details -->
-    <div class="itms-detail-card">
-        <div class="itms-detail-card-title accent-purple">
-            <span>🛰️</span> Tracker Details
-        </div>
-        <div class="hardware-box" style="padding:0; border:none; background:transparent;">
-            <div class="hw-row">
-                <span class="hw-label">GPS Tracker *</span>
-                <span class="hw-val" style="color:#c084fc !important;">${gpsTracker}</span>
-            </div>
-            <div class="hw-row">
-                <span class="hw-label">Front Beacon:</span>
-                <span class="hw-val" style="color:#38bdf8 !important;">${frontBeacon}</span>
-            </div>
-            <div class="hw-row">
-                <span class="hw-label">Rear Beacon:</span>
-                <span class="hw-val" style="color:#38bdf8 !important;">${rearBeacon}</span>
-            </div>
-        </div>
-    </div>`;
+    // Active order
+    return [
+        itmsDetailBlock("Vehicle", [
+            ["VIN", order.vin, "tnum"],
+            ["Old plate", order.old_registration_number || dj["Old plate number"]],
+            ["Registration", order.registration_number],
+            ["Front plate", serial("front_plate") || hw.front_plate_serial || order.front_plate_serial, "tnum"],
+            ["Rear plate", serial("rear_plate") || hw.rear_plate_serial || order.rear_plate_serial, "tnum"],
+        ]),
+        itmsDetailBlock("Trackers", [
+            ["GPS tracker", serial("gps_tracker") || hw.gps_tracker_id || order.gps_tracker_id, "tnum"],
+            ["Front beacon", serial("front_beacon") || hw.front_beacon_id || order.front_beacon_id, "tnum"],
+            ["Rear beacon", serial("rear_beacon") || hw.rear_beacon_id || order.rear_beacon_id, "tnum"],
+        ]),
+    ].join("");
 }
 
 function openItmsOrderDetailsModal(order) {
@@ -873,7 +661,7 @@ function openItmsOrderDetailsModal(order) {
     const isKit = (itmsCurrentSubview === "KITS" || (order.kit_code && !order.vin));
     const isArchive = (itmsCurrentSubview === "ARCHIVE" || Boolean(order.is_archived));
 
-    setText("itms-modal-insp-title", isKit ? "📦 ITMS Kit Profile" : (isArchive ? "🏛️ ITMS Completed Archive" : "📋 ITMS Order Details"));
+    setText("itms-modal-insp-title", isKit ? "Kit on ITMS" : (isArchive ? "Archive record" : "Order details"));
     const stBadge = document.getElementById("itms-modal-insp-status-badge");
     const status = order.order_status || order.status || "Pending";
     if (stBadge) {
@@ -888,18 +676,16 @@ function openItmsOrderDetailsModal(order) {
         stBadge.className = "badge " + badgeClass;
     }
 
-    setText("itms-modal-insp-plate", order.registration_number || order.kit_code || "---");
-    setText("itms-modal-insp-order", isKit ? ("Kit #" + (order.kit_code || "")) : ("Order #" + (order.order_number || "")));
-    setText("itms-modal-insp-wh", order.warehouse || order.warehouse_name || "AGM Solutions Uganda Limited");
-    setText("itms-modal-insp-date", order.installation_date || order.created_date || "---");
+    setText("itms-modal-insp-plate", order.registration_number || order.kit_code || ITMS_DASH);
+    setText("itms-modal-insp-order", isKit ? ("Kit " + (order.kit_code || "")) : ("Order " + (order.order_number || "")));
+    setText("itms-modal-insp-wh", order.warehouse || order.warehouse_name || ITMS_DASH);
+    setText("itms-modal-insp-date", order.installation_date || order.created_date || ITMS_DASH);
 
-    // Dynamic record details
     const modalDetailsCont = document.getElementById("itms-modal-insp-details-container");
     if (modalDetailsCont) {
         modalDetailsCont.innerHTML = renderItmsDetailsHtml(order, isKit, isArchive);
     }
 
-    // Evidence photos
     const modalPhotosSec = document.getElementById("itms-modal-insp-photos-section");
     const modalPhotosGrid = document.getElementById("itms-modal-insp-photos-grid");
     if (modalPhotosSec) {
@@ -910,15 +696,12 @@ function openItmsOrderDetailsModal(order) {
         if (photos.length > 0) {
             modalPhotosGrid.innerHTML = renderItmsPhotoCards(photos, isKit);
         } else if (order.is_loading_details) {
-            modalPhotosGrid.innerHTML = `<div style="grid-column:1/-1; padding:24px; text-align:center; color:#93c5fd; font-size:0.82rem; background:var(--ug-black-surface); border-radius:var(--radius-md);">
-                <span class="spinner" style="display:inline-block; width:14px; height:14px; border:2px solid #3b82f6; border-top-color:transparent; border-radius:50%; animation:spin 0.8s linear infinite; vertical-align:middle; margin-right:8px;"></span> Loading ITMS evidence photos...
-            </div>`;
+            modalPhotosGrid.innerHTML = `<p class="muted itms-photos-empty">Loading photos from ITMS…</p>`;
         } else {
             modalPhotosGrid.innerHTML = renderItmsPhotoCards([], isKit);
         }
     }
 
-    // Jump to Queue button
     const qBtn = document.getElementById("btn-modal-itms-jump-queue");
     if (qBtn) {
         const matched = order.matched_pair || (order.order_details && order.order_details.matched_pair);
@@ -934,7 +717,6 @@ function openItmsOrderDetailsModal(order) {
         }
     }
 
-    // Direct kit web link
     const kitLink = document.getElementById("link-modal-itms-kit-web");
     if (kitLink) {
         const detailUrl = order.detail_url || (order.kit_uuid ? `https://stock.itms.ug/installation-kit/${order.kit_uuid}/main/information` : "");
@@ -946,7 +728,6 @@ function openItmsOrderDetailsModal(order) {
         }
     }
 
-    // Quick Install button at bottom of details modal
     const modalQuickInstallBtn = document.getElementById("btn-modal-itms-quick-install");
     if (modalQuickInstallBtn) {
         if (!isKit && !isArchive && order && order.order_number) {
@@ -971,15 +752,19 @@ function openCurrentOrderInModal() {
     } else if (itmsExplorerOrders && itmsExplorerOrders.length > 0) {
         openItmsOrderDetailsModal(itmsExplorerOrders[0]);
     } else {
-        if (typeof showToast === "function") showToast("Please select an order from the list first.", "info");
+        if (typeof showToast === "function") showToast("Pick an order in the list first.", "info");
     }
 }
 
+/** Row click: show the record in the side panel (below the list on a phone). */
 function selectItmsOrderAtIndex(idx) {
     if (itmsExplorerOrders && itmsExplorerOrders[idx]) {
         const order = itmsExplorerOrders[idx];
         selectItmsOrder(order, idx);
-        openItmsOrderDetailsModal(order);
+        if (window.innerWidth <= 900) {
+            const insp = document.getElementById("itms-inspector-panel");
+            if (insp && typeof insp.scrollIntoView === "function") insp.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
     }
 }
 
@@ -997,7 +782,6 @@ async function selectItmsOrder(order, idx) {
     if (!order) return;
     selectedItmsOrder = order;
 
-    // Highlight row
     const rows = document.querySelectorAll("#itms-explorer-tbody tr");
     rows.forEach(r => r.classList.remove("selected"));
     if (typeof idx === "number") {
@@ -1015,29 +799,24 @@ async function selectItmsOrder(order, idx) {
     const isKit = (itmsCurrentSubview === "KITS" || (order.kit_code && !order.vin));
     const isArchive = (itmsCurrentSubview === "ARCHIVE" || Boolean(order.is_archived));
 
-    // Update inspector header
-    setText("itms-insp-plate", order.registration_number || order.kit_code || "---");
-    setText("itms-insp-order", isKit ? (`Kit #${order.kit_code || ''} • ${order.warehouse || 'Warehouse Stock'}`) : (`Order #${order.order_number || ''} • ${order.warehouse || order.warehouse_name || 'Uganda Hub'}`));
-
-    // Update mobile selected record quick bar
-    const mobBar = document.getElementById("itms-mobile-selected-bar");
-    const mobPlate = document.getElementById("itms-mob-plate");
-    const mobOrder = document.getElementById("itms-mob-order");
-    if (mobBar && mobPlate && mobOrder) {
-        mobBar.style.display = "flex";
-        mobPlate.innerText = order.registration_number || order.kit_code || "---";
-        mobOrder.innerText = isKit
-            ? (`Kit #${order.kit_code || ''} • ${order.status || 'New'}`)
-            : (`Order #${order.order_number || ''} • ${order.vin || order.order_status || ''}`);
+    // Inspector header
+    const plateText = order.registration_number || order.kit_code || "";
+    const plateEl = document.getElementById("itms-insp-plate");
+    if (plateEl) {
+        plateEl.textContent = plateText || ITMS_DASH;
+        plateEl.classList.toggle("is-empty", !plateText);
     }
+    setText("itms-insp-order", isKit
+        ? `Kit ${order.kit_code || ""}`.trim()
+        : `Order ${order.order_number || ""}`.trim());
 
-    // Render inspector details container
     const inspDetailsCont = document.getElementById("itms-insp-details-container");
     if (inspDetailsCont) {
         inspDetailsCont.innerHTML = renderItmsDetailsHtml(order, isKit, isArchive);
     }
 
-    // Case A: Installation Kit Profile
+    const loadingHtml = `<p class="muted itms-photos-empty">Loading photos and details from ITMS…</p>`;
+
     if (isKit) {
         if (photosSec) photosSec.style.display = "none";
         if (photosGrid) photosGrid.innerHTML = renderItmsPhotoCards([], true);
@@ -1048,17 +827,17 @@ async function selectItmsOrder(order, idx) {
         if (quickInstallBtn) quickInstallBtn.style.display = "none";
 
         if (kitBanner && linkKitWeb) {
-            kitBanner.style.display = "flex";
             const detailUrl = order.detail_url || (order.kit_uuid ? `https://stock.itms.ug/installation-kit/${order.kit_uuid}/main/information` : "");
             if (detailUrl) {
+                kitBanner.style.display = "flex";
                 linkKitWeb.href = detailUrl;
-                linkKitWeb.style.display = "inline-block";
+                linkKitWeb.style.display = "inline-flex";
             } else {
+                kitBanner.style.display = "none";
                 linkKitWeb.style.display = "none";
             }
         }
     } else {
-        // Case B: Active or Archive Order Profile
         if (kitBanner) kitBanner.style.display = "none";
         if (photosSec) photosSec.style.display = "block";
 
@@ -1072,9 +851,6 @@ async function selectItmsOrder(order, idx) {
             if (photosGrid) photosGrid.innerHTML = renderItmsPhotoCards(existingPhotos, false);
             if (modalPhotosGrid) modalPhotosGrid.innerHTML = renderItmsPhotoCards(existingPhotos, false);
         } else {
-            const loadingHtml = `<div style="grid-column:1/-1; padding:22px; text-align:center; color:#93c5fd; font-size:0.8rem; background:var(--ug-black-surface); border-radius:var(--radius-md);">
-                <span class="spinner" style="display:inline-block; width:14px; height:14px; border:2px solid #3b82f6; border-top-color:transparent; border-radius:50%; animation:spin 0.8s linear infinite; vertical-align:middle; margin-right:8px;"></span> Loading ITMS evidence photos & telematics...
-            </div>`;
             if (photosGrid) photosGrid.innerHTML = loadingHtml;
             if (modalPhotosGrid) modalPhotosGrid.innerHTML = loadingHtml;
         }
@@ -1082,12 +858,12 @@ async function selectItmsOrder(order, idx) {
 
     order.is_loading_details = true;
 
-    // Fetch full order or kit details from server
     try {
         const ident = order.order_number || order.kit_code || order.kit_uuid || order.registration_number || "";
         const res = await fetch(`/api/itms/orders/${encodeURIComponent(ident)}/?live=1`);
         const data = await res.json();
         order.is_loading_details = false;
+        if (selectedItmsOrder !== order) return; // another record was picked meanwhile
         if (data.success && data.order) {
             const o = data.order;
             order.order_details = o;
@@ -1103,22 +879,18 @@ async function selectItmsOrder(order, idx) {
             if (o.created_by_user) order.created_by_user = o.created_by_user;
             if (o.old_registration_number) order.old_registration_number = o.old_registration_number;
 
-            // Re-render dynamic details containers
             const inspCont = document.getElementById("itms-insp-details-container");
             if (inspCont) inspCont.innerHTML = renderItmsDetailsHtml(order, isKit, isArchive);
 
             const modalCont = document.getElementById("itms-modal-insp-details-container");
             if (modalCont) modalCont.innerHTML = renderItmsDetailsHtml(order, isKit, isArchive);
 
-            // Evidence Photos
             if (!isKit) {
-                const photos = o.photos || [];
-                const photoCardsHtml = renderItmsPhotoCards(photos, false);
+                const photoCardsHtml = renderItmsPhotoCards(o.photos || [], false);
                 if (photosGrid) photosGrid.innerHTML = photoCardsHtml;
                 if (modalPhotosGrid) modalPhotosGrid.innerHTML = photoCardsHtml;
             }
 
-            // Verification Queue correlation
             const qBtn = document.getElementById("btn-itms-jump-queue");
             if (o.matched_pair && qBanner && qBtn) {
                 qBanner.style.display = "flex";
@@ -1143,22 +915,17 @@ async function selectItmsOrder(order, idx) {
                     modalQBtn.style.display = "none";
                 }
             }
-        } else {
-            if (!isKit) {
-                const errHtml = `<div style="grid-column:1/-1; padding:18px; text-align:center; color:rgba(255,255,255,0.7); font-size:0.78rem; background:var(--ug-black-surface); border-radius:var(--radius-md);">
-                    ${escapeHtml(data.error || "No photos or live details returned from ITMS.")}
-                </div>`;
-                if (photosGrid && (!order.photos || order.photos.length === 0)) photosGrid.innerHTML = errHtml;
-                if (modalPhotosGrid && (!order.photos || order.photos.length === 0)) modalPhotosGrid.innerHTML = errHtml;
-            }
+        } else if (!isKit) {
+            const notLinked = /NOT_LINKED|CONNECTION_REQUIRED|AUTHENTICATION/i.test(String(data.code || ""));
+            const errHtml = `<p class="muted itms-photos-empty">${notLinked ? "Photos load once ITMS is connected." : escapeHtml(data.error || "ITMS sent no photos or details for this order.")}</p>`;
+            if (photosGrid && (!order.photos || order.photos.length === 0)) photosGrid.innerHTML = errHtml;
+            if (modalPhotosGrid && (!order.photos || order.photos.length === 0)) modalPhotosGrid.innerHTML = errHtml;
         }
     } catch (err) {
         order.is_loading_details = false;
         console.warn("Error fetching order detail:", err);
         if (!isKit) {
-            const errHtml = `<div style="grid-column:1/-1; padding:18px; text-align:center; color:#f87171; font-size:0.78rem; background:var(--ug-black-surface); border-radius:var(--radius-md);">
-                Failed fetching details: ${escapeHtml(String(err))}
-            </div>`;
+            const errHtml = `<p class="itms-photos-empty bad">Could not load details: ${escapeHtml(String(err))}</p>`;
             if (photosGrid && (!order.photos || order.photos.length === 0)) photosGrid.innerHTML = errHtml;
             if (modalPhotosGrid && (!order.photos || order.photos.length === 0)) modalPhotosGrid.innerHTML = errHtml;
         }
@@ -1172,8 +939,7 @@ function getCsrfToken() {
 }
 
 /**
- * Centralized one-tap refresh for ITMS Tab.
- * Reloads session status, active bonded facilities, live order/archive/kit records, and selected order telematics.
+ * Reload session: re-checks the ITMS session and bonds, reloads the list and the picked record.
  */
 async function refreshItmsTab() {
     const icon = document.getElementById("itms-refresh-icon");
@@ -1194,7 +960,7 @@ async function refreshItmsTab() {
             selectItmsOrder(selectedItmsOrder);
         }
         if (typeof showToast === "function") {
-            showToast("✓ Refreshed ITMS live records.", "info");
+            showToast("ITMS session and records reloaded.", "info");
         }
     } catch (err) {
         console.warn("Error refreshing ITMS tab:", err);
@@ -1205,23 +971,22 @@ async function refreshItmsTab() {
 }
 
 /**
- * Consolidated Single-Button Synchronization for ITMS.
- * Syncs shift orders (active + archive) and installation kits in one unified background pass.
+ * One sync for the day's orders (active and archive) and the installation kits.
  */
 async function syncItmsAll() {
     const btn = document.getElementById("btn-itms-sync-all");
     const icon = document.getElementById("itms-sync-icon");
     const text = document.getElementById("itms-sync-text");
-    const origText = text ? text.innerText : "Sync ITMS";
+    const origText = text ? text.innerText : "Sync orders, archive and kits";
     if (btn) btn.disabled = true;
     if (icon) icon.classList.add("spin-animation");
-    if (text) text.innerText = "Syncing ITMS...";
+    if (text) text.innerText = "Syncing…";
 
     if (typeof appendConsoleLog === "function") {
         appendConsoleLog("Starting unified ITMS synchronization (orders, archive, and kits)...", "info");
     }
     if (typeof showToast === "function") {
-        showToast("⏳ Synchronizing ITMS shift orders, archive & installation kits...", "info");
+        showToast("Syncing orders, archive and kits from ITMS…", "info");
     }
 
     try {
@@ -1238,7 +1003,9 @@ async function syncItmsAll() {
         });
         const data = await res.json();
         if (data.success) {
-            const msg = `✓ ${data.message || "ITMS sync completed successfully."}`;
+            const msg = data.message || "ITMS sync finished.";
+            window.itmsLastSyncAt = new Date();
+            renderItmsLastSync(null);
             if (typeof showToast === "function") showToast(msg, "success");
             if (typeof appendConsoleLog === "function") appendConsoleLog(msg, "success");
             if (typeof fetchStats === "function") fetchStats();
@@ -1280,6 +1047,7 @@ window.syncItmsAll = syncItmsAll;
 window.syncItmsShiftOrders = syncItmsAll;
 window.syncCurrentItmsPage = syncItmsAll;
 window.autoSyncAllItmsKits = syncItmsAll;
+window.fetchItmsExplorerOrders = fetchItmsExplorerOrders;
 
 window.openItmsOrderDetailsModal = openItmsOrderDetailsModal;
 window.openCurrentOrderInModal = openCurrentOrderInModal;

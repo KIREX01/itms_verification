@@ -6,7 +6,41 @@
 function openModal(id) {
     if (id === "modal-link-order") id = "modal-edit-plate";
     const m = document.getElementById(id);
-    if (m) m.classList.add("active");
+    if (!m) return;
+    if (id === "modal-raise-flag") syncFlagReasonChoices();
+    m.classList.add("active");
+}
+
+/* The flag dialog shows its reasons as radio buttons (approved design). governance.js still fills
+   the hidden <select id="flag-reason"> and reads its value; the radios mirror and drive it. */
+function syncFlagReasonChoices() {
+    const sel = document.getElementById("flag-reason");
+    const list = document.getElementById("flag-reason-list");
+    if (!sel || !list) return;
+    list.querySelectorAll(".flag-reason").forEach(el => el.remove());
+    Array.from(sel.options).forEach((opt, i) => {
+        const lab = document.createElement("label");
+        lab.className = "flag-reason";
+        const inp = document.createElement("input");
+        inp.type = "radio";
+        inp.name = "flag-reason-choice";
+        inp.value = opt.value;
+        inp.checked = sel.selectedIndex === i;
+        inp.addEventListener("change", () => { sel.value = opt.value; sel.dispatchEvent(new Event("change")); });
+        const txt = document.createElement("span");
+        txt.textContent = opt.textContent;
+        lab.appendChild(inp);
+        lab.appendChild(txt);
+        list.appendChild(lab);
+    });
+    const chip = document.getElementById("flag-plate-chip");
+    if (chip) {
+        let t = null;
+        try { t = (typeof currentFlagTarget !== "undefined") ? currentFlagTarget : null; } catch (e) { t = null; }
+        const plate = t && t.type === "PAIR" ? String(t.label || "").trim() : "";
+        chip.textContent = plate;
+        chip.style.display = plate ? "" : "none";
+    }
 }
 
 function closeModal(id) {
@@ -61,7 +95,15 @@ function showToast(message, type = "info") {
     if (!container) return;
     const toast = document.createElement("div");
     toast.className = `toast toast-${type}`;
-    toast.innerText = message;
+    const iconName = { success: "yes", error: "alert", warning: "alert", info: "info" }[type] || "info";
+    // No emoji in toasts: strip any that callers still put in their messages.
+    const clean = String(message == null ? "" : message)
+        .replace(/[✓✔✕✖✗●⏹⏳➜]|\p{Extended_Pictographic}️?/gu, "")
+        .replace(/\s{2,}/g, " ").trim();
+    toast.innerHTML = icon(iconName);
+    const txt = document.createElement("span");
+    txt.textContent = clean;
+    toast.appendChild(txt);
     container.appendChild(toast);
     setTimeout(() => {
         toast.style.opacity = "0";
@@ -121,32 +163,32 @@ async function loadMobileNetworkInfo() {
         if (badge) {
             if (data.connection_mode === "CLOUD_VPS") {
                 badge.className = "badge badge-green";
-                badge.textContent = "☁️ Cloud Server Active";
+                badge.textContent = "Cloud server";
             } else if (data.hotspot_detected) {
                 badge.className = "badge badge-green";
-                badge.textContent = "Hotspot Active (192.168.137.1)";
+                badge.textContent = "Laptop hotspot (192.168.137.1)";
             } else {
                 badge.className = "badge badge-yellow";
-                badge.textContent = "Wi-Fi / LAN Mode";
+                badge.textContent = "Same Wi-Fi needed";
             }
         }
 
         const tipElem = document.getElementById("mobile-modal-network-tip");
         const headingElem = document.getElementById("mobile-modal-conn-heading");
         if (tipElem && data.connection_mode === "CLOUD_VPS") {
-            if (headingElem) headingElem.textContent = "☁️ HTTPS Cloud VPS Sync Active";
+            if (headingElem) headingElem.textContent = "Works over mobile data";
             tipElem.innerHTML = `
-                <strong style="color:var(--ug-green);">Live Cloud Sync Unlocked:</strong><br>
-                Both your phone and laptop communicate directly through <strong>${escapeHtml(data.primary_ip || window.location.host)}</strong> with SSL.<br><br>
-                <strong style="color:var(--ug-yellow);">No Local Wi-Fi Needed:</strong><br>
-                Your phone can connect via cellular data (4G/5G) or any separate Wi-Fi network. Scan the QR code with your phone camera to start capturing immediately.
-            `;
+                <ol class="c-steps">
+                    <li>The phone and this computer both use <strong>${escapeHtml(data.primary_ip || window.location.host)}</strong> over a secure link.</li>
+                    <li>No shared Wi-Fi needed: mobile data or any Wi-Fi works.</li>
+                    <li>Scan the code with the phone camera and start taking photos.</li>
+                </ol>`;
         }
 
         if (select && data.candidate_urls) {
             select.innerHTML = data.candidate_urls.map(item => `
                 <option value="${escapeHtml(item.url)}" ${item.is_primary ? "selected" : ""}>
-                    ${escapeHtml(item.ip)} &bull; ${escapeHtml(item.type)}
+                    ${escapeHtml(item.ip)} · ${escapeHtml(item.type)}
                 </option>
             `).join("");
         }
@@ -179,7 +221,7 @@ function renderMobileQrCode(url) {
             correctLevel: QRCode.CorrectLevel.M
         });
     } else {
-        container.innerHTML = `<a href="${escapeHtml(url)}" target="_blank" style="font-size:0.75rem; color:#0284c7; word-break:break-all;">${escapeHtml(url)}</a>`;
+        container.innerHTML = `<a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="c-qr-fallback">${escapeHtml(url)}</a>`;
     }
 }
 
@@ -230,20 +272,17 @@ async function pollMobileCompanionStatus() {
         // 1. Live Header Mobile Badge Update
         const headerBadge = document.getElementById("header-mobile-badge");
         if (headerBadge) {
+            headerBadge.style.background = "";
+            headerBadge.style.color = "";
+            headerBadge.style.border = "";
             if (devCount > 0) {
                 headerBadge.className = "badge badge-green";
-                headerBadge.style.background = "";
-                headerBadge.style.color = "";
-                headerBadge.style.border = "";
-                headerBadge.innerHTML = `📱 ${devCount}/${maxDev} Connected <span style="font-size:0.7rem; font-weight:400; opacity:0.9;">(${escapeHtml(devNames)})</span>`;
-                headerBadge.title = `Active phone(s): ${devNames}. Click to view connection guide.`;
+                headerBadge.innerHTML = `${icon("phone")} Open on phone (${devCount} of ${maxDev} connected)`;
+                headerBadge.title = `Connected: ${devNames}. Click for the phone link.`;
             } else {
                 headerBadge.className = "badge";
-                headerBadge.style.background = "rgba(2, 132, 199, 0.2)";
-                headerBadge.style.color = "#7dd3fc";
-                headerBadge.style.border = "1px solid rgba(2, 132, 199, 0.4)";
-                headerBadge.textContent = `📱 Mobile (0/${maxDev})`;
-                headerBadge.title = "No phone connected. Click to pair via QR code or Hotspot.";
+                headerBadge.innerHTML = `${icon("phone")} Open on phone`;
+                headerBadge.title = "No phone connected. Click for the code to scan.";
             }
         }
 
@@ -255,18 +294,18 @@ async function pollMobileCompanionStatus() {
         if (dashDevPill) {
             if (devCount > 0) {
                 dashDevPill.className = "badge badge-green";
-                dashDevPill.textContent = `📱 ${devCount}/${maxDev} Phones Connected`;
+                dashDevPill.textContent = `${devCount} of ${maxDev} phones connected`;
             } else {
                 dashDevPill.className = "badge badge-yellow";
-                dashDevPill.textContent = `📱 0/${maxDev} Phones Connected`;
+                dashDevPill.textContent = "No phone connected";
             }
         }
         if (dashDevNames) {
-            dashDevNames.textContent = devCount > 0 ? `(${devNames})` : `(Ready to pair)`;
+            dashDevNames.textContent = devCount > 0 ? `(${devNames})` : `(ready to connect)`;
         }
         if (dashCounter) {
             const pairsCount = Math.floor(batchPhotos / 2);
-            dashCounter.textContent = `📦 ${batchLabel}: ${batchPhotos}/${batchLimit} photos (${pairsCount} pairs)`;
+            dashCounter.textContent = `${batchLabel}: ${batchPhotos} of ${batchLimit} photos (${pairsCount} pairs)`;
         }
 
         // 4. Live update metrics and notify supervisor on laptop when new phone photos arrive
@@ -276,7 +315,7 @@ async function pollMobileCompanionStatus() {
                 void fetchStats();
             }
             if (typeof showToast === "function") {
-                showToast(`📷 ${delta} new photo${delta > 1 ? "s" : ""} synced from smartphone!`, "success");
+                showToast(`${delta} new photo${delta > 1 ? "s" : ""} from the phone.`, "success");
             }
         }
         lastKnownPhotosCount = batchPhotos;
@@ -287,24 +326,21 @@ async function pollMobileCompanionStatus() {
         const modalDevDetail = document.getElementById("modal-connected-devices-detail");
 
         if (modalDevBadge) {
-            if (devCount > 0) {
-                modalDevBadge.style.color = "var(--ug-green)";
-                modalDevBadge.textContent = `● 📱 ${devCount}/${maxDev} Phones Connected`;
-            } else {
-                modalDevBadge.style.color = "var(--ug-yellow)";
-                modalDevBadge.textContent = `📱 0/${maxDev} Phones Connected (Offline)`;
-            }
+            modalDevBadge.style.color = "";
+            modalDevBadge.textContent = devCount > 0
+                ? `${devCount} of ${maxDev} phones connected`
+                : "No phone connected";
         }
         if (modalCapBadge) {
-            modalCapBadge.textContent = `${batchLabel}: ${batchPhotos}/${batchLimit} photos`;
+            modalCapBadge.textContent = `${batchLabel}: ${batchPhotos} of ${batchLimit} photos`;
         }
         if (modalDevDetail) {
             if (devCount > 0) {
                 modalDevDetail.innerHTML = devices.map(d =>
-                    `🟢 <strong>${escapeHtml(d.device_name)}</strong> (${escapeHtml(d.client_ip || "Local")}) &bull; Mode: <em>${escapeHtml(d.mode)}</em> &bull; Online ${d.online_seconds || 0}s`
+                    `<strong>${escapeHtml(d.device_name)}</strong> · ${escapeHtml(d.client_ip || "Local")} · ${escapeHtml(d.mode)} · online ${d.online_seconds || 0}s`
                 ).join("<br>");
             } else {
-                modalDevDetail.textContent = "No phones currently connected. Point phone camera at QR code to pair.";
+                modalDevDetail.textContent = "Waiting for a phone to scan the code.";
             }
         }
     } catch (err) {
@@ -330,8 +366,8 @@ document.addEventListener("DOMContentLoaded", () => {
  */
 const PHOTO_MISSING_SRC = "data:image/svg+xml;utf8," + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">' +
-    '<rect fill="#111" width="100" height="100"/>' +
-    '<text fill="#fff" x="50" y="55" text-anchor="middle" font-size="11">Photo Missing</text></svg>');
+    '<rect fill="#E6E8E3" width="100" height="100"/>' +
+    '<text fill="#5B6067" x="50" y="55" text-anchor="middle" font-size="11" font-family="sans-serif">No photo</text></svg>');
 
 function photoMissingFallback(img) {
     if (!img) return;
@@ -344,9 +380,8 @@ function previewUnavailableFallback(img) {
     img.onerror = null;
     const box = img.parentElement;
     if (!box) return;
-    box.innerHTML = '<div style="padding:22px 10px; text-align:center; color:#94a3b8; font-size:0.75rem;">' +
-        '<div style="font-size:1.3rem; margin-bottom:4px;">⚠️</div>Preview unavailable<br>' +
-        '<span style="font-size:0.7rem; color:#64748b;">Direct link active below</span></div>';
+    box.innerHTML = '<div class="c-preview-missing">' + icon("image") + '<span>No preview</span>' +
+        '<span class="sub">Use the link below</span></div>';
 }
 
 window.photoMissingFallback = photoMissingFallback;

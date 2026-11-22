@@ -20,11 +20,11 @@ window.updateSubmissionLockState = function(isLocked, lockInfo) {
         const activePlate = lockInfo ? (lockInfo.registration_number || lockInfo.order_number || '') : '';
         const activeOp = lockInfo ? (lockInfo.operator || 'operator') : 'operator';
         const elapsed = lockInfo && lockInfo.elapsed_seconds ? Math.round(lockInfo.elapsed_seconds) : 0;
-        const lockMsg = `🔒 Submitting ${activePlate || 'order'} by ${activeOp} (${elapsed}s)...`;
+        const lockMsg = `${activeOp} is submitting ${activePlate || 'an order'} (${elapsed}s)...`;
 
         if (!isBatchSubmitting) {
             if (qAppBtn) {
-                qAppBtn.innerHTML = `🔒 Submitting ${activePlate || 'Order'} (${elapsed}s)...`;
+                qAppBtn.textContent = `Submitting ${activePlate || 'an order'} (${elapsed}s)...`;
                 qAppBtn.disabled = true;
                 qAppBtn.style.opacity = "0.7";
                 qAppBtn.style.cursor = "not-allowed";
@@ -40,11 +40,11 @@ window.updateSubmissionLockState = function(isLocked, lockInfo) {
                 subConfirmBtn.style.opacity = "0.7";
                 subConfirmBtn.title = lockMsg;
             }
-            if (headerText) headerText.innerText = `🔒 Submitting ${activePlate || 'Order'} (${activeOp}) [${elapsed}s]`;
+            if (headerText) headerText.innerText = `${activeOp} is submitting ${activePlate || 'an order'} (${elapsed}s)`;
             if (headerPill) {
                 headerPill.className = "badge badge-yellow";
                 headerPill.style.display = "inline-flex";
-                headerPill.title = `Submission lock active: ${activePlate} is currently being transmitted by ${activeOp}.`;
+                headerPill.title = `Wait: ${activeOp} is sending ${activePlate || 'an order'} to ITMS.`;
             }
         }
     } else {
@@ -52,7 +52,7 @@ window.updateSubmissionLockState = function(isLocked, lockInfo) {
             if (qActionBtn) {
                 qActionBtn.disabled = false;
                 qActionBtn.style.opacity = "1";
-                qActionBtn.title = "Submit verified motorcycle pair to ITMS (Hotkey: Enter)";
+                qActionBtn.title = "Submit this pair to ITMS (Enter)";
             }
             if (subConfirmBtn) {
                 subConfirmBtn.disabled = false;
@@ -74,7 +74,7 @@ window.reviewConflictsFromSubmitModal = function() {
             setWorkQueueFilter("ISSUES");
         }
         if (typeof showToast === "function") {
-            showToast("Work Queue filtered to unresolved conflicts/issues for operator review.", "warning");
+            showToast("Review now shows the pairs that need fixing.", "warning");
         }
     }, 120);
 };
@@ -91,7 +91,7 @@ window.jumpToFailedPairsInQueue = function(failedPairIds) {
             selectPair(ids[0]);
         }
         if (typeof showToast === "function") {
-            showToast(`Displaying ${ids ? ids.length : 'failed'} pair(s) with submission exceptions in Review Queue.`, "warning");
+            showToast(`Review now shows the ${ids ? ids.length : ''} pair(s) that failed to submit.`.replace("  ", " "), "warning");
         }
     }, 120);
 };
@@ -176,7 +176,7 @@ async function fetchLatestSubmissionSettings() {
 function updateSubModalModeDisplay(isDry) {
     const modeBadge = document.getElementById("sub-modal-mode-badge");
     if (modeBadge) {
-        modeBadge.innerText = isDry ? "SIMULATED (DRY RUN)" : "LIVE ITMS TRANSMISSION";
+        modeBadge.innerText = isDry ? "Dry run" : "Live";
         modeBadge.className = isDry ? "badge badge-yellow" : "badge badge-red";
     }
 
@@ -186,28 +186,26 @@ function updateSubModalModeDisplay(isDry) {
     const desc = document.getElementById("sub-confirm-dryrun-desc");
     if (desc) {
         desc.innerText = isDry
-            ? "Safe Simulation Active: Validates workflow without mutating records on stock.itms.ug."
-            : "LIVE Transmission Active: Real photographic evidence and hardware state will be posted to stock.itms.ug.";
+            ? "Dry run is on: every step runs, but nothing is sent to stock.itms.ug."
+            : "Dry run is off: the photos and records are sent to stock.itms.ug.";
     }
 
     const btnConfirm = document.getElementById("btn-sub-start-confirm");
     if (btnConfirm && currentSubmissionTask) {
+        const sendIcon = (typeof icon === "function") ? icon("send") : "";
         if (currentSubmissionTask.type === "batch") {
             const count = (currentSubmissionTask.pairs || []).length;
             btnConfirm.innerHTML = isDry
-                ? `🧪 Simulate All ${count} Orders [Enter]`
-                : `🚀 Submit All ${count} Orders (Live) [Enter]`;
-            btnConfirm.style.background = isDry ? "var(--ug-yellow)" : "var(--ug-green)";
-            btnConfirm.style.borderColor = isDry ? "var(--ug-yellow)" : "var(--ug-green)";
-            btnConfirm.style.color = isDry ? "#000" : "#fff";
+                ? `${sendIcon} Dry run ${count} orders <kbd>Enter</kbd>`
+                : `${sendIcon} Submit ${count} orders <kbd>Enter</kbd>`;
         } else {
             btnConfirm.innerHTML = isDry
-                ? "🧪 Simulate Submit [Enter]"
-                : "🚀 Confirm Live Submit [Enter]";
-            btnConfirm.style.background = isDry ? "var(--ug-yellow)" : "var(--ug-green)";
-            btnConfirm.style.borderColor = isDry ? "var(--ug-yellow)" : "var(--ug-green)";
-            btnConfirm.style.color = isDry ? "#000" : "#fff";
+                ? `${sendIcon} Dry run this pair <kbd>Enter</kbd>`
+                : `${sendIcon} Confirm and submit <kbd>Enter</kbd>`;
         }
+        btnConfirm.style.background = "";
+        btnConfirm.style.borderColor = "";
+        btnConfirm.style.color = "";
     }
 }
 
@@ -233,7 +231,7 @@ async function onSubModalDryRunToggled() {
         });
         const data = await res.json();
         if (data && data.success) {
-            showToast(`Submission safety mode updated: ${isDry ? 'DRY-RUN SIMULATION' : 'LIVE TRANSMISSION'}`, "info");
+            showToast(isDry ? "Dry run on: nothing will be sent to ITMS." : "Dry run off: submissions go to ITMS.", "info");
         }
     } catch (err) {
         console.warn("Error persisting modal dry-run toggle:", err);
@@ -246,7 +244,7 @@ async function onSubModalDryRunToggled() {
 async function openSingleSubmissionModal(pair) {
     if (!pair) return;
     if (!pair.order && !pair.order_number) {
-        showToast("Cannot submit: vehicle pair has no linked ITMS order. Press L to link an order.", "warning");
+        showToast("This pair has no ITMS order yet. Link an order first (L).", "warning");
         return;
     }
 
@@ -257,11 +255,11 @@ async function openSingleSubmissionModal(pair) {
     const plate = pair.registration_number_detected || "Pair #" + pair.id;
     const orderNo = pair.order ? pair.order.order_number : (pair.order_number || "—");
 
-    setText("sub-modal-title", "🚀 Single Pair ITMS Submission");
-    setText("sub-confirm-scope-title", "SINGLE VEHICLE TARGET");
-    setText("sub-confirm-count-badge", "1 Order Ready");
+    setText("sub-modal-title", "Submit this pair to ITMS");
+    setText("sub-confirm-scope-title", "One pair");
+    setText("sub-confirm-count-badge", "1 order ready");
     setText("sub-confirm-target-main", plate);
-    setText("sub-confirm-target-sub", `Linked Order #${orderNo} • Evidence: Front & Rear photos verified`);
+    setText("sub-confirm-target-sub", `Order ${orderNo} · front and rear photos checked`);
 
     const batchListBox = document.getElementById("sub-confirm-batch-list-box");
     if (batchListBox) batchListBox.style.display = "none";
@@ -290,7 +288,7 @@ async function triggerBatchSubmit(requestedScope, shiftDate = null) {
         const lockInfo = window.globalSubmissionLockInfo;
         const activePlate = lockInfo ? (lockInfo.registration_number || lockInfo.order_number || '') : '';
         const activeOp = lockInfo ? (lockInfo.operator || 'another operator') : 'another operator';
-        showToast(`Another submission is currently in progress (${activePlate} by ${activeOp}). Please wait for it to complete.`, "warning");
+        showToast(`${activeOp} is submitting ${activePlate || 'an order'} right now. Wait for it to finish.`, "warning");
         return;
     }
 
@@ -320,11 +318,11 @@ async function triggerBatchSubmit(requestedScope, shiftDate = null) {
 
         // User-friendly label for the current working target
         const targetLabel = (currentShiftDate && currentShiftDate !== "ALL") 
-            ? `Shift Batches (${data.shift_display || currentShiftDate})` 
-            : "All Shift Batches";
+            ? `${data.shift_display || currentShiftDate}`
+            : "all days";
 
         if (approvedPairs.length === 0) {
-            showToast(`No approved pairs ready for submission in ${targetLabel} (${unapprovedCount} pair(s) awaiting review/issue resolution).`, "info");
+            showToast(`Nothing approved to submit for ${targetLabel}. ${unapprovedCount} pair(s) still need review.`, "info");
             return;
         }
 
@@ -340,11 +338,11 @@ async function triggerBatchSubmit(requestedScope, shiftDate = null) {
             unapprovedCount: unapprovedCount,
         };
 
-        setText("sub-modal-title", `🚀 Batch ITMS Submission (${targetLabel})`);
-        setText("sub-confirm-scope-title", `TARGET: ${targetLabel.toUpperCase()}`);
-        setText("sub-confirm-count-badge", `${approvedPairs.length} Orders Ready`);
-        setText("sub-confirm-target-main", `${approvedPairs.length} Approved Orders (${targetLabel})`);
-        setText("sub-confirm-target-sub", `Verified motorcycle pairs in '${targetLabel}' will be sequentially submitted to ITMS.`);
+        setText("sub-modal-title", "Submit approved pairs to ITMS");
+        setText("sub-confirm-scope-title", `Working day: ${targetLabel}`);
+        setText("sub-confirm-count-badge", `${approvedPairs.length} ready`);
+        setText("sub-confirm-target-main", `${approvedPairs.length} approved ${approvedPairs.length === 1 ? 'order' : 'orders'}`);
+        setText("sub-confirm-target-sub", "They are sent one after another, in this order.");
 
         // Pre-Submission Physical Discrepancy Banner (Section 16.3 B)
         const discBanner = document.getElementById("sub-confirm-discrepancy-banner");
@@ -357,9 +355,8 @@ async function triggerBatchSubmit(requestedScope, shiftDate = null) {
                 const descContainer = discBanner.querySelector("div:last-child");
                 if (descContainer) {
                     descContainer.innerHTML = `
-                        Only <strong style="color:#ffffff;">${approvedInScope}</strong> of <strong style="color:#ffffff;">${totalInScope}</strong> pairs in <strong>${escapeHtml(targetLabel)}</strong> are <strong>APPROVED</strong>.
-                        <br>
-                        <strong style="color:#f87171;">${unapprovedCount}</strong> pair(s) in <strong>CONFLICT / PENDING REVIEW</strong> will <strong>NOT</strong> be sent to ITMS until reviewed.
+                        Only <strong>${approvedInScope}</strong> of <strong>${totalInScope}</strong> pairs for ${escapeHtml(targetLabel)} are approved.
+                        <strong>${unapprovedCount}</strong> pair(s) that still need review will not be sent until they are approved.
                     `;
                 }
                 discBanner.style.display = "block";
@@ -382,13 +379,14 @@ async function triggerBatchSubmit(requestedScope, shiftDate = null) {
             batchListBox.innerHTML = approvedPairs.slice(0, 50).map((p, idx) => {
                 const pPlate = p.registration_number_detected || "Pair #" + p.id;
                 const pOrder = p.order ? p.order.order_number : (p.order_number || "—");
-                const shiftTag = p.is_latest_batch ? '🔥' : (p.is_today ? '●' : '⏳');
-                return `<div style="display:flex; justify-content:space-between; align-items:center; padding:3px 0; border-bottom:1px solid rgba(255,255,255,0.05);">
-                    <span style="color:var(--ug-yellow); font-weight:700;">${shiftTag} #${idx+1} ${escapeHtml(pPlate)}</span>
-                    <span style="color:#ffffff;">Order #${escapeHtml(pOrder)}</span>
-                    <span style="color:var(--ug-green); font-size:0.75rem;">✓ Ready</span>
+                const shiftTag = p.is_latest_batch ? 'Latest batch' : (p.is_today ? 'Today' : 'Earlier');
+                return `<div class="c-list-row">
+                    <span class="n">${idx+1}</span>
+                    <span class="plate sm">${escapeHtml(pPlate)}</span>
+                    <span class="grow">Order ${escapeHtml(pOrder)}</span>
+                    <span class="muted small">${shiftTag}</span>
                 </div>`;
-            }).join("") + (approvedPairs.length > 50 ? `<div style="color:var(--ug-text-dim); text-align:center; padding-top:4px;">...and ${approvedPairs.length - 50} more pairs</div>` : "");
+            }).join("") + (approvedPairs.length > 50 ? `<div class="c-list-more">and ${approvedPairs.length - 50} more pairs</div>` : "");
         }
 
         updateSubModalModeDisplay(isDry);
@@ -401,7 +399,7 @@ async function triggerBatchSubmit(requestedScope, shiftDate = null) {
 
         openModal("modal-submission-progress");
     } catch (err) {
-        showToast("Error loading batch items: " + err, "error");
+        showToast("Could not load the approved pairs: " + err, "error");
     }
 }
 
@@ -421,11 +419,11 @@ async function startSubmissionExecution() {
     if (pConfirm) pConfirm.style.display = "none";
     if (pProgress) pProgress.style.display = "flex";
 
-    setText("sub-modal-title", isDryRun ? "🧪 Simulated ITMS Submission in Progress" : "🚀 Live ITMS Transmission in Progress");
+    setText("sub-modal-title", isDryRun ? "Dry run in progress" : "Submitting to ITMS");
 
     const modeBadge = document.getElementById("sub-modal-mode-badge");
     if (modeBadge) {
-        modeBadge.innerText = isDryRun ? "SIMULATED (DRY RUN)" : "LIVE ITMS TRANSMISSION";
+        modeBadge.innerText = isDryRun ? "Dry run" : "Live";
         modeBadge.className = isDryRun ? "badge badge-yellow" : "badge badge-red";
     }
 
@@ -433,7 +431,7 @@ async function startSubmissionExecution() {
     if (btnAbort) {
         btnAbort.style.display = "inline-flex";
         btnAbort.disabled = false;
-        btnAbort.innerText = "⏹ Stop / Abort";
+        btnAbort.innerHTML = `${(typeof icon === "function") ? icon("stop") : ""} Stop`;
     }
     const btnDone = document.getElementById("btn-sub-done");
     if (btnDone) btnDone.style.display = "none";
@@ -457,10 +455,10 @@ async function startSubmissionExecution() {
         setText("sub-item-index-badge", "1 / 1");
 
         setText("sub-active-plate", plate);
-        setText("sub-active-order", `Order #${orderNo}`);
-        setText("sub-status-desc", `Transmitting verification photos to ITMS (${isDryRun ? 'Dry Run' : 'Live'})...`);
+        setText("sub-active-order", `Order ${orderNo}`);
+        setText("sub-status-desc", `Sending the photos to ITMS (${isDryRun ? 'dry run' : 'live'})...`);
 
-        appendSubmissionLog(`[1/1] Submitting ${plate} (Order #${orderNo}) [${isDryRun ? 'DRY-RUN' : 'LIVE'}]...`, "info");
+        appendSubmissionLog(`1 of 1: submitting ${plate}, order ${orderNo} (${isDryRun ? 'dry run' : 'live'})...`, "info");
         showTopSubmissionIndicator(`Submitting ${plate}...`);
 
         let success = false;
@@ -481,8 +479,8 @@ async function startSubmissionExecution() {
                 const lockMsg = subData.error || subData.message || "Another submission is currently in progress.";
                 setText("sub-kpi-failed", 0);
                 setText("sub-status-desc", `Submission paused: ${lockMsg}`);
-                setText("sub-active-plate", "Transmission Locked");
-                appendSubmissionLog(`⚠️ Conflict: ${lockMsg}`, "warning");
+                setText("sub-active-plate", "Waiting: someone else is submitting");
+                appendSubmissionLog(`Waiting: ${lockMsg}`, "warning");
                 showToast(lockMsg, "warning");
                 isBatchSubmitting = false;
                 if (btnAbort) btnAbort.style.display = "none";
@@ -498,32 +496,32 @@ async function startSubmissionExecution() {
                 setText("sub-kpi-remaining", 0);
                 setText("sub-progress-percent", "100%");
                 if (progressBar) progressBar.style.width = "100%";
-                setText("sub-status-desc", `Successfully submitted to ITMS! Token: ${subData.token || 'OK'}`);
-                appendSubmissionLog(`✓ Success: ${plate} submitted! Receipt: ${subData.token || 'OK'}`, "success");
-                showToast(`✓ Successfully submitted ${plate} (${isDryRun ? 'Dry Run' : 'Live'})!`, "success");
+                setText("sub-status-desc", `Sent to ITMS. Receipt: ${subData.token || 'OK'}`);
+                appendSubmissionLog(`Sent: ${plate}. Receipt: ${subData.token || 'OK'}`, "success");
+                showToast(`Submitted ${plate} (${isDryRun ? 'dry run' : 'live'}).`, "success");
             } else {
                 setText("sub-kpi-failed", 1);
                 setText("sub-kpi-remaining", 0);
                 setText("sub-progress-percent", "100%");
                 if (progressBar) progressBar.style.width = "100%";
-                setText("sub-status-desc", `Submission failed: ${subData.error || subData.message}`);
-                appendSubmissionLog(`✕ Failed: ${plate} - ${subData.error || subData.message}`, "error");
-                showToast(`Submission failed for ${plate}: ${subData.error || subData.message}`, "error");
+                setText("sub-status-desc", `Not sent: ${subData.error || subData.message}`);
+                appendSubmissionLog(`Failed: ${plate}: ${subData.error || subData.message}`, "error");
+                showToast(`${plate} was not sent: ${subData.error || subData.message}`, "error");
             }
         } catch (netErr) {
             setText("sub-kpi-failed", 1);
             setText("sub-kpi-remaining", 0);
             setText("sub-progress-percent", "100%");
-            setText("sub-status-desc", `Request error: ${netErr}`);
-            appendSubmissionLog(`✕ Request error on ${plate}: ${netErr}`, "error");
-            showToast(`Request error: ${netErr}`, "error");
+            setText("sub-status-desc", `Could not reach the server: ${netErr}`);
+            appendSubmissionLog(`Failed: ${plate}: could not reach the server (${netErr})`, "error");
+            showToast(`Could not reach the server: ${netErr}`, "error");
         }
 
         isBatchSubmitting = false;
         if (btnAbort) btnAbort.style.display = "none";
         if (btnDone) btnDone.style.display = "inline-flex";
 
-        showTopSubmissionIndicator(`✓ Done: ${plate} ${success ? 'submitted' : 'failed'}`);
+        showTopSubmissionIndicator(`Done: ${plate} ${success ? 'sent' : 'not sent'}`);
         setTimeout(() => {
             if (!isBatchSubmitting) hideTopSubmissionIndicator();
         }, 5000);
@@ -545,8 +543,8 @@ async function startSubmissionExecution() {
         setText("sub-progress-percent", "0%");
         setText("sub-item-index-badge", `1 / ${total}`);
 
-        appendSubmissionLog(`Initiated batch submission for ${total} verified pairs (${isDryRun ? 'DRY-RUN' : 'LIVE'})...`, "info");
-        showTopSubmissionIndicator(`Submitting 0/${total} (0%)`);
+        appendSubmissionLog(`Starting: ${total} approved pairs (${isDryRun ? 'dry run' : 'live'})...`, "info");
+        showTopSubmissionIndicator(`Submitting 0 of ${total}`);
 
         let succeeded = 0;
         let failed = 0;
@@ -555,7 +553,7 @@ async function startSubmissionExecution() {
 
         for (let i = 0; i < total; i++) {
             if (batchSubmissionAborted) {
-                appendSubmissionLog("⏹ Batch submission process aborted by operator.", "warning");
+                appendSubmissionLog("Stopped by you.", "warning");
                 break;
             }
 
@@ -566,16 +564,16 @@ async function startSubmissionExecution() {
 
             setText("sub-item-index-badge", `${currentIdx} / ${total}`);
             setText("sub-active-plate", plate);
-            setText("sub-active-order", `Order #${orderNo}`);
-            setText("sub-status-desc", `Transmitting verification photos to ITMS (${isDryRun ? 'Dry Run' : 'Live'})...`);
+            setText("sub-active-order", `Order ${orderNo}`);
+            setText("sub-status-desc", `Sending the photos to ITMS (${isDryRun ? 'dry run' : 'live'})...`);
 
             const currentPct = Math.round(((i) / total) * 100);
             setText("sub-progress-percent", `${currentPct}%`);
             if (progressBar) progressBar.style.width = `${currentPct}%`;
 
-            showTopSubmissionIndicator(`Submitting ${currentIdx}/${total}: ${plate} (${currentPct}%)`);
+            showTopSubmissionIndicator(`Submitting ${currentIdx} of ${total}: ${plate}`);
             updateSubmitPillProgress(currentIdx, total, plate, currentPct);
-            appendSubmissionLog(`[${currentIdx}/${total}] Submitting ${plate} (Order #${orderNo})...`, "info");
+            appendSubmissionLog(`${currentIdx} of ${total}: submitting ${plate}, order ${orderNo}...`, "info");
 
             try {
                 const subRes = await fetch(`/api/pairs/${p.id}/action/`, {
@@ -593,15 +591,15 @@ async function startSubmissionExecution() {
                 // Section 16.3 A: Mutual Exclusion Lock Conflict (HTTP 409)
                 if (subRes.status === 409 || subData.code === "SUBMISSION_IN_PROGRESS") {
                     const lockMsg = subData.error || subData.message || "Another submission is currently in progress.";
-                    appendSubmissionLog(`⚠️ [${currentIdx}/${total}] Submission Lock Conflict: ${lockMsg}`, "warning");
+                    appendSubmissionLog(`${currentIdx} of ${total}: waiting, ${lockMsg}`, "warning");
                     showToast(lockMsg, "warning");
 
                     // Do NOT count as failed; stop further execution safely so operator can wait
                     isBatchSubmitting = false;
                     if (btnAbort) btnAbort.style.display = "none";
                     if (btnDone) btnDone.style.display = "inline-flex";
-                    setText("sub-status-desc", `Batch paused due to active lock: ${lockMsg}`);
-                    setText("sub-active-plate", "Transmission Locked");
+                    setText("sub-status-desc", `Paused: ${lockMsg}`);
+                    setText("sub-active-plate", "Waiting: someone else is submitting");
                     hideTopSubmissionIndicator();
                     if (typeof fetchStats === "function") fetchStats();
                     return;
@@ -610,7 +608,7 @@ async function startSubmissionExecution() {
                 if (subData.success) {
                     succeeded++;
                     setText("sub-kpi-success", succeeded);
-                    appendSubmissionLog(`✓ [${currentIdx}/${total}] Success: ${plate} submitted & archived! Token: ${subData.token || 'OK'}`, "success");
+                    appendSubmissionLog(`${currentIdx} of ${total}: sent ${plate}. Receipt: ${subData.token || 'OK'}`, "success");
                 } else {
                     failed++;
                     setText("sub-kpi-failed", failed);
@@ -623,7 +621,7 @@ async function startSubmissionExecution() {
                         error: errMsg,
                         isOutbox: isOutbox
                     });
-                    appendSubmissionLog(`✕ [${currentIdx}/${total}] Failed: ${plate} - ${errMsg}`, "error");
+                    appendSubmissionLog(`${currentIdx} of ${total}: failed ${plate}: ${errMsg}`, "error");
                 }
             } catch (netErr) {
                 failed++;
@@ -636,7 +634,7 @@ async function startSubmissionExecution() {
                     error: errMsg,
                     isOutbox: false
                 });
-                appendSubmissionLog(`✕ [${currentIdx}/${total}] Request error on ${plate}: ${errMsg}`, "error");
+                appendSubmissionLog(`${currentIdx} of ${total}: failed ${plate}: could not reach the server (${errMsg})`, "error");
             }
 
             const remaining = total - (i + 1);
@@ -657,36 +655,34 @@ async function startSubmissionExecution() {
 
         // Section 16.3 C: Truthful Completion State & Exceptions Breakdown
         if (batchSubmissionAborted) {
-            setText("sub-status-desc", `Batch aborted by operator. ${succeeded} succeeded, ${failed} failed.`);
-            setText("sub-active-plate", "Submission Aborted");
+            setText("sub-status-desc", `Stopped. ${succeeded} sent, ${failed} failed.`);
+            setText("sub-active-plate", "Stopped");
             const modeBadge = document.getElementById("sub-modal-mode-badge");
             if (modeBadge) {
-                modeBadge.innerText = "ABORTED BY OPERATOR";
+                modeBadge.innerText = "Stopped";
                 modeBadge.className = "badge badge-yellow";
             }
         } else if (failed > 0) {
             // Exceptions Encountered (Amber/Red Truthful Header)
             const outboxCount = batchFailures.filter(f => f.isOutbox).length;
-            const outboxMsg = outboxCount > 0 ? ` (${outboxCount} in offline outbox)` : '';
-            setText("sub-status-desc", `⚠️ Batch Completed with Exceptions: ${succeeded} Succeeded, ${failed} Failed${outboxMsg}.`);
-            setText("sub-active-plate", `${succeeded}/${total} Succeeded • ${failed} Failed`);
+            const outboxMsg = outboxCount > 0 ? ` (${outboxCount} waiting in the offline outbox)` : '';
+            setText("sub-status-desc", `Finished with problems: ${succeeded} sent, ${failed} failed${outboxMsg}.`);
+            setText("sub-active-plate", `${succeeded} of ${total} sent, ${failed} failed`);
             setText("sub-item-index-badge", `${total} / ${total}`);
 
             const modeBadge = document.getElementById("sub-modal-mode-badge");
             if (modeBadge) {
-                modeBadge.innerText = "COMPLETED WITH EXCEPTIONS";
+                modeBadge.innerText = "Finished with problems";
                 modeBadge.className = "badge badge-red";
             }
 
             // Populate exception list panel
             if (exSummary && exList) {
                 exList.innerHTML = batchFailures.map(f => `
-                    <div style="padding:3px 0; border-bottom:1px solid rgba(255,255,255,0.06); display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                        <div>
-                            <strong style="color:var(--ug-yellow);">${escapeHtml(f.plate)}</strong>
-                            <span style="color:rgba(255,255,255,0.6); font-size:0.7rem;"> (Order #${escapeHtml(f.orderNumber || '—')})</span>
-                        </div>
-                        <span style="color:#fca5a5; text-align:right;">${escapeHtml(f.error)}</span>
+                    <div class="c-list-row">
+                        <span class="plate sm">${escapeHtml(f.plate)}</span>
+                        <span class="grow">Order ${escapeHtml(f.orderNumber || '—')}</span>
+                        <span class="err">${escapeHtml(f.error)}</span>
                     </div>
                 `).join("");
                 exSummary.style.display = "block";
@@ -694,35 +690,35 @@ async function startSubmissionExecution() {
 
             if (btnJumpFailed) {
                 btnJumpFailed.style.display = "inline-flex";
-                btnJumpFailed.innerHTML = `🔍 Jump to Failed Pairs (${failed})`;
+                btnJumpFailed.innerHTML = `${(typeof icon === "function") ? icon("search") : ""} Show failed pairs (${failed})`;
                 btnJumpFailed.onclick = () => jumpToFailedPairsInQueue(batchFailures.map(f => f.pairId));
             }
         } else if (unapprovedCount > 0) {
             // Approved subset succeeded, but unapproved pairs remain in queue
-            setText("sub-status-desc", `✓ All ${succeeded} approved pairs submitted successfully! Note: ${unapprovedCount} unapproved pair(s) remain in Queue.`);
-            setText("sub-active-plate", `Approved Subset Complete (${succeeded})`);
+            setText("sub-status-desc", `All ${succeeded} approved pairs sent. ${unapprovedCount} pair(s) still need review.`);
+            setText("sub-active-plate", `${succeeded} approved pairs sent`);
             setText("sub-item-index-badge", `${total} / ${total}`);
 
             const modeBadge = document.getElementById("sub-modal-mode-badge");
             if (modeBadge) {
-                modeBadge.innerText = "PARTIAL BATCH SUBMITTED";
+                modeBadge.innerText = "Partly sent";
                 modeBadge.className = "badge badge-yellow";
             }
             if (exSummary) exSummary.style.display = "none";
             if (btnJumpFailed) {
                 btnJumpFailed.style.display = "inline-flex";
-                btnJumpFailed.innerHTML = `🔍 Review ${unapprovedCount} Remaining Conflicts`;
+                btnJumpFailed.innerHTML = `${(typeof icon === "function") ? icon("review") : ""} Review ${unapprovedCount} open pairs`;
                 btnJumpFailed.onclick = reviewConflictsFromSubmitModal;
             }
         } else {
             // 100% Truthful Green Completion
-            setText("sub-status-desc", `🎉 100% Batch Complete! All ${succeeded} pairs submitted and verified in ITMS.`);
-            setText("sub-active-plate", "100% Batch Complete");
+            setText("sub-status-desc", `All ${succeeded} pairs sent to ITMS.`);
+            setText("sub-active-plate", "All pairs sent");
             setText("sub-item-index-badge", `${total} / ${total}`);
 
             const modeBadge = document.getElementById("sub-modal-mode-badge");
             if (modeBadge) {
-                modeBadge.innerText = "100% VERIFIED & SUBMITTED";
+                modeBadge.innerText = "All sent";
                 modeBadge.className = "badge badge-green";
             }
             if (exSummary) exSummary.style.display = "none";
@@ -732,12 +728,12 @@ async function startSubmissionExecution() {
         if (btnAbort) btnAbort.style.display = "none";
         if (btnDone) btnDone.style.display = "inline-flex";
 
-        showTopSubmissionIndicator(`✓ Done: ${succeeded} submitted, ${failed} failed`);
+        showTopSubmissionIndicator(`Done: ${succeeded} sent, ${failed} failed`);
         setTimeout(() => {
             if (!isBatchSubmitting) hideTopSubmissionIndicator();
         }, 5000);
 
-        showToast(`Batch submission finished: ${succeeded} succeeded, ${failed} failed.`, succeeded > 0 ? "success" : "warning");
+        showToast(`Submit finished: ${succeeded} sent, ${failed} failed.`, succeeded > 0 ? "success" : "warning");
         fetchStats();
         fetchPairs();
         if (typeof fetchHistoryEvents === "function" && activeNavTab === 5) {
@@ -749,11 +745,11 @@ async function startSubmissionExecution() {
 function abortBatchSubmission() {
     if (!isBatchSubmitting) return;
     batchSubmissionAborted = true;
-    appendSubmissionLog("Aborting batch transmission after current item completes...", "warning");
+    appendSubmissionLog("Stopping after the current pair...", "warning");
     const btnAbort = document.getElementById("btn-sub-abort");
     if (btnAbort) {
         btnAbort.disabled = true;
-        btnAbort.innerText = "Aborting...";
+        btnAbort.innerText = "Stopping...";
     }
 }
 
@@ -761,7 +757,7 @@ function minimizeSubmissionModal() {
     closeModal("modal-submission-progress");
     const pill = document.getElementById("global-bg-submit-pill");
     if (pill) pill.style.display = "block";
-    showToast("Batch submission continuing in background. Click floating indicator to view.", "info");
+    showToast("Submitting in the background. Click the progress box to open it again.", "info");
 }
 
 function reopenSubmissionModal() {
@@ -777,10 +773,10 @@ function updateSubmitPillProgress(currentIdx, total, plate, pct) {
     const pctEl = document.getElementById("global-bg-submit-pct");
     const fill = document.getElementById("global-bg-submit-fill");
     const desc = document.getElementById("global-bg-submit-desc");
-    if (label) label.textContent = `Submitting (${currentIdx}/${total})...`;
+    if (label) label.textContent = `Submitting ${currentIdx} of ${total}`;
     if (pctEl) pctEl.textContent = `${pct}%`;
     if (fill) fill.style.width = `${pct}%`;
-    if (desc) desc.textContent = plate ? `Active: ${plate}` : "Transmitting to ITMS...";
+    if (desc) desc.textContent = plate ? `Now: ${plate}` : "Sending to ITMS...";
 }
 
 function finishSubmitPill(succeeded, failed, total) {
@@ -790,10 +786,10 @@ function finishSubmitPill(succeeded, failed, total) {
     const pctEl = document.getElementById("global-bg-submit-pct");
     const fill = document.getElementById("global-bg-submit-fill");
     const desc = document.getElementById("global-bg-submit-desc");
-    if (label) label.textContent = failed > 0 ? "Batch Finished (Exceptions)" : "✓ Batch Submitted";
+    if (label) label.textContent = failed > 0 ? "Finished with problems" : "All submitted";
     if (pctEl) pctEl.textContent = "100%";
     if (fill) fill.style.width = "100%";
-    if (desc) desc.textContent = `${succeeded} succeeded, ${failed} failed. Click to view.`;
+    if (desc) desc.textContent = `${succeeded} sent, ${failed} failed. Click to open.`;
     setTimeout(() => {
         if (!isBatchSubmitting && pill) pill.style.display = "none";
     }, 15000);
@@ -804,11 +800,8 @@ function appendSubmissionLog(msg, type = "info") {
     if (!stream) return;
     const timeStr = new Date().toTimeString().split(" ")[0];
     const div = document.createElement("div");
-    let color = "#ffffff";
-    if (type === "success") color = "var(--ug-green)";
-    else if (type === "error") color = "var(--ug-red)";
-    else if (type === "warning") color = "var(--ug-yellow)";
-    div.innerHTML = `<span style="color:var(--ug-text-dim);">[${timeStr}]</span> <span style="color:${color}; font-weight:600;">${escapeHtml(msg)}</span>`;
+    const cls = type === "success" ? "ok" : type === "error" ? "err" : type === "warning" ? "warn" : "info";
+    div.innerHTML = `<span class="t">${timeStr}</span> <span class="${cls}">${escapeHtml(msg)}</span>`;
     stream.appendChild(div);
     stream.scrollTop = stream.scrollHeight;
 }

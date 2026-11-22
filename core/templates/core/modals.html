@@ -1,1341 +1,929 @@
-<!-- MODALS & DIALOG OVERLAYS -->
+{% load close_ui %}
+<!-- Shared dialogs. Look: core/static/core/css/r_dialogs.css (scoped under .c-dialog). -->
 
-<!-- 1. Simplified Quick Plate & Order Matcher Modal (TUI Parity) -->
-<div class="modal-overlay" id="modal-edit-plate">
-    <div class="modal-box" style="width: 720px; max-width: 95vw; max-height: 90vh;">
-        <div class="modal-header">
-            <span class="modal-title">⚡ Quick Plate &amp; Order Matcher [T]</span>
-            <button class="modal-close" onclick="closeModal('modal-edit-plate')">&times;</button>
-        </div>
-        <div class="modal-body" style="gap: 14px; overflow-y: auto;">
-            <!-- Single Input / Type Area -->
-            <div style="position:relative; width:100%;">
-                <span style="position:absolute; left:14px; top:50%; transform:translateY(-50%); font-size:1.15rem; color:var(--ug-yellow);"><span class="ico ico-search" aria-hidden="true"></span></span>
-                <input type="text" id="input-edit-plate"
-                       style="width:100%; box-sizing:border-box; padding:12px 14px 12px 42px; font-family:var(--font-mono); font-size:1.2rem; font-weight:800; text-transform:uppercase; color:var(--ug-yellow); background:var(--ug-black-surface); border:2px solid var(--ug-border); border-radius:var(--radius-md); outline:none; transition:border-color 0.2s;"
-                       placeholder="Type plate (e.g. UMA 946DQ) or search Order # / VIN..."
-                       oninput="onUnifiedPlateInput(this.value)"
-                       onkeydown="if(event.key==='Enter') submitUnifiedLinkOrder()"
-                       onfocus="this.style.borderColor='var(--ug-yellow)'"
-                       onblur="this.style.borderColor='var(--ug-border)'">
-            </div>
+<!-- Link order / fix plate (T) -->
+<div class="modal-overlay c-dialog" id="modal-edit-plate">
+    <div class="c-sheet w-lg" role="dialog" aria-modal="true" aria-labelledby="modal-edit-plate-h">
+        <header class="c-sheet-head">
+            <h2 id="modal-edit-plate-h">Fix plate and link order</h2>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-edit-plate')" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <label class="c-field">
+                <span>Plate, order number or VIN</span>
+                <span class="c-search">
+                    {% icon "search" %}
+                    <input type="text" id="input-edit-plate" autocomplete="off" spellcheck="false"
+                           placeholder="Type the plate, e.g. UMA 946DQ, or an order number"
+                           oninput="onUnifiedPlateInput(this.value)"
+                           onkeydown="if(event.key==='Enter') submitUnifiedLinkOrder()">
+                </span>
+            </label>
 
-            <!-- Matching Active Orders Live Table -->
-            <div style="background-color:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:12px; display:flex; flex-direction:column; gap:8px;">
-                <div style="font-size:0.75rem; font-weight:800; color:var(--ug-cyan); text-transform:uppercase; letter-spacing:0.5px; display:flex; justify-content:space-between; align-items:center;">
-                    <span id="linker-orders-heading">Active ITMS Orders (Live Filtered)</span>
-                    <span id="linker-orders-count" style="color:var(--ug-text-dim); font-size:0.72rem;">Matching...</span>
+            <section class="c-box-section">
+                <div class="c-box-head">
+                    <h3 class="c-section-title" id="linker-orders-heading">Open ITMS orders</h3>
+                    <span id="linker-orders-count" class="tnum">Matching...</span>
                 </div>
-                <div style="max-height:280px; overflow-y:auto; border:1px solid var(--ug-border); border-radius:var(--radius-sm);" id="linker-orders-list">
-                    <div style="padding:20px; text-align:center; color:var(--ug-text-dim); font-size:0.78rem;">Loading active orders...</div>
+                <div id="linker-orders-list">
+                    <div class="linker-empty">Loading open orders...</div>
                 </div>
-            </div>
+            </section>
         </div>
-        <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:0.74rem; color:var(--ug-text-dim);">
-                Hotkeys: <span class="hotkey">T</span> opens • <span class="hotkey">Enter</span> applies &amp; approves • <span class="hotkey">Esc</span> closes
-            </span>
-            <div style="display:flex; gap:8px;">
-                <button class="btn btn-secondary" onclick="closeModal('modal-edit-plate')">Cancel [Esc]</button>
-                <button class="btn btn-primary" onclick="submitUnifiedLinkOrder()" style="font-weight:700;">✓ Apply &amp; Approve [Enter]</button>
+        <footer class="c-sheet-foot">
+            <span class="hint"><kbd class="c-kbd">Enter</kbd> applies and approves, <kbd class="c-kbd">Esc</kbd> closes</span>
+            <div class="c-sheet-actions">
+                <button type="button" class="c-btn" onclick="closeModal('modal-edit-plate')">Cancel</button>
+                <button type="button" class="c-btn primary" onclick="submitUnifiedLinkOrder()">Apply and approve <kbd>Enter</kbd></button>
             </div>
-        </div>
+        </footer>
     </div>
 </div>
 
-<!-- 2. Submission Progress & Verification Dispatch Modal -->
-<div class="modal-overlay" id="modal-submission-progress">
-    <div class="modal-box" style="width: 700px; max-width: 95vw;">
-        <div class="modal-header">
-            <span class="modal-title" id="sub-modal-title">
-                🚀 ITMS Submission Engine
-            </span>
-            <div style="display:flex; align-items:center; gap:8px;">
-                <span class="badge badge-yellow" id="sub-modal-mode-badge">SIMULATED (DRY RUN)</span>
-                <button class="modal-close" id="btn-close-sub-modal" onclick="closeSubmissionModal()">&times;</button>
-            </div>
-        </div>
+<!-- Submit to ITMS: confirm, then progress -->
+<div class="modal-overlay c-dialog" id="modal-submission-progress">
+    <div class="c-sheet w-lg" role="dialog" aria-modal="true" aria-labelledby="sub-modal-title">
+        <header class="c-sheet-head">
+            <h2 id="sub-modal-title">Submit to ITMS</h2>
+            <span class="badge badge-yellow" id="sub-modal-mode-badge">Dry run</span>
+            <button type="button" class="c-btn icon ghost modal-close" id="btn-close-sub-modal" onclick="closeSubmissionModal()" aria-label="Close">{% icon "no" %}</button>
+        </header>
 
-        <!-- PHASE 1: PRE-SUBMISSION CONFIRMATION & SAFETY REVIEW (TUI Parity) -->
-        <div id="sub-phase-confirm" style="display:flex; flex-direction:column; width:100%; height:100%; overflow:hidden;">
-            <div class="modal-body" style="gap:16px;">
-                <!-- Target Summary Card -->
-                                <!-- Pre-Submission Physical Discrepancy Banner (Section 16.3 B) -->
-                <div id="sub-confirm-discrepancy-banner" style="display:none; background:rgba(245,158,11,0.12); border:1px solid #f59e0b; border-radius:var(--radius-md); padding:12px; color:#fde047; font-size:0.82rem; line-height:1.45;">
-                    <div style="font-weight:800; margin-bottom:4px; font-size:0.86rem; color:#fcd34d; display:flex; align-items:center; gap:6px;">
-                        <span><span class="ico ico-alert" aria-hidden="true"></span></span> <span>Partial Batch Submission Detected:</span>
-                    </div>
+        <!-- Step 1: check before sending -->
+        <div id="sub-phase-confirm" class="c-phase" style="display:flex;">
+            <div class="c-sheet-body">
+                <div id="sub-confirm-discrepancy-banner" class="c-alert" style="display:none;">
+                    <div class="c-alert-title">{% icon "alert" %}<span>Some pairs are not approved yet</span></div>
                     <div>
-                        Only <strong id="sub-discrepancy-approved-count" style="color:#ffffff;">0</strong> of <strong id="sub-discrepancy-total-count" style="color:#ffffff;">0</strong> pairs in this scope are <strong>APPROVED</strong>.
-                        <br>
-                        <strong id="sub-discrepancy-unapproved-count" style="color:#f87171;">0</strong> pair(s) in <strong>CONFLICT / PENDING REVIEW</strong> will <strong>NOT</strong> be sent to ITMS until reviewed.
+                        Only <strong id="sub-discrepancy-approved-count">0</strong> of <strong id="sub-discrepancy-total-count">0</strong> pairs are approved.
+                        <strong id="sub-discrepancy-unapproved-count">0</strong> pairs that still need review will not be sent.
                     </div>
                 </div>
 
-                <div style="background-color:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:16px; display:flex; flex-direction:column; gap:10px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <span style="font-size:0.75rem; color:var(--ug-text-dim); text-transform:uppercase; font-weight:700;" id="sub-confirm-scope-title">SUBMISSION TARGET SCOPE</span>
-                        <span class="badge badge-green" id="sub-confirm-count-badge">0 Pairs Ready</span>
+                <div class="c-box">
+                    <div class="c-box-head">
+                        <span id="sub-confirm-scope-title">What will be sent</span>
+                        <span class="badge badge-green" id="sub-confirm-count-badge">0 ready</span>
                     </div>
-                    <div id="sub-confirm-target-details" style="display:flex; flex-direction:column; gap:6px;">
-                        <div style="font-family:var(--font-mono); font-size:1.25rem; font-weight:900; color:var(--ug-yellow);" id="sub-confirm-target-main">
-                            Loading target...
-                        </div>
-                        <div style="font-size:0.82rem; color:var(--ug-text-muted);" id="sub-confirm-target-sub">
-                            Order #—
-                        </div>
+                    <div id="sub-confirm-target-details">
+                        <div class="c-big" id="sub-confirm-target-main">Loading...</div>
+                        <div class="muted small" id="sub-confirm-target-sub">Order —</div>
                     </div>
-                    <div id="sub-confirm-batch-list-box" style="display:none; max-height:160px; overflow-y:auto; border:1px solid var(--ug-border); border-radius:var(--radius-sm); padding:6px 10px; font-family:var(--font-mono); font-size:0.78rem; background:rgba(0,0,0,0.3); display:none; flex-direction:column; gap:4px;">
-                        <!-- Dynamic preview list for batch items -->
-                    </div>
+                    <div id="sub-confirm-batch-list-box" class="c-list" style="display:none;"></div>
                 </div>
 
-                <!-- Safety Mode Switch Card -->
-                <div style="background-color:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:14px 16px; display:flex; justify-content:space-between; align-items:center;">
-                    <div style="display:flex; flex-direction:column; gap:3px;">
-                        <div style="font-size:0.88rem; font-weight:700; color:#fff;">
-                            Dry-Run Safety Mode
-                        </div>
-                        <div style="font-size:0.75rem; color:var(--ug-text-muted);" id="sub-confirm-dryrun-desc">
-                            Simulates multi-step submission without remote server mutations (persisted to config.json).
-                        </div>
+                <div class="c-switch-row">
+                    <div>
+                        <div class="t"><label for="sub-modal-dryrun-chk">Dry run</label></div>
+                        <div class="d" id="sub-confirm-dryrun-desc">Goes through every step without sending anything to ITMS. Saved as the default.</div>
                     </div>
-                    <label class="switch" style="flex-shrink:0;">
-                        <input type="checkbox" id="sub-modal-dryrun-chk" onchange="onSubModalDryRunToggled()">
+                    <span class="c-switch">
+                        <input type="checkbox" id="sub-modal-dryrun-chk" onchange="onSubModalDryRunToggled()" aria-label="Dry run">
                         <span class="slider"></span>
-                    </label>
+                    </span>
                 </div>
             </div>
-
-            <!-- Pre-submission Actions Footer -->
-            <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center;">
-                <button class="btn btn-secondary" onclick="closeSubmissionModal()">
-                    Cancel [Esc]
-                </button>
-                <div style="display:flex; gap:8px;">
-                    <button type="button" class="btn btn-warning" id="btn-sub-review-conflicts" onclick="reviewConflictsFromSubmitModal()" style="display:none; font-weight:700;">
-                        <span class="ico ico-search" aria-hidden="true"></span> Review Conflicts First
-                    </button>
-                    <button class="btn btn-primary" id="btn-sub-start-confirm" onclick="startSubmissionExecution()" style="background:var(--ug-green); border-color:var(--ug-green); font-weight:800; box-shadow:0 4px 14px rgba(16,185,129,0.35);">
-                        🚀 Confirm &amp; Submit [Enter]
-                    </button>
+            <footer class="c-sheet-foot">
+                <div class="c-sheet-actions spread">
+                    <button type="button" class="c-btn lead" onclick="closeSubmissionModal()">Cancel</button>
+                    <button type="button" class="c-btn" id="btn-sub-review-conflicts" onclick="reviewConflictsFromSubmitModal()" style="display:none;">{% icon "review" %} Review open pairs first</button>
+                    <button type="button" class="c-btn primary" id="btn-sub-start-confirm" onclick="startSubmissionExecution()">{% icon "send" %} Confirm and submit <kbd>Enter</kbd></button>
                 </div>
-            </div>
+            </footer>
         </div>
 
-        <!-- PHASE 2: ACTIVE TRANSMISSION PROGRESS & TELEMETRY STREAM -->
-        <div id="sub-phase-progress" style="display:none; flex-direction:column; width:100%;">
-            <div class="modal-body" style="gap:16px;">
-                <!-- Current Item Banner -->
-                <div style="background-color:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:14px; display:flex; flex-direction:column; gap:6px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <span style="font-size:0.75rem; color:var(--ug-text-dim); text-transform:uppercase; font-weight:700;">CURRENT TRANSMISSION TARGET</span>
-                        <span class="badge badge-green" id="sub-item-index-badge">0 / 0</span>
+        <!-- Step 2: sending -->
+        <div id="sub-phase-progress" class="c-phase" style="display:none;">
+            <div class="c-sheet-body">
+                <div class="c-box">
+                    <div class="c-box-head">
+                        <span>Now sending</span>
+                        <span class="badge" id="sub-item-index-badge">0 / 0</span>
                     </div>
-                    <div style="display:flex; align-items:center; justify-content:space-between;">
-                        <div style="font-family:var(--font-mono); font-size:1.3rem; font-weight:900; color:var(--ug-yellow);" id="sub-active-plate">
-                            Preparing batch...
-                        </div>
-                        <div style="font-family:var(--font-mono); font-size:0.9rem; color:#ffffff;" id="sub-active-order">
-                            Order #—
-                        </div>
+                    <div class="c-now">
+                        <div class="c-big" id="sub-active-plate">Getting ready...</div>
+                        <div class="muted tnum" id="sub-active-order">Order —</div>
                     </div>
-                    <div style="font-size:0.8rem; color:var(--ug-text-muted);" id="sub-status-desc">
-                        Initializing connection to stock.itms.ug...
-                    </div>
+                    <div class="muted small" id="sub-status-desc">Connecting to stock.itms.ug...</div>
                 </div>
 
-                <!-- Progress Bar -->
-                <div style="display:flex; flex-direction:column; gap:6px;">
-                    <div style="display:flex; justify-content:space-between; font-size:0.78rem; font-weight:700;">
-                        <span style="color:var(--ug-text-muted);">Overall Progress</span>
-                        <span style="color:var(--ug-yellow); font-family:var(--font-mono);" id="sub-progress-percent">0%</span>
-                    </div>
-                    <div style="height:12px; background:rgba(255,255,255,0.08); border-radius:6px; overflow:hidden; border:1px solid var(--ug-border);">
-                        <div id="sub-progress-bar-fill" style="height:100%; width:0%; background:linear-gradient(90deg, var(--ug-yellow), var(--ug-green)); transition:width 0.25s ease; border-radius:6px;"></div>
-                    </div>
+                <div>
+                    <div class="c-progress-row"><span>Progress</span><span class="pct" id="sub-progress-percent">0%</span></div>
+                    <div class="c-progress"><div id="sub-progress-bar-fill" style="width:0%;"></div></div>
                 </div>
 
-                <!-- Live Scoreboard Metrics -->
-                <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:10px;">
-                    <div style="background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:10px; text-align:center;">
-                        <div style="font-size:0.7rem; color:var(--ug-text-dim); text-transform:uppercase;">TOTAL PAIRS</div>
-                        <div style="font-size:1.2rem; font-weight:800; color:#fff;" id="sub-kpi-total">0</div>
-                    </div>
-                    <div style="background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:10px; text-align:center;">
-                        <div style="font-size:0.7rem; color:var(--ug-text-dim); text-transform:uppercase;">SUCCEEDED</div>
-                        <div style="font-size:1.2rem; font-weight:800; color:var(--ug-green);" id="sub-kpi-success">0</div>
-                    </div>
-                    <div style="background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:10px; text-align:center;">
-                        <div style="font-size:0.7rem; color:var(--ug-text-dim); text-transform:uppercase;">FAILED</div>
-                        <div style="font-size:1.2rem; font-weight:800; color:var(--ug-red);" id="sub-kpi-failed">0</div>
-                    </div>
-                    <div style="background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:10px; text-align:center;">
-                        <div style="font-size:0.7rem; color:var(--ug-text-dim); text-transform:uppercase;">REMAINING</div>
-                        <div style="font-size:1.2rem; font-weight:800; color:var(--ug-yellow);" id="sub-kpi-remaining">0</div>
-                    </div>
+                <div class="c-stats">
+                    <div class="c-stat"><span class="n" id="sub-kpi-total">0</span><span class="l">Pairs</span></div>
+                    <div class="c-stat good"><span class="n" id="sub-kpi-success">0</span><span class="l">Sent</span></div>
+                    <div class="c-stat bad"><span class="n" id="sub-kpi-failed">0</span><span class="l">Failed</span></div>
+                    <div class="c-stat"><span class="n" id="sub-kpi-remaining">0</span><span class="l">Left</span></div>
                 </div>
 
-                <!-- Truthful Exception Summary List (Section 16.3 C) -->
-                <div id="sub-exception-summary" style="display:none; background:rgba(239,68,68,0.12); border:1px solid var(--ug-red); border-radius:var(--radius-md); padding:10px 14px;">
-                    <div style="font-weight:800; font-size:0.82rem; color:#fca5a5; display:flex; align-items:center; gap:6px; margin-bottom:4px;">
-                        <span><span class="ico ico-alert" aria-hidden="true"></span></span> <span>Submission Exceptions &amp; Failures Encountered:</span>
-                    </div>
-                    <div id="sub-exception-list" style="max-height:90px; overflow-y:auto; font-family:var(--font-mono); font-size:0.75rem; color:#ffffff; line-height:1.4;"></div>
+                <div id="sub-exception-summary" class="c-alert" style="display:none;">
+                    <div class="c-alert-title">{% icon "alert" %}<span>These pairs were not sent</span></div>
+                    <div id="sub-exception-list" class="c-list"></div>
                 </div>
 
-                <!-- Live Itemized Activity Stream -->
-                <div style="display:flex; flex-direction:column; gap:6px;">
-                    <div style="font-size:0.75rem; font-weight:700; color:var(--ug-text-dim); text-transform:uppercase;">
-                        TRANSMISSION EVENT TRACE
-                    </div>
-                    <div id="sub-live-log-stream" style="max-height:160px; min-height:100px; overflow-y:auto; background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:10px 12px; font-family:var(--font-mono); font-size:0.76rem; display:flex; flex-direction:column; gap:4px;">
-                        <div style="color:var(--ug-text-dim);">Waiting to begin transmission...</div>
+                <div>
+                    <h3 class="c-section-title">What happened</h3>
+                    <div id="sub-live-log-stream" class="c-log" aria-live="polite">
+                        <div class="t">Waiting to start...</div>
                     </div>
                 </div>
             </div>
-
-            <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center;">
-                <button class="btn btn-danger" id="btn-sub-abort" onclick="abortBatchSubmission()">
-                    ⏹ Stop / Abort
-                </button>
-                <div style="display:flex; gap:8px;">
-                    <button class="btn btn-secondary" id="btn-sub-minimize" onclick="minimizeSubmissionModal()">
-                        🗕 Run in Background
-                    </button>
-                    <button type="button" class="btn btn-warning" id="btn-sub-jump-failed" onclick="jumpToFailedPairsInQueue()" style="display:none; font-weight:700;">
-                        <span class="ico ico-search" aria-hidden="true"></span> Jump to Failed Pairs in Queue
-                    </button>
-                    <button class="btn btn-primary" id="btn-sub-done" onclick="closeSubmissionModal()" style="display:none;">
-                        ✓ Done / Close
-                    </button>
+            <footer class="c-sheet-foot">
+                <div class="c-sheet-actions spread">
+                    <button type="button" class="c-btn danger lead" id="btn-sub-abort" onclick="abortBatchSubmission()">{% icon "stop" %} Stop</button>
+                    <button type="button" class="c-btn" id="btn-sub-minimize" onclick="minimizeSubmissionModal()">Run in background</button>
+                    <button type="button" class="c-btn" id="btn-sub-jump-failed" onclick="jumpToFailedPairsInQueue()" style="display:none;">{% icon "search" %} Show failed pairs in Review</button>
+                    <button type="button" class="c-btn primary" id="btn-sub-done" onclick="closeSubmissionModal()" style="display:none;">Done</button>
                 </div>
-            </div>
+            </footer>
         </div>
     </div>
 </div>
 
-<!-- 3. Historical Activity Log Detail Modal -->
-<div class="modal-overlay" id="modal-history-detail">
-    <div class="modal-box" style="width: 100%; max-width: 640px; max-height: 90vh; display: flex; flex-direction: column; border: 1px solid var(--ug-border); background: var(--ug-black-card);">
-        <div class="modal-header" style="flex-shrink:0;">
-            <span class="modal-title" id="hist-modal-title" style="display:inline-flex; align-items:center; gap:8px;">
-                <i class="fas fa-shield-alt text-warning"></i>
-                <span>Verification Audit Log Detail</span>
-            </span>
-            <button class="modal-close" onclick="closeModal('modal-history-detail')" aria-label="Close modal">&times;</button>
-        </div>
-        <div class="modal-body" style="gap:12px; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:16px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; background-color:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:10px 14px; flex-wrap:wrap; gap:8px;">
-                <div>
-                    <div style="font-size:0.72rem; color:var(--ug-text-dim); font-weight:700;">TIMESTAMP</div>
-                    <div style="font-family:var(--font-mono); font-weight:700; color:#fff;" id="hist-modal-time">--</div>
-                </div>
-                <div>
-                    <div style="font-size:0.72rem; color:var(--ug-text-dim); font-weight:700;">OPERATOR</div>
-                    <div style="font-weight:700; color:var(--ug-yellow);" id="hist-modal-operator">--</div>
-                    <div style="font-size:0.7rem; color:var(--ug-text-dim); max-width:180px; overflow:hidden; text-overflow:ellipsis;" id="hist-modal-email"></div>
-                </div>
-                <div>
-                    <div style="font-size:0.72rem; color:var(--ug-text-dim); font-weight:700;">RESULT</div>
-                    <span class="badge badge-green" id="hist-modal-result">SUCCESS</span>
-                </div>
+<!-- History event -->
+<div class="modal-overlay c-dialog" id="modal-history-detail">
+    <div class="c-sheet w-md" role="dialog" aria-modal="true" aria-labelledby="hist-modal-title">
+        <header class="c-sheet-head">
+            <h2 id="hist-modal-title">Activity details</h2>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-history-detail')" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <dl class="c-kv">
+                <dt>When</dt><dd class="tnum" id="hist-modal-time">--</dd>
+                <dt>Who</dt><dd><span id="hist-modal-operator">--</span> <span id="hist-modal-email"></span></dd>
+                <dt>Result</dt><dd><span class="badge badge-green" id="hist-modal-result">Success</span></dd>
+                <dt>What</dt><dd id="hist-modal-action">--</dd>
+                <dt>Plate</dt><dd><span class="plate sm" id="hist-modal-plate">--</span></dd>
+                <dt>Order</dt><dd class="tnum" id="hist-modal-order">--</dd>
+                <dt>Pair</dt><dd class="tnum" id="hist-modal-pair">--</dd>
+                <dt>ITMS receipt</dt><dd class="tnum" id="hist-modal-token">None</dd>
+            </dl>
+
+            <div>
+                <h3 class="c-section-title">Message</h3>
+                <div id="hist-modal-message">--</div>
             </div>
 
-            <div class="hardware-box" style="background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:12px;">
-                <div class="hw-row" style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px solid rgba(255,255,255,0.05);">
-                    <span class="hw-label" style="font-size:0.8rem; color:var(--ug-text-muted);">Action:</span>
-                    <span class="hw-val" id="hist-modal-action" style="font-weight:700; color:#ffffff;">--</span>
-                </div>
-                <div class="hw-row" style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px solid rgba(255,255,255,0.05);">
-                    <span class="hw-label" style="font-size:0.8rem; color:var(--ug-text-muted);">Vehicle Plate:</span>
-                    <span class="hw-val" id="hist-modal-plate" style="color:var(--ug-yellow); font-weight:800; font-family:var(--font-mono); font-size:0.95rem;">--</span>
-                </div>
-                <div class="hw-row" style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px solid rgba(255,255,255,0.05);">
-                    <span class="hw-label" style="font-size:0.8rem; color:var(--ug-text-muted);">Matched Order #:</span>
-                    <span class="hw-val" id="hist-modal-order" style="font-family:var(--font-mono); color:#ffffff;">--</span>
-                </div>
-                <div class="hw-row" style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px solid rgba(255,255,255,0.05);">
-                    <span class="hw-label" style="font-size:0.8rem; color:var(--ug-text-muted);">Pair ID:</span>
-                    <span class="hw-val" id="hist-modal-pair" style="color:#ffffff;">--</span>
-                </div>
-                <div class="hw-row" style="display:flex; justify-content:space-between; padding:4px 0;">
-                    <span class="hw-label" style="font-size:0.8rem; color:var(--ug-text-muted);">Submission Token / Receipt:</span>
-                    <span class="hw-val" id="hist-modal-token" style="font-family:var(--font-mono); font-size:0.75rem; color:#38bdf8;">None</span>
-                </div>
-            </div>
-
-            <div class="form-field">
-                <label style="font-size:0.78rem; font-weight:700; color:var(--ug-text-muted); margin-bottom:6px; display:block;">Audit Message / Execution Trace</label>
-                <div style="background-color:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:12px; font-family:var(--font-mono); font-size:0.82rem; color:#ffffff; line-height:1.45; word-break:break-word; max-height:140px; overflow-y:auto;" id="hist-modal-message">
-                    --
-                </div>
-            </div>
-
-            <!-- Evidence Photo Previews (if linked pair exists) -->
-            <div id="hist-modal-photos-container" style="display:none; flex-direction:column; gap:6px;">
-                <label style="font-size:0.75rem; font-weight:700; color:var(--ug-text-muted);">ASSOCIATED EVIDENCE PHOTOS</label>
-                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
-                    <div id="hist-box-front" style="background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:8px; text-align:center;">
-                        <span style="font-size:0.72rem; color:var(--ug-text-dim); font-weight:700;">FRONT ANGLE</span>
-                        <img id="hist-img-front" src="" alt="Front" style="width:100%; height:130px; object-fit:cover; border-radius:4px; margin-top:6px; cursor:pointer;" onclick="if(typeof openLightbox==='function'){openLightbox(this.dataset.fullUrl || this.src);}else{window.open(this.dataset.fullUrl || this.src,'_blank');}" title="Click to view full image in Lightbox">
-                    </div>
-                    <div id="hist-box-rear" style="background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:8px; text-align:center;">
-                        <span style="font-size:0.72rem; color:var(--ug-text-dim); font-weight:700;">REAR ANGLE</span>
-                        <img id="hist-img-rear" src="" alt="Rear" style="width:100%; height:130px; object-fit:cover; border-radius:4px; margin-top:6px; cursor:pointer;" onclick="if(typeof openLightbox==='function'){openLightbox(this.dataset.fullUrl || this.src);}else{window.open(this.dataset.fullUrl || this.src,'_blank');}" title="Click to view full image in Lightbox">
-                    </div>
+            <div id="hist-modal-photos-container" style="display:none; flex-direction:column; gap:8px;">
+                <h3 class="c-section-title">Photos</h3>
+                <div class="c-evidence">
+                    <figure id="hist-box-front">
+                        <img id="hist-img-front" src="" alt="Front photo" onclick="if(typeof openLightbox==='function'){openLightbox(this.dataset.fullUrl || this.src);}else{window.open(this.dataset.fullUrl || this.src,'_blank');}" title="Open full size">
+                        <figcaption>Front</figcaption>
+                    </figure>
+                    <figure id="hist-box-rear">
+                        <img id="hist-img-rear" src="" alt="Rear photo" onclick="if(typeof openLightbox==='function'){openLightbox(this.dataset.fullUrl || this.src);}else{window.open(this.dataset.fullUrl || this.src,'_blank');}" title="Open full size">
+                        <figcaption>Rear</figcaption>
+                    </figure>
                 </div>
             </div>
         </div>
-        <div class="modal-footer" style="flex-shrink:0; display:flex; justify-content:space-between; align-items:center; padding:12px 16px; background:var(--ug-black-surface); border-top:1px solid var(--ug-border);">
-            <button class="btn btn-success" id="btn-hist-jump-queue" style="display:none; align-items:center; gap:6px;" onclick="jumpFromHistoryToQueue()">
-                <i class="fas fa-search-plus"></i>
-                <span>Open in Review Queue</span>
-            </button>
-            <button class="btn btn-secondary" onclick="closeModal('modal-history-detail')" style="margin-left:auto; min-height:40px; padding:6px 20px; font-weight:700; color:#ffffff !important; background:#1e293b !important; border:1px solid rgba(255,255,255,0.2) !important;">
-                Close
-            </button>
-        </div>
+        <footer class="c-sheet-foot">
+            <div class="c-sheet-actions">
+                <button type="button" class="c-btn" onclick="closeModal('modal-history-detail')">Close</button>
+                <button type="button" class="c-btn primary" id="btn-hist-jump-queue" style="display:none;" onclick="jumpFromHistoryToQueue()">{% icon "review" %} Open in Review</button>
+            </div>
+        </footer>
     </div>
 </div>
 
-<!-- 4. ITMS Account Connect Modal -->
-<div class="modal-overlay" id="modal-itms">
-    <div class="modal-box" style="width: 520px;">
-        <div class="modal-header">
-            <span class="modal-title">🌐 Connect ITMS WebApp Account</span>
-            <button class="modal-close" onclick="closeModal('modal-itms')">&times;</button>
-        </div>
-        <div class="modal-body">
-            <div style="background-color:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:12px; display:flex; flex-direction:column; gap:4px;">
-                <div style="display:flex; align-items:center; justify-content:space-between;">
-                    <span style="font-size:0.75rem; font-weight:700; color:var(--ug-text-muted);">Session Status</span>
-                    <span class="badge badge-yellow" id="itms-modal-badge">● Disconnected</span>
+<!-- ITMS account -->
+<div class="modal-overlay c-dialog" id="modal-itms">
+    <div class="c-sheet w-sm" role="dialog" aria-modal="true" aria-labelledby="modal-itms-h">
+        <header class="c-sheet-head">
+            <h2 id="modal-itms-h">ITMS account</h2>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-itms')" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <div class="c-box">
+                <div class="c-box-head">
+                    <span>Status</span>
+                    <span class="badge badge-yellow" id="itms-modal-badge">Not connected</span>
                 </div>
-                <div style="font-size:0.95rem; font-weight:700; color:#fff;" id="itms-modal-user">No Account Connected</div>
-                <div style="font-size:0.78rem; color:var(--ug-text-dim);" id="itms-modal-detail">Connect your ITMS portal credentials.</div>
+                <div class="c-big" id="itms-modal-user">No account connected</div>
+                <div class="muted small" id="itms-modal-detail">Sign in with your ITMS portal account.</div>
             </div>
-
-            <div class="form-field">
-                <label>ITMS Account Email / Username</label>
-                <input type="text" id="itms-connect-email" placeholder="e.g. operator@example.com">
-            </div>
-            <div class="form-field">
-                <label>Password</label>
-                <input type="password" id="itms-connect-password" placeholder="Enter ITMS portal password" onkeydown="if(event.key==='Enter') submitItmsConnect()">
-            </div>
+            <label class="c-field">
+                <span>ITMS email or username</span>
+                <input type="text" class="c-input" id="itms-connect-email" placeholder="e.g. operator@example.com" autocomplete="username">
+            </label>
+            <label class="c-field">
+                <span>Password</span>
+                <input type="password" class="c-input" id="itms-connect-password" placeholder="ITMS portal password" autocomplete="current-password" onkeydown="if(event.key==='Enter') submitItmsConnect()">
+            </label>
         </div>
-        <div class="modal-footer">
-            <button class="btn btn-danger" id="btn-itms-disconnect" onclick="disconnectItms()" style="display:none; margin-right:auto;">
-                Disconnect
-            </button>
-            <button class="btn btn-secondary" onclick="closeModal('modal-itms')">Close</button>
-            <button class="btn btn-primary" id="btn-itms-connect" onclick="submitItmsConnect()">Connect Account</button>
-        </div>
+        <footer class="c-sheet-foot">
+            <div class="c-sheet-actions spread">
+                <button type="button" class="c-btn danger lead" id="btn-itms-disconnect" onclick="disconnectItms()" style="display:none;">{% icon "unlink" %} Disconnect</button>
+                <button type="button" class="c-btn" onclick="closeModal('modal-itms')">Close</button>
+                <button type="button" class="c-btn primary" id="btn-itms-connect" onclick="submitItmsConnect()">Connect</button>
+            </div>
+        </footer>
     </div>
 </div>
 
-<!-- 5. Dual-Dropzone Upload Batch Modal -->
-<div class="modal-overlay" id="modal-batch-upload">
-    <div class="modal-box" style="width: 680px;">
-        <div class="modal-header">
-            <div style="display:flex; align-items:center; gap:8px;">
-                <span class="modal-title" id="batch-upload-modal-title">📷 Upload New Photo Batch</span>
-                <span class="badge badge-yellow" id="batch-upload-status-badge" style="font-size:0.7rem;">Front &amp; Rear 1:1</span>
-            </div>
-            <button class="modal-close" id="btn-close-batch-modal" onclick="closeBatchUploadModal()">&times;</button>
-        </div>
-        <div class="modal-body" style="gap:14px;">
-            <!-- View A: Upload Form -->
-            <div id="batch-upload-form-view" style="display:flex; flex-direction:column; gap:14px;">
-                <div class="form-field">
-                    <label>Batch / Shift Label</label>
-                    <input type="text" id="batch-upload-label" placeholder="e.g. Entebbe Station Shift 1">
-                </div>
+<!-- Upload a photo batch -->
+<div class="modal-overlay c-dialog" id="modal-batch-upload">
+    <div class="c-sheet w-lg" role="dialog" aria-modal="true" aria-labelledby="batch-upload-modal-title">
+        <header class="c-sheet-head">
+            <h2 id="batch-upload-modal-title">Upload photos</h2>
+            <span class="badge" id="batch-upload-status-badge">Front and rear, one each</span>
+            <button type="button" class="c-btn icon ghost modal-close" id="btn-close-batch-modal" onclick="closeBatchUploadModal()" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <!-- Pick files -->
+            <div id="batch-upload-form-view" style="display:flex; flex-direction:column; gap:16px;">
+                <label class="c-field">
+                    <span>Batch name <span class="opt">(optional)</span></span>
+                    <input type="text" class="c-input" id="batch-upload-label" placeholder="e.g. Entebbe morning shift">
+                </label>
 
-                <div class="dropzone-grid">
-                    <!-- Front Dropzone -->
-                    <div class="dropzone-box" id="dropzone-tab-front" onclick="document.getElementById('input-tab-front').click()">
-                        <div class="dropzone-box-icon">🚘</div>
-                        <div class="dropzone-box-title">Front Photos</div>
-                        <div class="dropzone-box-desc">Drop or browse front angle photos</div>
-                        <div class="dropzone-box-count" id="count-tab-front">0 files selected</div>
+                <div class="c-drops dropzone-grid">
+                    <div class="c-drop dropzone-box" id="dropzone-tab-front" role="button" tabindex="0" onclick="document.getElementById('input-tab-front').click()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('input-tab-front').click();}">
+                        {% icon "camera" %}
+                        <span class="t">Front photos</span>
+                        <span class="d">Drop files here or click to choose</span>
+                        <span class="dropzone-box-count" id="count-tab-front">0 files selected</span>
                         <input type="file" id="input-tab-front" multiple accept="image/*" style="display:none;" onchange="handleTabFileSelect('front')">
                     </div>
-
-                    <!-- Rear Dropzone -->
-                    <div class="dropzone-box" id="dropzone-tab-rear" onclick="document.getElementById('input-tab-rear').click()">
-                        <div class="dropzone-box-icon">🏍️</div>
-                        <div class="dropzone-box-title">Rear Photos</div>
-                        <div class="dropzone-box-desc">Drop or browse rear angle photos</div>
-                        <div class="dropzone-box-count" id="count-tab-rear">0 files selected</div>
+                    <div class="c-drop dropzone-box" id="dropzone-tab-rear" role="button" tabindex="0" onclick="document.getElementById('input-tab-rear').click()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('input-tab-rear').click();}">
+                        {% icon "camera" %}
+                        <span class="t">Rear photos</span>
+                        <span class="d">Drop files here or click to choose</span>
+                        <span class="dropzone-box-count" id="count-tab-rear">0 files selected</span>
                         <input type="file" id="input-tab-rear" multiple accept="image/*" style="display:none;" onchange="handleTabFileSelect('rear')">
                     </div>
                 </div>
 
-                <div class="symmetry-indicator" id="tab-symmetry-warning">
-                    <!-- Updated dynamically -->
-                </div>
+                <div class="symmetry-indicator" id="tab-symmetry-warning"></div>
             </div>
 
-            <!-- View B: Ingestion Progress Stepper -->
-            <div id="batch-upload-progress-view" style="display:none; flex-direction:column; gap:14px;">
-                <!-- Session Banner -->
-                <div style="background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:12px 16px; display:flex; justify-content:space-between; align-items:center;">
-                    <div>
-                        <div style="font-size:0.72rem; color:var(--ug-text-dim); text-transform:uppercase; font-weight:700;">ACTIVE INGESTION BATCH</div>
-                        <div style="font-family:var(--font-mono); font-size:1.1rem; font-weight:800; color:var(--ug-yellow);" id="ingest-batch-id">Preparing upload...</div>
-                    </div>
-                    <div style="text-align:right;">
-                        <div style="font-size:0.72rem; color:var(--ug-text-dim); text-transform:uppercase; font-weight:700;">TOTAL EVIDENCE PHOTOS</div>
-                        <div style="font-size:1.1rem; font-weight:800; color:#fff;" id="ingest-total-photos">0 photos</div>
-                    </div>
+            <!-- Upload progress -->
+            <div id="batch-upload-progress-view" style="display:none; flex-direction:column; gap:16px;">
+                <dl class="c-kv">
+                    <dt>Batch</dt><dd id="ingest-batch-id">Preparing upload...</dd>
+                    <dt>Photos</dt><dd class="tnum" id="ingest-total-photos">0 photos</dd>
+                </dl>
+
+                <div>
+                    <div class="c-progress-row"><span id="ingest-status-text">Uploading photos...</span><span class="pct" id="ingest-progress-percent">0%</span></div>
+                    <div class="c-progress"><div id="ingest-progress-bar-fill" style="width:0%;"></div></div>
                 </div>
 
-                <!-- Progress Bar -->
-                <div style="display:flex; flex-direction:column; gap:6px;">
-                    <div style="display:flex; justify-content:space-between; font-size:0.78rem; font-weight:700;">
-                        <span style="color:var(--ug-text-muted);" id="ingest-status-text">Uploading photos to server...</span>
-                        <span style="color:var(--ug-yellow); font-family:var(--font-mono);" id="ingest-progress-percent">0%</span>
-                    </div>
-                    <div style="height:10px; background:rgba(255,255,255,0.08); border-radius:5px; overflow:hidden; border:1px solid var(--ug-border);">
-                        <div id="ingest-progress-bar-fill" style="height:100%; width:0%; background:linear-gradient(90deg, var(--ug-yellow), var(--ug-green)); transition:width 0.25s ease; border-radius:5px;"></div>
-                    </div>
-                </div>
-
-                <!-- 4 Pipeline Stages Stepper Cards -->
-                <div class="ingest-steps-list" style="display:flex; flex-direction:column; gap:8px;">
-                    <!-- Step 1: Upload -->
+                <div class="ingest-steps-list">
                     <div class="ingest-step-card active" id="ingest-step-1">
-                        <div class="ingest-step-icon" id="ingest-step-1-icon">⏳</div>
+                        <span class="ingest-step-icon" id="ingest-step-1-icon" aria-hidden="true"></span>
                         <div class="ingest-step-info">
-                            <div class="ingest-step-title">1. Photo Transfer &amp; Network Upload</div>
-                            <div class="ingest-step-desc" id="ingest-step-1-desc">Transferring image binaries to backend endpoint...</div>
+                            <div class="ingest-step-title">Upload photos</div>
+                            <div class="ingest-step-desc" id="ingest-step-1-desc">Sending the files to the server...</div>
                         </div>
-                        <span class="badge badge-yellow" id="ingest-step-1-badge">WAITING</span>
+                        <span class="badge" id="ingest-step-1-badge">Waiting</span>
                     </div>
-
-                    <!-- Step 2: Vault Cryptographic Storage & Deduplication -->
                     <div class="ingest-step-card" id="ingest-step-2">
-                        <div class="ingest-step-icon" id="ingest-step-2-icon">⏳</div>
+                        <span class="ingest-step-icon" id="ingest-step-2-icon" aria-hidden="true"></span>
                         <div class="ingest-step-info">
-                            <div class="ingest-step-title">2. Vault Storage &amp; Physical 1:1 Pairing</div>
-                            <div class="ingest-step-desc" id="ingest-step-2-desc">SHA-256 fingerprinting, vault indexing &amp; establishing Front/Rear pairs...</div>
+                            <div class="ingest-step-title">Store and pair front with rear</div>
+                            <div class="ingest-step-desc" id="ingest-step-2-desc">Skipping duplicates and pairing each front photo with its rear photo...</div>
                         </div>
-                        <span class="badge badge-secondary" id="ingest-step-2-badge">WAITING</span>
+                        <span class="badge" id="ingest-step-2-badge">Waiting</span>
                     </div>
-
-                    <!-- Step 3: YOLO Vision OCR & Plate Extraction -->
                     <div class="ingest-step-card" id="ingest-step-3">
-                        <div class="ingest-step-icon" id="ingest-step-3-icon">⏳</div>
+                        <span class="ingest-step-icon" id="ingest-step-3-icon" aria-hidden="true"></span>
                         <div class="ingest-step-info">
-                            <div class="ingest-step-title">3. Dual-Stream Joint Vision OCR</div>
-                            <div class="ingest-step-desc" id="ingest-step-3-desc">Joint plate detection, syntax arbitration &amp; character consensus across paired angles...</div>
+                            <div class="ingest-step-title">Read the plates</div>
+                            <div class="ingest-step-desc" id="ingest-step-3-desc">Finding the plate in both photos and reading it...</div>
                         </div>
-                        <span class="badge badge-secondary" id="ingest-step-3-badge">WAITING</span>
+                        <span class="badge" id="ingest-step-3-badge">Waiting</span>
                     </div>
-
-                    <!-- Step 4: Front & Rear Pair Matching -->
                     <div class="ingest-step-card" id="ingest-step-4">
-                        <div class="ingest-step-icon" id="ingest-step-4-icon">⏳</div>
+                        <span class="ingest-step-icon" id="ingest-step-4-icon" aria-hidden="true"></span>
                         <div class="ingest-step-info">
-                            <div class="ingest-step-title">4. ITMS Order Verification &amp; Linking</div>
-                            <div class="ingest-step-desc" id="ingest-step-4-desc">Corroborating verified plate numbers against active orders &amp; registry...</div>
+                            <div class="ingest-step-title">Match to ITMS orders</div>
+                            <div class="ingest-step-desc" id="ingest-step-4-desc">Checking each plate against the open orders...</div>
                         </div>
-                        <span class="badge badge-secondary" id="ingest-step-4-badge">WAITING</span>
+                        <span class="badge" id="ingest-step-4-badge">Waiting</span>
                     </div>
                 </div>
 
-                <!-- Completion Summary Card -->
-                <div id="ingest-summary-card" style="display:none; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.3); border-radius:var(--radius-md); padding:12px 14px; flex-direction:column; gap:8px;">
-                    <div style="display:flex; align-items:center; gap:8px; color:var(--ug-green); font-weight:800; font-size:0.9rem;">
-                        <span>✓</span> Ingestion &amp; Vision Processing Complete!
-                    </div>
-                    <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; text-align:center;">
-                        <div style="background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-sm); padding:8px;">
-                            <div style="font-size:0.68rem; color:var(--ug-text-dim);">INGESTED</div>
-                            <div style="font-weight:800; color:#fff; font-size:1.1rem;" id="ingest-sum-ingested">0</div>
-                        </div>
-                        <div style="background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-sm); padding:8px;">
-                            <div style="font-size:0.68rem; color:var(--ug-text-dim);">DUPLICATES</div>
-                            <div style="font-weight:800; color:var(--ug-yellow); font-size:1.1rem;" id="ingest-sum-duplicates">0</div>
-                        </div>
-                        <div style="background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-sm); padding:8px;">
-                            <div style="font-size:0.68rem; color:var(--ug-text-dim);">PAIRS FORMED</div>
-                            <div style="font-weight:800; color:var(--ug-green); font-size:1.1rem;" id="ingest-sum-pairs">0</div>
-                        </div>
+                <div id="ingest-summary-card" class="c-ok" style="display:none; flex-direction:column; gap:10px;">
+                    <div class="c-ok-title">{% icon "yes" %}<span>Upload finished</span></div>
+                    <div class="c-stats">
+                        <div class="c-stat"><span class="n" id="ingest-sum-ingested">0</span><span class="l">Photos saved</span></div>
+                        <div class="c-stat"><span class="n" id="ingest-sum-duplicates">0</span><span class="l">Duplicates skipped</span></div>
+                        <div class="c-stat"><span class="n" id="ingest-sum-pairs">0</span><span class="l">Pairs made</span></div>
                     </div>
                 </div>
             </div>
         </div>
-        <div class="modal-footer" id="batch-upload-footer">
-            <!-- Form buttons -->
-            <div id="batch-footer-form-actions" style="display:flex; align-items:center; justify-content:flex-end; gap:8px; width:100%;">
-                <button class="btn btn-secondary" onclick="closeBatchUploadModal()">Cancel</button>
-                <button class="btn btn-primary" id="btn-submit-tab-upload" onclick="submitTabBatchUpload()" style="padding:8px 18px;">
-                    Upload &amp; Ingest to Vault
-                </button>
+        <footer class="c-sheet-foot" id="batch-upload-footer">
+            <div id="batch-footer-form-actions" class="c-sheet-actions spread" style="display:flex;">
+                <button type="button" class="c-btn lead" onclick="closeBatchUploadModal()">Cancel</button>
+                <button type="button" class="c-btn primary" id="btn-submit-tab-upload" onclick="submitTabBatchUpload()">{% icon "upload" %} Upload</button>
             </div>
-
-            <!-- Ingestion in-progress buttons -->
-            <div id="batch-footer-progress-actions" style="display:none; align-items:center; justify-content:space-between; width:100%;">
-                <button class="btn btn-secondary" id="btn-ingest-background" onclick="minimizeBatchUploadModal()" style="font-size:0.8rem; padding:6px 14px;">
-                    🗕 Run in Background
-                </button>
-                <div style="display:flex; gap:8px;">
-                    <button class="btn btn-secondary" id="btn-ingest-view-photos" onclick="jumpToBatchPhotos()" style="font-size:0.8rem; padding:6px 14px; display:none;">
-                        📁 View Photos
-                    </button>
-                    <button class="btn btn-primary" id="btn-ingest-open-queue" onclick="jumpToNewBatchInQueue()" style="font-size:0.8rem; padding:6px 14px; display:none; background:var(--ug-green); border-color:var(--ug-green); color:#ffffff;">
-                        <span class="ico ico-search" aria-hidden="true"></span> Open Review Queue (View New Batch)
-                    </button>
-                    <button class="btn btn-secondary" id="btn-ingest-done" onclick="closeBatchUploadModal()" style="font-size:0.8rem; padding:6px 14px; display:none;">
-                        ✓ Done / Close
-                    </button>
-                </div>
+            <div id="batch-footer-progress-actions" class="c-sheet-actions spread" style="display:none;">
+                <button type="button" class="c-btn lead" id="btn-ingest-background" onclick="minimizeBatchUploadModal()">Run in background</button>
+                <button type="button" class="c-btn" id="btn-ingest-view-photos" onclick="jumpToBatchPhotos()" style="display:none;">{% icon "image" %} View photos</button>
+                <button type="button" class="c-btn" id="btn-ingest-done" onclick="closeBatchUploadModal()" style="display:none;">Done</button>
+                <button type="button" class="c-btn primary" id="btn-ingest-open-queue" onclick="jumpToNewBatchInQueue()" style="display:none;">{% icon "review" %} Review this batch</button>
             </div>
-        </div>
+        </footer>
     </div>
 </div>
 
-<!-- 6. Photo Lightbox Modal -->
-<div class="modal-overlay" id="modal-photo-lightbox" onclick="closeModal('modal-photo-lightbox')">
-    <div style="max-width:90vw; max-height:90vh; display:flex; align-items:center; justify-content:center; position:relative;" onclick="event.stopPropagation()">
-        <img id="lightbox-img" src="" alt="Full View" style="max-width:90vw; max-height:85vh; object-fit:contain; border-radius:var(--radius-lg); border:2px solid var(--ug-border);">
-        <button class="modal-close" style="position:absolute; top:-36px; right:0; color:#fff; font-size:2rem;" onclick="closeModal('modal-photo-lightbox')">&times;</button>
+<!-- Photo full size -->
+<div class="modal-overlay c-dialog" id="modal-photo-lightbox" onclick="closeModal('modal-photo-lightbox')">
+    <div class="lb-frame" role="dialog" aria-modal="true" aria-label="Photo, full size" onclick="event.stopPropagation()">
+        <img id="lightbox-img" src="" alt="Photo, full size">
     </div>
+    <button type="button" class="c-btn icon lb-close modal-close" onclick="closeModal('modal-photo-lightbox')" aria-label="Close">{% icon "no" %}</button>
 </div>
 
-<!-- 7. Wireless Mobile Camera Connect Modal (QR Code & Hotspot Pairing) -->
-<div class="modal-overlay" id="modal-mobile-connect">
-    <div class="modal-box" style="width: 740px; max-width: 95vw;">
-        <div class="modal-header">
-            <div style="display:flex; align-items:center; gap:8px;">
-                <span class="modal-title">📱 Wireless Mobile Camera Connect</span>
-                <span class="badge badge-green" id="mobile-modal-hotspot-badge">🔒 HTTPS Secure Context Active</span>
-            </div>
-            <button class="modal-close" onclick="closeModal('modal-mobile-connect')">&times;</button>
-        </div>
-        <div class="modal-body" style="gap: 16px;">
-            <div style="display:grid; grid-template-columns: 240px 1fr; gap: 20px; align-items: start;">
-                <!-- QR Code Box -->
-                <div style="display:flex; flex-direction:column; align-items:center; gap:10px; background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:16px;">
-                    <div style="font-size:0.75rem; font-weight:800; color:var(--ug-text-dim); text-transform:uppercase;">Scan with Phone Camera</div>
-                    <div id="mobile-qr-container" style="background:#ffffff; padding:12px; border-radius:8px; display:flex; align-items:center; justify-content:center; width:180px; height:180px; box-shadow:0 4px 14px rgba(0,0,0,0.5);">
-                        <!-- Dynamic Canvas rendered by qrcode.min.js -->
-                    </div>
-                    <span style="font-size:0.72rem; color:var(--ug-green); font-weight:700; text-align:center;">🔒 Secure HTTPS • Android &amp; iOS</span>
+<!-- Open on phone -->
+<div class="modal-overlay c-dialog" id="modal-mobile-connect">
+    <div class="c-sheet w-lg" role="dialog" aria-modal="true" aria-labelledby="modal-mobile-connect-h">
+        <header class="c-sheet-head">
+            <h2 id="modal-mobile-connect-h">Open on phone</h2>
+            <span class="badge badge-green" id="mobile-modal-hotspot-badge">Secure link</span>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-mobile-connect')" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <div class="c-connect">
+                <div class="c-qr">
+                    <div id="mobile-qr-container"></div>
+                    <span class="muted small">Scan with the phone camera. Works on Android and iPhone.</span>
                 </div>
 
-                <!-- Network Discovery & Instructions -->
-                <div style="display:flex; flex-direction:column; gap:12px;">
-                    <!-- Active Direct URL & Copy Button -->
-                    <div class="form-field">
-                        <label style="display:flex; justify-content:space-between; align-items:center;">
-                            <span>Direct Mobile Companion URL (HTTPS)</span>
-                            <span id="mobile-copy-status" style="font-size:0.72rem; color:var(--ug-green); display:none;">✓ Copied to clipboard!</span>
-                        </label>
-                        <div style="display:flex; gap:8px;">
-                            <input type="text" id="mobile-url-input" readonly
-                                   style="font-family:var(--font-mono); font-size:0.88rem; font-weight:700; color:var(--ug-yellow); background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:8px 12px; width:100%;"
-                                   value="Loading...">
-                            <button class="btn btn-secondary" onclick="copyMobileUrl()" style="white-space:nowrap; padding:6px 14px; font-size:0.8rem;">
-                                📋 Copy
-                            </button>
+                <div style="display:flex; flex-direction:column; gap:14px; min-width:0;">
+                    <div class="c-field">
+                        <div class="label-row">
+                            <label for="mobile-url-input">Phone link</label>
+                            <span id="mobile-copy-status" style="display:none;">Copied</span>
+                        </div>
+                        <div class="url-row">
+                            <input type="text" class="c-input" id="mobile-url-input" readonly value="Loading...">
+                            <button type="button" class="c-btn" onclick="copyMobileUrl()">{% icon "copy" %} Copy</button>
                         </div>
                     </div>
 
-                    <!-- Interface Selector -->
-                    <div class="form-field">
-                        <label>Select Network Interface / Wi-Fi IP</label>
-                        <select id="mobile-ip-select" onchange="onMobileIpChanged(this.value)"
-                                style="width:100%; box-sizing:border-box; padding:8px 12px; font-family:var(--font-mono); font-size:0.85rem; background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); color:#ffffff;">
-                            <option value="">Detecting network adapters...</option>
+                    <label class="c-field">
+                        <span>Network address</span>
+                        <select id="mobile-ip-select" class="c-select" onchange="onMobileIpChanged(this.value)">
+                            <option value="">Looking for networks...</option>
                         </select>
+                    </label>
+
+                    <div class="c-note">
+                        <div class="c-section-title" id="mobile-modal-conn-heading">How to connect</div>
+                        <div id="mobile-modal-network-tip">
+                            <ol class="c-steps">
+                                <li>Point the phone camera at the code, or open the link on the phone.</li>
+                                <li>Sign in with the same account.</li>
+                                <li>Take front and rear photos. They show up here in the open batch.</li>
+                            </ol>
+                        </div>
                     </div>
 
-                    <!-- Connection Instructions Card (Cloud VPS or Local Hotspot) -->
-                    <div style="background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:12px; display:flex; flex-direction:column; gap:8px; font-size:0.78rem;">
-                        <div style="display:flex; align-items:center; gap:6px; color:#fff; font-weight:800;">
-                            <span id="mobile-modal-conn-heading">🔒 HTTPS Secure Cloud &amp; Offline Pairing</span>
+                    <div class="c-box">
+                        <div class="c-box-head">
+                            <span id="modal-connected-devices-badge">No phone connected</span>
+                            <span id="modal-batch-capacity-badge" class="tnum">Open batch: 0 of 200 photos</span>
                         </div>
-                        <div id="mobile-modal-network-tip" style="color:var(--ug-text-muted); line-height:1.4;">
-                            <strong style="color:var(--ug-green);">Live Camera &amp; Barcode Scanning Ready:</strong><br>
-                            Point your phone camera at the QR code to open the Mobile Capture Station.<br><br>
-                            <strong style="color:var(--ug-yellow);">Network / Cloud Sync:</strong><br>
-                            When hosted on the cloud server, both devices connect over cellular or Wi-Fi without needing a shared network.
-                        </div>
-                    </div>
-
-                    <!-- Live Mobile Stream Status & Connected Phones -->
-                    <div style="display:flex; flex-direction:column; gap:8px; background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:10px 14px; font-size:0.78rem;">
-                        <div style="display:flex; justify-content:space-between; align-items:center;">
-                            <span id="modal-connected-devices-badge" style="color:var(--ug-yellow); font-weight:800;">📱 0/2 Phones Connected</span>
-                            <span id="modal-batch-capacity-badge" style="color:var(--ug-text-muted); font-family:var(--font-mono); font-weight:700;">Active Batch: 0/200 photos</span>
-                        </div>
-                        <div id="modal-connected-devices-detail" style="font-size:0.72rem; color:var(--ug-text-dim); line-height:1.4;">
-                            Ready for pairing. Point phone camera at QR code to open Mobile Companion in HTTPS mode.
-                        </div>
+                        <div id="modal-connected-devices-detail" class="muted small">Waiting for a phone to scan the code.</div>
                     </div>
                 </div>
             </div>
         </div>
-        <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:0.74rem; color:var(--ug-text-dim);">
-                Listening on HTTPS (:443) and HTTP (:8000) for dual-mode access
-            </span>
-            <div style="display:flex; gap:8px;">
-                <button class="btn btn-secondary" onclick="closeModal('modal-mobile-connect')">Close</button>
+        <footer class="c-sheet-foot">
+            <span class="hint">The phone needs this server's link: over mobile data on the cloud server, or the same Wi-Fi on a local one.</span>
+            <div class="c-sheet-actions">
+                <button type="button" class="c-btn primary" onclick="closeModal('modal-mobile-connect')">Done</button>
             </div>
-        </div>
+        </footer>
     </div>
 </div>
 
-<!-- 8. Daily Shift Stock Reconciliation & Inventory Update Modal -->
-<div class="modal-overlay" id="modal-shift-reconcile">
-    <div class="modal-box" style="width: 760px; max-width: 95vw; max-height: 90vh;">
-        <div class="modal-header">
-            <div style="display:flex; align-items:center; gap:8px;">
-                <span class="modal-title">🌅 Daily Shift Stock Reconciliation &amp; Inventory Update</span>
-                <span class="badge badge-yellow" id="shift-modal-bond-badge">AGM Bond</span>
-            </div>
-            <button class="modal-close" onclick="closeModal('modal-shift-reconcile')">&times;</button>
-        </div>
-        <div class="modal-body" style="gap: 14px; overflow-y: auto;">
-            <!-- Instructions Banner -->
-            <div style="background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:10px 14px; font-size:0.78rem; color:var(--ug-text-muted); line-height:1.4;">
-                <strong style="color:var(--ug-yellow);">Daily Shift Protocol:</strong>
-                Ingest morning counted/scanned plates, compare against ITMS active orders and completed archive, isolate unallocated plates (status <span style="color:var(--ug-green); font-weight:700;">New</span>), update local <code style="color:#38bdf8;">InstallationKit</code> inventory, and generate standardized CSV exports.
-            </div>
+<!-- End-of-day stock check (shift reconciliation) -->
+<div class="modal-overlay c-dialog" id="modal-shift-reconcile">
+    <div class="c-sheet w-lg" role="dialog" aria-modal="true" aria-labelledby="modal-shift-reconcile-h">
+        <header class="c-sheet-head">
+            <h2 id="modal-shift-reconcile-h">Check the day's plates</h2>
+            <span class="badge" id="shift-modal-bond-badge">AGM Bond</span>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-shift-reconcile')" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <p class="c-note">Paste the plates counted this morning. We compare them with the ITMS orders and today's completed work, find plates that are not on any order, update the stock and give you CSV files.</p>
 
-            <!-- Parameters Row -->
-            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
-                <div class="form-field">
-                    <label>Shift Work Date / Suffix</label>
-                    <input type="text" id="shift-reconcile-suffix" placeholder="e.g. 300926 or YYYY-MM-DD" style="font-family:var(--font-mono); font-weight:700; text-transform:uppercase;">
-                </div>
-                <div class="form-field">
-                    <label>Operator / Shift Lead</label>
-                    <input type="text" id="shift-reconcile-operator" placeholder="e.g. Enock / Rolland / Catherine / Emmy">
-                </div>
-            </div>
-
-            <!-- Morning Plates Input Area -->
-            <div class="form-field">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                    <label style="margin:0; font-weight:700; color:#38bdf8;">
-                        📥 Morning Counted / Dispatched Plates (Taken out to Line)
-                    </label>
-                    <span id="shift-reconcile-morning-count" style="font-size:0.75rem; color:var(--ug-text-dim);">0 plates entered</span>
-                </div>
-                <textarea id="shift-reconcile-morning-input" rows="5"
-                          placeholder="Paste plates counted in the morning (one per line, comma-separated, or scanner dump)...&#10;e.g.&#10;UMA704PW&#10;UMA688PW&#10;UMA071PX"
-                          oninput="onShiftInputCountChanged()"
-                          style="width:100%; box-sizing:border-box; padding:8px 12px; font-family:var(--font-mono); font-size:0.85rem; background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); color:#ffffff; resize:vertical;"></textarea>
-            </div>
-
-            <!-- Evening Returns Input Area -->
-            <div class="form-field">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                    <label style="margin:0; font-weight:700; color:#eab308;">
-                        ↩️ Shift Returns (Plates Returned to Safe Room Uninstalled)
-                    </label>
-                    <span id="shift-reconcile-returns-count" style="font-size:0.75rem; color:var(--ug-text-dim);">0 plates</span>
-                </div>
-                <textarea id="shift-reconcile-returns-input" rows="2"
-                          placeholder="Optional: Paste uninstalled plates returned to safe room (motorcycle no-show, defect, rollover)..."
-                          style="width:100%; box-sizing:border-box; padding:8px 12px; font-family:var(--font-mono); font-size:0.85rem; background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); color:#ffffff; resize:vertical;"></textarea>
-            </div>
-
-            <!-- Sync Option Checkbox -->
-            <div style="display:flex; align-items:center; gap:8px; background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:10px 14px;">
-                <input type="checkbox" id="shift-reconcile-sync-chk" checked style="width:16px; height:16px; cursor:pointer;">
-                <label for="shift-reconcile-sync-chk" style="margin:0; cursor:pointer; font-size:0.82rem; color:#e2e8f0;">
-                    Sync active orders and today's archive from ITMS WebApp before running reconciliation
+            <div class="c-row2">
+                <label class="c-field">
+                    <span>Day</span>
+                    <input type="text" class="c-input tnum" id="shift-reconcile-suffix" placeholder="e.g. 300926 or YYYY-MM-DD">
+                </label>
+                <label class="c-field">
+                    <span>Team leader</span>
+                    <input type="text" class="c-input" id="shift-reconcile-operator" placeholder="Name">
                 </label>
             </div>
 
-            <!-- Live Reconciliation Results Banner (Hidden until run) -->
-            <div id="shift-reconcile-results-card" style="display:none; flex-direction:column; gap:12px; background:rgba(15,23,42,0.85); border:1px solid #3b82f6; border-radius:var(--radius-md); padding:14px;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <div style="font-size:0.9rem; font-weight:800; color:var(--ug-yellow);" id="shift-results-heading">
-                        ✓ Shift Reconciliation Results
-                    </div>
-                    <span class="badge badge-green" id="shift-results-status-badge">Complete</span>
+            <div class="c-field">
+                <div class="label-row">
+                    <label for="shift-reconcile-morning-input">Plates taken to the line this morning</label>
+                    <span id="shift-reconcile-morning-count" class="count tnum">0 plates entered</span>
                 </div>
+                <textarea id="shift-reconcile-morning-input" class="c-textarea" rows="5"
+                          placeholder="One plate per line, or comma separated, or paste the scanner list.&#10;UMA704PW&#10;UMA688PW"
+                          oninput="onShiftInputCountChanged()"></textarea>
+            </div>
 
-                <!-- 5 Metrics Cards Grid -->
-                <div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:8px; text-align:center;">
-                    <div style="background:var(--ug-black-surface); border:1px solid #1e293b; border-radius:4px; padding:8px;">
-                        <div style="font-size:0.68rem; color:var(--ug-text-dim); text-transform:uppercase;">DISPATCHED</div>
-                        <div style="font-size:1.3rem; font-weight:800; color:#fff;" id="shift-res-dispatched">0</div>
-                    </div>
-                    <div style="background:var(--ug-black-surface); border:1px solid #1e3a8a; border-radius:4px; padding:8px;">
-                        <div style="font-size:0.68rem; color:#93c5fd; text-transform:uppercase;">ARCHIVED</div>
-                        <div style="font-size:1.3rem; font-weight:800; color:#60a5fa;" id="shift-res-archived">0</div>
-                    </div>
-                    <div style="background:var(--ug-black-surface); border:1px solid #854d0e; border-radius:4px; padding:8px;">
-                        <div style="font-size:0.68rem; color:#fde047; text-transform:uppercase;">PENDING</div>
-                        <div style="font-size:1.3rem; font-weight:800; color:#facc15;" id="shift-res-pending">0</div>
-                    </div>
-                    <div style="background:var(--ug-black-surface); border:1px solid #1e293b; border-radius:4px; padding:8px;">
-                        <div style="font-size:0.68rem; color:var(--ug-text-dim); text-transform:uppercase;">RETURNED</div>
-                        <div style="font-size:1.3rem; font-weight:800; color:#94a3b8;" id="shift-res-returned">0</div>
-                    </div>
-                    <div style="background:var(--ug-black-surface); border:1px solid #991b1b; border-radius:4px; padding:8px;">
-                        <div style="font-size:0.68rem; color:#fca5a5; text-transform:uppercase;">UNALLOCATED</div>
-                        <div style="font-size:1.3rem; font-weight:800; color:#f87171;" id="shift-res-unallocated">0</div>
-                    </div>
+            <div class="c-field">
+                <div class="label-row">
+                    <label for="shift-reconcile-returns-input">Plates brought back not fitted <span class="opt">(optional)</span></label>
+                    <span id="shift-reconcile-returns-count" class="count tnum">0 plates</span>
                 </div>
+                <textarea id="shift-reconcile-returns-input" class="c-textarea" rows="2"
+                          placeholder="Plates returned to the safe room: bike did not come, faulty plate, carried over"></textarea>
+            </div>
 
-                <!-- 1-Click CSV Downloads Ribbon -->
-                <div style="display:flex; flex-direction:column; gap:6px;">
-                    <div style="font-size:0.75rem; font-weight:700; color:#cbd5e1; text-transform:uppercase;">
-                        📥 1-Click Standard CSV Downloads:
-                    </div>
-                    <div style="display:flex; flex-wrap:wrap; gap:8px;">
-                        <button type="button" class="btn btn-danger" onclick="downloadShiftCsvFromModal('unallocated')" style="font-size:0.78rem; padding:4px 10px;">
-                            🔴 Unallocated Kits (<span id="btn-cnt-unallocated">0</span>)
-                        </button>
-                        <button type="button" class="btn btn-primary" onclick="downloadShiftCsvFromModal('archived')" style="font-size:0.78rem; padding:4px 10px;">
-                            🔵 Completed Archive (<span id="btn-cnt-archived">0</span>)
-                        </button>
-                        <button type="button" class="btn btn-secondary" onclick="downloadShiftCsvFromModal('pending')" style="font-size:0.78rem; padding:4px 10px; color:#facc15;">
-                            🟡 Active Pending (<span id="btn-cnt-pending">0</span>)
-                        </button>
-                        <button type="button" class="btn btn-secondary" onclick="downloadShiftCsvFromModal('dispatched')" style="font-size:0.78rem; padding:4px 10px;">
-                            ⚪ Dispatched (<span id="btn-cnt-dispatched">0</span>)
-                        </button>
-                        <button type="button" class="btn btn-secondary" onclick="downloadShiftCsvFromModal('master')" style="font-size:0.78rem; padding:4px 10px;">
-                            📊 Master Reconciliation
-                        </button>
+            <label class="c-check">
+                <input type="checkbox" id="shift-reconcile-sync-chk" checked>
+                <span><span class="t">Get the latest orders from ITMS first</span><span class="d">Downloads open orders and today's completed work before checking.</span></span>
+            </label>
+
+            <div id="shift-reconcile-results-card" class="c-box" style="display:none; flex-direction:column; gap:12px;">
+                <div class="c-box-head">
+                    <h3 class="c-section-title" id="shift-results-heading">Result</h3>
+                    <span class="badge badge-green" id="shift-results-status-badge">Done</span>
+                </div>
+                <div class="c-stats">
+                    <div class="c-stat"><span class="n" id="shift-res-dispatched">0</span><span class="l">Taken to the line</span></div>
+                    <div class="c-stat"><span class="n" id="shift-res-archived">0</span><span class="l">Completed in ITMS</span></div>
+                    <div class="c-stat"><span class="n" id="shift-res-pending">0</span><span class="l">Still open</span></div>
+                    <div class="c-stat"><span class="n" id="shift-res-returned">0</span><span class="l">Brought back</span></div>
+                    <div class="c-stat bad"><span class="n" id="shift-res-unallocated">0</span><span class="l">Not on any order</span></div>
+                </div>
+                <div>
+                    <h3 class="c-section-title">Download CSV</h3>
+                    <div class="c-actions" style="margin-top:8px;">
+                        <button type="button" class="c-btn sm" onclick="downloadShiftCsvFromModal('unallocated')">{% icon "download" %} Not on any order (<span id="btn-cnt-unallocated" class="tnum">0</span>)</button>
+                        <button type="button" class="c-btn sm" onclick="downloadShiftCsvFromModal('archived')">{% icon "download" %} Completed (<span id="btn-cnt-archived" class="tnum">0</span>)</button>
+                        <button type="button" class="c-btn sm" onclick="downloadShiftCsvFromModal('pending')">{% icon "download" %} Still open (<span id="btn-cnt-pending" class="tnum">0</span>)</button>
+                        <button type="button" class="c-btn sm" onclick="downloadShiftCsvFromModal('dispatched')">{% icon "download" %} Taken to the line (<span id="btn-cnt-dispatched" class="tnum">0</span>)</button>
+                        <button type="button" class="c-btn sm" onclick="downloadShiftCsvFromModal('master')">{% icon "download" %} Full report</button>
                     </div>
                 </div>
             </div>
         </div>
-        <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:0.74rem; color:var(--ug-text-dim);">
-                Updates <code style="color:#38bdf8;">DailyStockLedger</code>, <code style="color:#38bdf8;">StockDispatchScan</code> &amp; <code style="color:#38bdf8;">InstallationKit</code>
-            </span>
-            <div style="display:flex; gap:8px;">
-                <button class="btn btn-secondary" onclick="closeModal('modal-shift-reconcile')">Close</button>
-                <button class="btn btn-primary" id="btn-run-shift-reconcile" onclick="submitShiftReconciliation()" style="font-weight:700;">
-                    🚀 Run Shift Reconciliation
-                </button>
+        <footer class="c-sheet-foot">
+            <span class="hint">Updates the daily stock ledger, the morning count and the stock list.</span>
+            <div class="c-sheet-actions">
+                <button type="button" class="c-btn" onclick="closeModal('modal-shift-reconcile')">Close</button>
+                <button type="button" class="c-btn primary" id="btn-run-shift-reconcile" onclick="submitShiftReconciliation()">{% icon "play" %} Run check</button>
             </div>
-        </div>
+        </footer>
     </div>
 </div>
 
-<!-- 9. Pre-Shift Stock Kits Sync & Morning Provisioning Modal -->
-<div class="modal-overlay" id="modal-sync-stock-kits">
-    <div class="modal-box" style="width: 740px; max-width: 95vw; max-height: 90vh;">
-        <div class="modal-header">
-            <div style="display:flex; align-items:center; gap:8px;">
-                <span class="modal-title">📦 Pre-Shift Stock Kits Sync &amp; Provisioning Engine [K]</span>
-                <span class="badge badge-green" id="sync-kits-header-badge">Warehouse Ready</span>
-            </div>
-            <button class="modal-close" onclick="closeModal('modal-sync-stock-kits')">&times;</button>
-        </div>
-        <div class="modal-body" style="gap: 14px; overflow-y: auto;">
-            <!-- Instructions Banner -->
-            <div style="background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:10px 14px; font-size:0.78rem; color:var(--ug-text-muted); line-height:1.4;">
-                <strong style="color:#38bdf8;">Pre-Shift Stock Preparation Protocol:</strong>
-                Aggregates plates from inbound deliveries, safe room stock audits, and ITMS Central Stock. Auto-enrolls and marks available physical plates as <span style="color:var(--ug-green); font-weight:700;">'New'</span> in warehouse inventory (<code style="color:#facc15;">AGM SPIRO</code>) so morning dispatch scanning recognizes 100% of plates on the floor.
-            </div>
+<!-- Update stock before the shift (K) -->
+<div class="modal-overlay c-dialog" id="modal-sync-stock-kits">
+    <div class="c-sheet w-lg" role="dialog" aria-modal="true" aria-labelledby="modal-sync-stock-kits-h">
+        <header class="c-sheet-head">
+            <h2 id="modal-sync-stock-kits-h">Update stock before the shift</h2>
+            <span class="badge badge-green" id="sync-kits-header-badge">Ready</span>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-sync-stock-kits')" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <p class="c-note">Brings together new deliveries, the safe room count and ITMS stock, and marks every plate on the shelf as new stock, so the morning scan knows every plate.</p>
 
-            <!-- Current Readiness Card -->
-            <div style="background:rgba(15,23,42,0.6); border:1px solid #1e3a8a; border-radius:var(--radius-md); padding:12px 14px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                    <div style="font-size:0.8rem; font-weight:700; color:#93c5fd; text-transform:uppercase;">
-                        🏢 Safe Room Stock Readiness:
-                    </div>
-                    <span class="badge badge-blue" id="sync-kits-wh-name">AGM SPIRO</span>
+            <div class="c-box">
+                <div class="c-box-head">
+                    <span>Safe room now</span>
+                    <span class="badge" id="sync-kits-wh-name">AGM SPIRO</span>
                 </div>
-                <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; text-align:center;">
-                    <div style="background:var(--ug-black-surface); border:1px solid #1e293b; border-radius:4px; padding:8px;">
-                        <div style="font-size:0.68rem; color:var(--ug-text-dim); text-transform:uppercase;">TOTAL KITS</div>
-                        <div style="font-size:1.3rem; font-weight:800; color:#fff;" id="sync-kits-val-total">...</div>
-                    </div>
-                    <div style="background:var(--ug-black-surface); border:1px solid #166534; border-radius:4px; padding:8px;">
-                        <div style="font-size:0.68rem; color:#86efac; text-transform:uppercase;">READY ('NEW')</div>
-                        <div style="font-size:1.3rem; font-weight:800; color:#22c55e;" id="sync-kits-val-new">...</div>
-                    </div>
-                    <div style="background:var(--ug-black-surface); border:1px solid #854d0e; border-radius:4px; padding:8px;">
-                        <div style="font-size:0.68rem; color:#fde047; text-transform:uppercase;">ALLOCATED</div>
-                        <div style="font-size:1.3rem; font-weight:800; color:#facc15;" id="sync-kits-val-alloc">...</div>
-                    </div>
-                    <div style="background:var(--ug-black-surface); border:1px solid #1e3a8a; border-radius:4px; padding:8px;">
-                        <div style="font-size:0.68rem; color:#93c5fd; text-transform:uppercase;">INSTALLED</div>
-                        <div style="font-size:1.3rem; font-weight:800; color:#60a5fa;" id="sync-kits-val-inst">...</div>
-                    </div>
+                <div class="c-stats">
+                    <div class="c-stat"><span class="n" id="sync-kits-val-total">...</span><span class="l">All plates</span></div>
+                    <div class="c-stat good"><span class="n" id="sync-kits-val-new">...</span><span class="l">Ready (new)</span></div>
+                    <div class="c-stat"><span class="n" id="sync-kits-val-alloc">...</span><span class="l">On an order</span></div>
+                    <div class="c-stat"><span class="n" id="sync-kits-val-inst">...</span><span class="l">Fitted</span></div>
                 </div>
             </div>
 
-            <!-- Additional Plates Input Area -->
-            <div class="form-field">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                    <label style="margin:0; font-weight:700; color:#38bdf8;">
-                        📥 Additional Plates from Delivery or Safe Room Audit (Optional)
-                    </label>
-                    <span id="sync-kits-input-count" style="font-size:0.75rem; color:var(--ug-text-dim);">0 plates entered</span>
+            <div class="c-field">
+                <div class="label-row">
+                    <label for="sync-kits-plates-input">Extra plates from a delivery or the safe room count <span class="opt">(optional)</span></label>
+                    <span id="sync-kits-input-count" class="count tnum">0 plates entered</span>
                 </div>
-                <textarea id="sync-kits-plates-input" rows="4"
-                          placeholder="Optional: Paste plates from delivery receipt or safe room scanner dump to provision as 'New' immediately...&#10;e.g.&#10;UMA704PW&#10;UMA688PW&#10;UMA071PX"
-                          oninput="onSyncKitsInputCountChanged()"
-                          style="width:100%; box-sizing:border-box; padding:8px 12px; font-family:var(--font-mono); font-size:0.85rem; background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); color:#ffffff; resize:vertical;"></textarea>
+                <textarea id="sync-kits-plates-input" class="c-textarea" rows="4"
+                          placeholder="Paste plates from the delivery note or scanner list. They are added as new stock now.&#10;UMA704PW&#10;UMA688PW"
+                          oninput="onSyncKitsInputCountChanged()"></textarea>
             </div>
 
-            <!-- Sync Options -->
-            <div style="display:flex; align-items:center; gap:8px; background:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:10px 14px;">
-                <input type="checkbox" id="sync-kits-itms-chk" checked style="width:16px; height:16px; cursor:pointer;">
-                <label for="sync-kits-itms-chk" style="margin:0; cursor:pointer; font-size:0.82rem; color:#e2e8f0;">
-                    Sync recent kits from ITMS WebApp &amp; consolidate with local delivery/safe room audits
-                </label>
-            </div>
+            <label class="c-check">
+                <input type="checkbox" id="sync-kits-itms-chk" checked>
+                <span><span class="t">Get recent plates from ITMS too</span><span class="d">Adds them to the deliveries and safe room count.</span></span>
+            </label>
 
-            <!-- Live Provisioning Results Card (Hidden until run) -->
-            <div id="sync-kits-results-card" style="display:none; flex-direction:column; gap:10px; background:rgba(6,78,59,0.25); border:1px solid #059669; border-radius:var(--radius-md); padding:14px;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <div style="font-size:0.9rem; font-weight:800; color:#34d399;" id="sync-kits-res-title">
-                        ✓ Provisioning Pass Succeeded
-                    </div>
-                    <span class="badge badge-green" id="sync-kits-res-time">0ms</span>
+            <div id="sync-kits-results-card" class="c-ok" style="display:none; flex-direction:column; gap:6px;">
+                <div class="c-box-head">
+                    <span class="c-ok-title" id="sync-kits-res-title">Stock updated</span>
+                    <span class="badge" id="sync-kits-res-time">0ms</span>
                 </div>
-                <div style="font-size:0.82rem; color:#d1fae5;" id="sync-kits-res-msg">
-                    Kits provisioned and ready for morning take-for-work dispatch.
-                </div>
-                <div style="font-size:0.75rem; color:#a7f3d0;" id="sync-kits-res-series">
-                    Series Breakdown: ...
-                </div>
+                <div id="sync-kits-res-msg">Plates are ready for the morning.</div>
+                <div class="muted small" id="sync-kits-res-series">By series: ...</div>
             </div>
         </div>
-        <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:0.74rem; color:var(--ug-text-dim);">
-                Hotkeys: <span class="hotkey">K</span> opens • <span class="hotkey">Esc</span> closes
-            </span>
-            <div style="display:flex; gap:8px;">
-                <button class="btn btn-secondary" onclick="closeModal('modal-sync-stock-kits')">Close [Esc]</button>
-                <button class="btn btn-primary" id="btn-run-kits-sync" onclick="submitStockKitSync()" style="font-weight:700; background:#0ea5e9; border-color:#0284c7;">
-                    ⚡ Sync &amp; Provision Kits
-                </button>
+        <footer class="c-sheet-foot">
+            <span class="hint"><kbd class="c-kbd">K</kbd> opens, <kbd class="c-kbd">Esc</kbd> closes</span>
+            <div class="c-sheet-actions">
+                <button type="button" class="c-btn" onclick="closeModal('modal-sync-stock-kits')">Close</button>
+                <button type="button" class="c-btn primary" id="btn-run-kits-sync" onclick="submitStockKitSync()">{% icon "refresh" %} Update stock</button>
             </div>
-        </div>
+        </footer>
     </div>
 </div>
 
-<!-- ============================================================================
-     MODAL: DELETE PAIR CONFIRMATION (Queue Interface)
-     ============================================================================ -->
-<div class="modal-overlay" id="modal-delete-pair">
-    <div class="modal-box" style="max-width:500px; border-top:4px solid var(--ug-red);">
-        <div class="modal-header">
-            <span class="modal-title" style="color:var(--ug-red); display:flex; align-items:center; gap:8px;">
-                <span><span class="ico ico-delete" aria-hidden="true"></span></span>
-                <span>Delete Vehicle Pair</span>
-            </span>
-            <button type="button" class="modal-close" onclick="closeModal('modal-delete-pair')" aria-label="Close">&times;</button>
-        </div>
-        <div class="modal-body" style="display:flex; flex-direction:column; gap:14px; padding:20px;">
-            <div style="background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.3); border-radius:8px; padding:12px; display:flex; gap:10px; align-items:flex-start;">
-                <span style="font-size:1.5rem; line-height:1;"><span class="ico ico-alert" aria-hidden="true"></span></span>
-                <div style="font-size:0.84rem; line-height:1.45; color:#fca5a5;">
-                    Are you sure you want to delete pair <strong id="delete-pair-plate-label" style="color:#ffffff;">---</strong> (Pair ID #<span id="delete-pair-id-label">--</span>)?
-                    <p style="margin:6px 0 0; color:var(--ug-text-dim); font-size:0.78rem;">
-                        This will soft-delete the pair record, unlink any associated ITMS order, and prevent it from appearing in verification queues.
-                    </p>
-                </div>
-            </div>
-
-            <!-- Checkbox: Purge heavy image files from vault storage -->
-            <label style="display:flex; align-items:center; gap:10px; background:rgba(255,255,255,0.03); border:1px solid var(--ug-border); padding:10px 12px; border-radius:6px; cursor:pointer;">
-                <input type="checkbox" id="delete-pair-purge-files" checked style="width:18px; height:18px; accent-color:var(--ug-red); cursor:pointer;">
-                <div style="display:flex; flex-direction:column;">
-                    <span style="font-size:0.84rem; font-weight:700; color:#f1f5f9;">Purge heavy evidence images from vault storage</span>
-                    <span style="font-size:0.75rem; color:var(--ug-text-dim);">Permanently unlinks physical JPEG/WEBP binary files from disk to free storage space.</span>
-                </div>
+<!-- Delete a pair -->
+<div class="modal-overlay c-dialog" id="modal-delete-pair">
+    <div class="c-sheet w-sm" role="alertdialog" aria-modal="true" aria-labelledby="modal-delete-pair-h">
+        <header class="c-sheet-head">
+            <h2 id="modal-delete-pair-h">Delete this pair?</h2>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-delete-pair')" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <p>
+                <span class="plate" id="delete-pair-plate-label">---</span>
+                <span class="muted">Pair <span class="tnum">#<span id="delete-pair-id-label">--</span></span></span>
+            </p>
+            <p class="muted">The pair is removed from Review, and its ITMS order is unlinked.</p>
+            <label class="c-check">
+                <input type="checkbox" id="delete-pair-purge-files" checked>
+                <span><span class="t">Also delete the photo files</span><span class="d">Frees storage. The photos cannot be brought back.</span></span>
             </label>
         </div>
-        <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center; padding:12px 20px;">
-            <span style="font-size:0.74rem; color:var(--ug-text-dim);">Esc to cancel</span>
-            <div style="display:flex; gap:8px;">
-                <button type="button" class="btn btn-secondary" onclick="closeModal('modal-delete-pair')">Cancel</button>
-                <button type="button" class="btn btn-danger" id="btn-confirm-delete-pair" onclick="confirmDeletePair()" style="background:var(--ug-red); border-color:var(--ug-red); font-weight:800; display:flex; align-items:center; gap:6px;">
-                    <span><span class="ico ico-delete" aria-hidden="true"></span> Confirm Delete &amp; Purge</span>
-                </button>
+        <footer class="c-sheet-foot">
+            <span class="hint"><kbd class="c-kbd">Esc</kbd> cancels</span>
+            <div class="c-sheet-actions">
+                <button type="button" class="c-btn" onclick="closeModal('modal-delete-pair')">Cancel</button>
+                <button type="button" class="c-btn primary" id="btn-confirm-delete-pair" onclick="confirmDeletePair()">{% icon "delete" %} Delete pair</button>
             </div>
-        </div>
+        </footer>
     </div>
 </div>
 
-<!-- ============================================================================
-     MODAL: REPLACE EVIDENCE IMAGE (Queue & Batch Interfaces)
-     ============================================================================ -->
-<div class="modal-overlay" id="modal-replace-image">
-    <div class="modal-box" style="max-width:840px; width:95%; max-height:92vh; display:flex; flex-direction:column;">
-        <div class="modal-header">
-            <span class="modal-title" style="display:flex; align-items:center; gap:8px; color:#ffffff !important; font-weight:800;">
-                <span>🔁</span>
-                <span id="replace-image-modal-title">Replace Evidence Photo</span>
-            </span>
-            <button type="button" class="modal-close" onclick="closeModal('modal-replace-image')" aria-label="Close modal">&times;</button>
-        </div>
+<!-- Replace a photo -->
+<div class="modal-overlay c-dialog" id="modal-replace-image">
+    <div class="c-sheet w-xl" role="dialog" aria-modal="true" aria-labelledby="replace-image-modal-title">
+        <header class="c-sheet-head">
+            <h2 id="replace-image-modal-title">Replace photo</h2>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-replace-image')" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <div class="c-target" id="replace-image-target-banner">
+                <span>Replacing <strong id="replace-target-desc">Front photo (pair #12)</strong></span>
+                <span id="replace-target-batch-badge" class="badge">Batch</span>
+            </div>
 
-        <!-- Target Context Banner -->
-        <div id="replace-image-target-banner" style="background:#111622; border-bottom:1px solid rgba(255,255,255,0.12); padding:10px 18px; font-size:0.82rem; color:rgba(255,255,255,0.9); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <span>Target: <strong id="replace-target-desc" style="color:#ffffff !important; font-weight:800;">Front Photo (Pair #12)</strong></span>
-            <span id="replace-target-batch-badge" class="badge badge-secondary" style="font-size:0.75rem; color:#ffffff !important; border:1px solid rgba(255,255,255,0.25);">Batch: BATCH-01</span>
-        </div>
+            <div class="c-seg replace-tab-nav" role="tablist" aria-label="Where the new photo comes from">
+                <button type="button" class="replace-tab-btn active" id="tab-btn-replace-upload" role="tab" onclick="switchReplaceModalTab('upload')">{% icon "upload" %} Upload a file</button>
+                <button type="button" class="replace-tab-btn" id="tab-btn-replace-batch" role="tab" onclick="switchReplaceModalTab('batch')">{% icon "batches" %} Pick from this batch</button>
+            </div>
 
-        <!-- Dual-Tab Navigation (Upload vs Pick from Batch) -->
-        <div class="replace-tab-nav" style="display:flex; border-bottom:1px solid rgba(255,255,255,0.12); background:var(--ug-black-card);">
-            <button type="button" class="replace-tab-btn active" id="tab-btn-replace-upload" onclick="switchReplaceModalTab('upload')" style="flex:1; padding:12px; font-weight:800; font-size:0.86rem; background:transparent; border:none; border-bottom:2px solid var(--ug-yellow); color:#ffffff !important; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;">
-                <span>📁 Upload New File</span>
-            </button>
-            <button type="button" class="replace-tab-btn" id="tab-btn-replace-batch" onclick="switchReplaceModalTab('batch')" style="flex:1; padding:12px; font-weight:800; font-size:0.86rem; background:transparent; border:none; border-bottom:2px solid transparent; color:rgba(255,255,255,0.7) !important; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;">
-                <span>🖼️ Pick from Batch</span>
-            </button>
-        </div>
-
-        <div class="modal-body" style="padding:16px; flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:14px;">
-            <!-- Tab Pane 1: Upload New File -->
             <div id="replace-pane-upload" class="replace-tab-pane" style="display:flex; flex-direction:column; gap:12px;">
-                <div class="replace-dropzone" id="replace-dropzone" onclick="document.getElementById('replace-file-input').click()" style="border:2px dashed rgba(255,255,255,0.25); border-radius:var(--radius-md); padding:28px 18px; text-align:center; background:#0c1017; cursor:pointer; transition:all 0.2s ease;">
+                <div class="replace-dropzone" id="replace-dropzone" role="button" tabindex="0" onclick="document.getElementById('replace-file-input').click()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('replace-file-input').click();}">
                     <input type="file" id="replace-file-input" accept="image/*" style="display:none;" onchange="handleReplaceFileSelected(this.files[0])">
                     <div id="replace-dropzone-prompt">
-                        <div style="font-size:2.4rem; margin-bottom:8px;">📷</div>
-                        <div style="font-weight:800; color:#ffffff !important; font-size:0.95rem; margin-bottom:4px;">Drag &amp; drop replacement photo here, or click to browse</div>
-                        <div style="font-size:0.78rem; color:rgba(255,255,255,0.85);">Accepts JPEG, PNG, WEBP (Camera capture or mobile upload)</div>
+                        <span class="ico ico-camera ico-lg" aria-hidden="true"></span>
+                        <div><strong>Drop the new photo here, or click to choose</strong></div>
+                        <div class="muted small">JPEG, PNG or WEBP</div>
                     </div>
                     <div id="replace-file-preview-wrap" style="display:none; flex-direction:column; align-items:center; gap:10px;">
-                        <img id="replace-file-preview" src="" alt="Replacement preview" style="max-height:220px; max-width:100%; border-radius:6px; border:1px solid rgba(255,255,255,0.2); object-fit:contain; background:#000;">
-                        <div id="replace-file-info" style="font-size:0.82rem; color:#ffffff !important; font-family:var(--font-mono); font-weight:700;">photo.jpg (1.2 MB)</div>
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); clearReplaceFileSelection()" style="color:#ffffff !important; min-height:36px; padding:4px 14px;">🔄 Change Photo</button>
+                        <img id="replace-file-preview" src="" alt="New photo">
+                        <div id="replace-file-info">photo.jpg (1.2 MB)</div>
+                        <button type="button" class="c-btn sm" onclick="event.stopPropagation(); clearReplaceFileSelection()">{% icon "swap" %} Choose another</button>
                     </div>
                 </div>
             </div>
 
-            <!-- Tab Pane 2: Pick from Batch Candidates -->
             <div id="replace-pane-batch" class="replace-tab-pane" style="display:none; flex-direction:column; gap:12px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; background:#111622; padding:10px 14px; border-radius:var(--radius-md); border:1px solid rgba(255,255,255,0.1);">
-                    <div style="display:flex; gap:8px; align-items:center;">
-                        <label style="font-size:0.78rem; color:#ffffff !important; font-weight:700;">Orientation:</label>
-                        <select id="replace-batch-filter-orient" class="form-select" onchange="loadBatchCandidates()" style="background:#171e2e; color:#ffffff !important; border:1px solid rgba(255,255,255,0.25); font-size:0.78rem; padding:5px 28px 5px 10px; border-radius:var(--radius-sm); font-weight:700;">
-                            <option value="ALL">All Orientations</option>
-                            <option value="FRONT">Front Only</option>
-                            <option value="REAR">Rear Only</option>
+                <div class="c-filters">
+                    <label class="c-field" style="flex-direction:row; align-items:center; gap:8px;">
+                        <span>Show</span>
+                        <select id="replace-batch-filter-orient" class="c-select" onchange="loadBatchCandidates()">
+                            <option value="ALL">Front and rear</option>
+                            <option value="FRONT">Front only</option>
+                            <option value="REAR">Rear only</option>
                         </select>
-                    </div>
-                    <label style="display:inline-flex; align-items:center; gap:8px; font-size:0.78rem; color:#ffffff !important; font-weight:600; cursor:pointer;">
-                        <input type="checkbox" id="replace-batch-filter-unassigned" onchange="loadBatchCandidates()" style="width:16px; height:16px; accent-color:var(--ug-yellow); cursor:pointer;">
-                        <span>Show unassigned photos only</span>
+                    </label>
+                    <label class="c-check plain">
+                        <input type="checkbox" id="replace-batch-filter-unassigned" onchange="loadBatchCandidates()">
+                        <span>Only photos not in a pair</span>
                     </label>
                 </div>
-
-                <div id="replace-candidates-loading" style="display:none; text-align:center; padding:28px; color:#ffffff !important; font-size:0.88rem; font-weight:700;">
-                    ⏳ Loading candidate photos from batch...
-                </div>
-
-                <div id="replace-candidates-empty" style="display:none; text-align:center; padding:28px; color:rgba(255,255,255,0.85); font-size:0.84rem; background:rgba(255,255,255,0.03); border-radius:var(--radius-md); border:1px dashed rgba(255,255,255,0.15);">
-                    No eligible candidate photos found in this batch.
-                </div>
-
-                <div id="replace-candidates-grid" class="replace-candidates-grid" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px; max-height:480px; overflow-y:auto; padding:6px 4px;">
-                    <!-- Dynamically populated candidate tiles -->
-                </div>
+                <div id="replace-candidates-loading" class="c-empty" style="display:none;">Loading photos from the batch...</div>
+                <div id="replace-candidates-empty" class="c-empty" style="display:none;">No photos to pick from in this batch.</div>
+                <div id="replace-candidates-grid" class="replace-candidates-grid"></div>
             </div>
 
-            <!-- Purge Old File Checkbox -->
-            <label style="display:flex; align-items:center; gap:12px; background:#111622; border:1px solid rgba(255,255,255,0.12); padding:10px 14px; border-radius:var(--radius-md); cursor:pointer; margin-top:auto;">
-                <input type="checkbox" id="replace-purge-old-chk" checked style="width:18px; height:18px; accent-color:var(--ug-yellow); cursor:pointer; flex-shrink:0;">
-                <div style="display:flex; flex-direction:column;">
-                    <span style="font-size:0.82rem; font-weight:800; color:#ffffff !important;">Purge old evidence photo from disk storage</span>
-                    <span style="font-size:0.74rem; color:rgba(255,255,255,0.85);">Permanently unlinks physical binary files of the replaced image if unreferenced elsewhere.</span>
-                </div>
+            <label class="c-check">
+                <input type="checkbox" id="replace-purge-old-chk" checked>
+                <span><span class="t">Delete the old photo file</span><span class="d">Only if no other pair uses it.</span></span>
             </label>
         </div>
-
-        <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center; padding:12px 20px; flex-wrap:wrap; gap:10px;">
-            <span id="replace-status-hint" style="font-size:0.78rem; color:rgba(255,255,255,0.9) !important; font-weight:600;">Select a file or candidate image</span>
-            <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-secondary" onclick="closeModal('modal-replace-image')" style="color:#ffffff !important; min-height:40px; padding:8px 18px;">Cancel</button>
-                <button type="button" class="btn btn-primary" id="btn-submit-replace-image" onclick="submitReplaceImage()" disabled style="font-weight:800; min-height:40px; padding:8px 22px;">
-                    🔁 Replace Photo
-                </button>
+        <footer class="c-sheet-foot">
+            <span class="hint" id="replace-status-hint">Choose a file or a photo from the batch</span>
+            <div class="c-sheet-actions">
+                <button type="button" class="c-btn" onclick="closeModal('modal-replace-image')">Cancel</button>
+                <button type="button" class="c-btn primary" id="btn-submit-replace-image" onclick="submitReplaceImage()" disabled>{% icon "swap" %} Replace photo</button>
             </div>
-        </div>
+        </footer>
     </div>
 </div>
 
-<!-- 14. ITMS Order & Kit Details Pop Modal (Mobile & Desktop Item Viewer) -->
-<div class="modal-overlay" id="modal-itms-order-details">
-    <div class="modal-box" style="width: 760px; max-width: 95vw; max-height: 90vh;">
-        <div class="modal-header">
-            <div style="display:flex; align-items:center; gap:8px;">
-                <span class="modal-title" id="itms-modal-insp-title">📋 ITMS Record Details</span>
-                <span class="badge badge-green" id="itms-modal-insp-status-badge">Loaded</span>
-            </div>
-            <button type="button" class="modal-close" onclick="closeModal('modal-itms-order-details')" aria-label="Close modal">&times;</button>
-        </div>
-        <div class="modal-body" style="gap:14px; overflow-y:auto; padding:16px;">
-            <!-- Hero Card: Plate, Order/Kit Number & Facility -->
-            <div style="background-color:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:14px 16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+<!-- ITMS order or plate details -->
+<div class="modal-overlay c-dialog" id="modal-itms-order-details">
+    <div class="c-sheet w-lg" role="dialog" aria-modal="true" aria-labelledby="itms-modal-insp-title">
+        <header class="c-sheet-head">
+            <h2 id="itms-modal-insp-title">Order details</h2>
+            <span class="badge badge-green" id="itms-modal-insp-status-badge">Loaded</span>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-itms-order-details')" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <div class="c-box-head" style="color:inherit;">
                 <div>
-                    <div style="font-family:var(--font-mono); font-size:1.45rem; font-weight:900; color:#ffffff !important; letter-spacing:0.02em;" id="itms-modal-insp-plate">
-                        ---
-                    </div>
-                    <div style="font-family:var(--font-mono); font-size:0.84rem; color:rgba(255,255,255,0.85); margin-top:2px;" id="itms-modal-insp-order">
-                        Order #---
-                    </div>
+                    <span class="plate xl" id="itms-modal-insp-plate">---</span>
+                    <div class="muted tnum" id="itms-modal-insp-order" style="margin-top:6px;">Order ---</div>
                 </div>
                 <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
-                    <span class="badge badge-secondary" id="itms-modal-insp-wh" style="color:#ffffff;">---</span>
-                    <span style="font-size:0.75rem; color:rgba(255,255,255,0.8);" id="itms-modal-insp-date">---</span>
+                    <span class="badge" id="itms-modal-insp-wh">---</span>
+                    <span class="muted small tnum" id="itms-modal-insp-date">---</span>
                 </div>
             </div>
 
-            <!-- Dynamic Record Details Container -->
-            <div id="itms-modal-insp-details-container">
-            </div>
+            <div id="itms-modal-insp-details-container"></div>
 
-            <!-- Evidence Photos Gallery -->
             <div id="itms-modal-insp-photos-section">
-                <div style="font-size:0.8rem; font-weight:800; text-transform:uppercase; color:#ffffff; letter-spacing:0.05em; margin-bottom:8px; display:flex; align-items:center; gap:6px;">
-                    <span>📷</span> Evidence Photos (Direct Cloud Links)
-                </div>
+                <h3 class="c-section-title" style="margin-bottom:8px;">{% icon "image" %} Photos in ITMS</h3>
                 <div class="inspector-photos-grid" id="itms-modal-insp-photos-grid">
-                    <div style="grid-column:1/-1; padding:20px; text-align:center; color:rgba(255,255,255,0.7); font-size:0.8rem; background:var(--ug-black-surface); border-radius:var(--radius-md);">
-                        Loading evidence photos...
-                    </div>
+                    <div class="muted small">Loading photos...</div>
                 </div>
             </div>
         </div>
-        <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <div style="display:flex; gap:8px; align-items:center;">
-                <button type="button" class="btn btn-primary" id="btn-modal-itms-quick-install" onclick="openCurrentOrderInInstallModal()" style="display:none; font-size:0.88rem; font-weight:800; padding:8px 18px; min-height:38px; background:#2563eb; border:1px solid #3b82f6; color:#ffffff; align-items:center; gap:6px; border-radius:6px; box-shadow:0 0 10px rgba(37,99,235,0.4); cursor:pointer;">
-                    ⚡ Quick Install Order
-                </button>
-                <button type="button" class="btn btn-success" id="btn-modal-itms-jump-queue" style="display:none; font-size:0.8rem; padding:6px 12px; color:#ffffff;">
-                    👉 Open in Review Queue
-                </button>
-                <a href="#" id="link-modal-itms-kit-web" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="display:none; font-size:0.8rem; padding:6px 12px; text-decoration:none; color:#000000; font-weight:700;">
-                    Open on ITMS ↗
-                </a>
+        <footer class="c-sheet-foot">
+            <div class="c-sheet-actions spread">
+                <a href="#" id="link-modal-itms-kit-web" target="_blank" rel="noopener noreferrer" class="c-btn lead" style="display:none;">{% icon "external" %} Open in ITMS</a>
+                <button type="button" class="c-btn" id="btn-modal-itms-jump-queue" style="display:none;">{% icon "review" %} Open in Review</button>
+                <button type="button" class="c-btn" onclick="closeModal('modal-itms-order-details')">Close</button>
+                <button type="button" class="c-btn primary" id="btn-modal-itms-quick-install" onclick="openCurrentOrderInInstallModal()" style="display:none;">{% icon "bolt" %} Record install</button>
             </div>
-            <button type="button" class="btn btn-secondary" onclick="closeModal('modal-itms-order-details')" style="color:#ffffff; font-weight:700; padding:6px 18px; min-height:36px;">
-                Close
-            </button>
-        </div>
+        </footer>
     </div>
 </div>
 
-<!-- 15. Quick Count Inbound Delivery Modal -->
-<div class="modal-overlay" id="modal-quick-delivery">
-    <div class="modal-box" style="width: 540px; max-width: 95vw;">
-        <div class="modal-header">
-            <span class="modal-title" style="display:flex; align-items:center; gap:8px; color:#ffffff !important; font-weight:800;">
-                <span>📦</span> Quick Count Inbound Delivery
-            </span>
-            <button type="button" class="modal-close" onclick="closeModal('modal-quick-delivery')">&times;</button>
-        </div>
-        <div class="modal-body" style="gap: 12px; padding: 18px;">
-            <div style="background:#111622; border:1px solid rgba(255,255,255,0.12); border-radius:var(--radius-md); padding:10px 14px; font-size:0.8rem; color:rgba(255,255,255,0.85); line-height:1.4;">
-                <strong style="color:#ffffff;">Fast Safe-Room Intake:</strong> Record bulk batch delivery by quantity count without scanning barcodes one-by-one. Automatically provisions installation kits marked <em>New</em> in stock.
-            </div>
-
-            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
-                <div class="form-field">
-                    <label style="color:#ffffff !important; font-weight:700;">Quantity Count (Plates) *</label>
-                    <input type="number" id="quick-delivery-quantity" min="1" placeholder="e.g. 200" required
-                           style="width:100%; box-sizing:border-box; padding:8px 12px; font-family:var(--font-mono); font-size:1rem; font-weight:800; background:#0c1017; border:1px solid rgba(255,255,255,0.25); border-radius:var(--radius-sm); color:#ffffff;">
-                </div>
-                <div class="form-field">
-                    <label style="color:#ffffff !important; font-weight:700;">Plate Category *</label>
-                    <select id="quick-delivery-category" class="form-select"
-                            style="width:100%; box-sizing:border-box; padding:8px 28px 8px 12px; font-size:0.88rem; font-weight:700; background:#0c1017; border:1px solid rgba(255,255,255,0.25); border-radius:var(--radius-sm); color:#ffffff;">
-                        <option value="PSV">PSV White (Commercial)</option>
-                        <option value="PMO">PMO Yellow (Motorcycle)</option>
+<!-- Record a delivery by count -->
+<div class="modal-overlay c-dialog" id="modal-quick-delivery">
+    <div class="c-sheet w-md" role="dialog" aria-modal="true" aria-labelledby="modal-quick-delivery-h">
+        <header class="c-sheet-head">
+            <h2 id="modal-quick-delivery-h">Record a delivery</h2>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-quick-delivery')" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <p class="c-note">Count the plates in the delivery instead of scanning each one. They are added to stock as new.</p>
+            <div class="c-row2">
+                <label class="c-field">
+                    <span>Number of plates</span>
+                    <input type="number" class="c-input tnum" id="quick-delivery-quantity" min="1" placeholder="e.g. 200" required inputmode="numeric">
+                </label>
+                <label class="c-field">
+                    <span>Plate type</span>
+                    <select id="quick-delivery-category" class="c-select">
+                        <option value="PSV">PSV, white (commercial)</option>
+                        <option value="PMO">PMO, yellow (motorcycle)</option>
                     </select>
-                </div>
+                </label>
             </div>
-
-            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
-                <div class="form-field">
-                    <label style="color:#ffffff !important; font-weight:700;">Supplier / Source Depot</label>
-                    <input type="text" id="quick-delivery-supplier" value="Factory / Central Depot"
-                           style="width:100%; box-sizing:border-box; padding:8px 12px; font-size:0.85rem; background:#0c1017; border:1px solid rgba(255,255,255,0.25); border-radius:var(--radius-sm); color:#ffffff;">
-                </div>
-                <div class="form-field">
-                    <label style="color:#ffffff !important; font-weight:700;">Paper Waybill / Note Ref</label>
-                    <input type="text" id="quick-delivery-ref" placeholder="e.g. DN-89211"
-                           style="width:100%; box-sizing:border-box; padding:8px 12px; font-family:var(--font-mono); font-size:0.85rem; background:#0c1017; border:1px solid rgba(255,255,255,0.25); border-radius:var(--radius-sm); color:#ffffff;">
-                </div>
+            <div class="c-row2">
+                <label class="c-field">
+                    <span>From</span>
+                    <input type="text" class="c-input" id="quick-delivery-supplier" value="Factory / Central Depot">
+                </label>
+                <label class="c-field">
+                    <span>Delivery note number <span class="opt">(optional)</span></span>
+                    <input type="text" class="c-input" id="quick-delivery-ref" placeholder="e.g. DN-89211">
+                </label>
             </div>
-
-            <div class="form-field">
-                <label style="color:#ffffff !important; font-weight:700;">Target Shift Date Suffix</label>
-                <input type="text" id="quick-delivery-date" placeholder="Auto (Current active shift)"
-                       style="width:100%; box-sizing:border-box; padding:8px 12px; font-family:var(--font-mono); font-size:0.85rem; background:#0c1017; border:1px solid rgba(255,255,255,0.25); border-radius:var(--radius-sm); color:#ffffff;">
-            </div>
-
-            <div class="form-field">
-                <label style="color:#ffffff !important; font-weight:700;">Delivery Notes / Remarks</label>
-                <textarea id="quick-delivery-notes" rows="2" placeholder="Optional delivery notes (e.g. Morning bulk line replenishment)..."
-                          style="width:100%; box-sizing:border-box; padding:8px 12px; font-size:0.85rem; background:#0c1017; border:1px solid rgba(255,255,255,0.25); border-radius:var(--radius-sm); color:#ffffff; resize:vertical;"></textarea>
-            </div>
-
-            <label style="display:flex; align-items:center; gap:8px; font-size:0.82rem; color:#ffffff !important; font-weight:600; cursor:pointer;">
-                <input type="checkbox" id="quick-delivery-autokits" checked style="width:16px; height:16px; accent-color:var(--ug-yellow); cursor:pointer;">
-                <span>Auto-provision local installation kits in stock</span>
+            <label class="c-field">
+                <span>Day <span class="opt">(empty = the working day)</span></span>
+                <input type="text" class="c-input tnum" id="quick-delivery-date" placeholder="Working day">
+            </label>
+            <label class="c-field">
+                <span>Notes <span class="opt">(optional)</span></span>
+                <textarea id="quick-delivery-notes" class="c-textarea" rows="2" placeholder="e.g. Morning top-up for the line"></textarea>
+            </label>
+            <label class="c-check">
+                <input type="checkbox" id="quick-delivery-autokits" checked>
+                <span><span class="t">Add the plates to the stock list</span></span>
             </label>
         </div>
-        <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center; padding:12px 20px;">
-            <button type="button" class="btn btn-secondary" onclick="closeModal('modal-quick-delivery')" style="color:#ffffff !important; min-height:40px; padding:8px 18px;">Cancel</button>
-            <button type="button" class="btn btn-primary" id="btn-submit-quick-delivery" onclick="submitQuickDelivery()" style="font-weight:800; min-height:40px; padding:8px 22px;">
-                ✓ Ingest Inbound Delivery
-            </button>
-        </div>
+        <footer class="c-sheet-foot">
+            <div class="c-sheet-actions">
+                <button type="button" class="c-btn" onclick="closeModal('modal-quick-delivery')">Cancel</button>
+                <button type="button" class="c-btn primary" id="btn-submit-quick-delivery" onclick="submitQuickDelivery()">{% icon "add" %} Record delivery</button>
+            </div>
+        </footer>
     </div>
 </div>
 
-<!-- 16. Daily Stock Ledger Edit & Overrides Modal (9-Row Full Metric Editor) -->
-<div class="modal-overlay" id="modal-edit-ledger">
-    <div class="modal-box" style="width: 780px; max-width: 95vw; max-height: 92vh; display:flex; flex-direction:column;">
-        <div class="modal-header">
-            <span class="modal-title" style="display:flex; align-items:center; gap:8px; color:#ffffff !important; font-weight:800;">
-                <span><span class="ico ico-edit" aria-hidden="true"></span></span> Edit Daily Stock Ledger (9-Row Overrides)
-            </span>
-            <button type="button" class="modal-close" onclick="closeModal('modal-edit-ledger')">&times;</button>
-        </div>
-        <div class="modal-body" style="padding:16px; flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:14px;">
-            <!-- Header Controls: Shift Date, Bond, & Auto-Fill Helper -->
-            <div style="background:#111622; border:1px solid rgba(255,255,255,0.12); border-radius:var(--radius-md); padding:12px 16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-                    <div style="display:flex; align-items:center; gap:6px;">
-                        <label style="font-size:0.78rem; font-weight:700; color:#ffffff !important;">Shift:</label>
-                        <input type="text" id="edit-ledger-date" style="width:110px; font-family:var(--font-mono); font-weight:800; font-size:0.85rem; padding:4px 8px; background:#0c1017; border:1px solid rgba(255,255,255,0.25); border-radius:4px; color:#ffffff;">
-                    </div>
-                    <div style="display:flex; align-items:center; gap:6px;">
-                        <label style="font-size:0.78rem; font-weight:700; color:#ffffff !important;">Bond:</label>
-                        <input type="text" id="edit-ledger-bond" value="AGM / SPIRO" style="width:130px; font-weight:700; font-size:0.85rem; padding:4px 8px; background:#0c1017; border:1px solid rgba(255,255,255,0.25); border-radius:4px; color:#ffffff;">
-                    </div>
-                </div>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="prefillEditLedgerFromCurrent()" style="color:#ffffff !important; font-size:0.76rem; padding:4px 12px; min-height:32px;">
-                    ⚡ Auto-Fill From Current Shift
-                </button>
+<!-- Edit the daily ledger (note: tab_stock.html has a copy with the same ids that loads first) -->
+<div class="modal-overlay c-dialog" id="modal-edit-ledger">
+    <div class="c-sheet w-lg" role="dialog" aria-modal="true" aria-labelledby="modal-edit-ledger-h">
+        <header class="c-sheet-head">
+            <h2 id="modal-edit-ledger-h">Edit the day's ledger</h2>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-edit-ledger')" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <div class="c-filters" style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;">
+                <label class="c-field"><span>Day</span><input type="text" class="c-input tnum" id="edit-ledger-date" style="width:130px;"></label>
+                <label class="c-field"><span>Bond</span><input type="text" class="c-input" id="edit-ledger-bond" value="AGM / SPIRO" style="width:160px;"></label>
+                <button type="button" class="c-btn" onclick="prefillEditLedgerFromCurrent()" style="margin-left:auto;">{% icon "refresh" %} Fill from the working day</button>
             </div>
 
-            <!-- 9-Row Metrics Table Form -->
-            <div style="overflow-x:auto; border:1px solid rgba(255,255,255,0.12); border-radius:var(--radius-md);">
-                <table class="itms-grid-table" style="width:100%; margin:0;">
+            <div class="c-scroll">
+                <table class="c-ledger">
                     <thead>
-                        <tr>
-                            <th style="width:240px; color:#ffffff !important;">Reconciliation Metric</th>
-                            <th style="width:140px; color:#ffffff !important; text-align:center;">PMO Yellow</th>
-                            <th style="width:140px; color:#ffffff !important; text-align:center;">PSV White</th>
-                            <th style="color:#ffffff !important; text-align:center;">Combined Total</th>
-                        </tr>
+                        <tr><th scope="col">Line</th><th scope="col">PMO yellow</th><th scope="col">PSV white</th><th scope="col">Total</th></tr>
                     </thead>
                     <tbody>
-                        <!-- 1. Opening Balance -->
                         <tr>
-                            <td style="font-weight:700; color:#ffffff !important;">1. Opening Balance</td>
-                            <td><input type="number" id="edit-ledger-open-pmo" oninput="calcEditLedgerTotals()" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:700; background:#0c1017; color:#ffffff; border:1px solid rgba(255,255,255,0.2);"></td>
-                            <td><input type="number" id="edit-ledger-open-psv" oninput="calcEditLedgerTotals()" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:700; background:#0c1017; color:#ffffff; border:1px solid rgba(255,255,255,0.2);"></td>
-                            <td id="edit-ledger-open-total" style="text-align:center; font-family:var(--font-mono); font-weight:800; color:#ffffff !important;">0</td>
+                            <td>Opening stock</td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-open-pmo" oninput="calcEditLedgerTotals()" aria-label="Opening stock, PMO"></td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-open-psv" oninput="calcEditLedgerTotals()" aria-label="Opening stock, PSV"></td>
+                            <td class="total tnum" id="edit-ledger-open-total">0</td>
                         </tr>
-                        <!-- 2. Kits Received / Deliveries -->
                         <tr>
-                            <td style="font-weight:700; color:#ffffff !important;">2. Inbound Deliveries (Received)</td>
-                            <td><input type="number" id="edit-ledger-recv-pmo" oninput="calcEditLedgerTotals()" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:700; background:#0c1017; color:#ffffff; border:1px solid rgba(255,255,255,0.2);"></td>
-                            <td><input type="number" id="edit-ledger-recv-psv" oninput="calcEditLedgerTotals()" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:700; background:#0c1017; color:#ffffff; border:1px solid rgba(255,255,255,0.2);"></td>
-                            <td id="edit-ledger-recv-total" style="text-align:center; font-family:var(--font-mono); font-weight:800; color:#ffffff !important;">0</td>
+                            <td>Received</td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-recv-pmo" oninput="calcEditLedgerTotals()" aria-label="Received, PMO"></td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-recv-psv" oninput="calcEditLedgerTotals()" aria-label="Received, PSV"></td>
+                            <td class="total tnum" id="edit-ledger-recv-total">0</td>
                         </tr>
-                        <!-- 3. Scheduled / Target -->
                         <tr>
-                            <td style="font-weight:700; color:#ffffff !important;">3. Scheduled Target</td>
-                            <td><input type="number" id="edit-ledger-sched-pmo" oninput="calcEditLedgerTotals()" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:700; background:#0c1017; color:#ffffff; border:1px solid rgba(255,255,255,0.2);"></td>
-                            <td><input type="number" id="edit-ledger-sched-psv" oninput="calcEditLedgerTotals()" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:700; background:#0c1017; color:#ffffff; border:1px solid rgba(255,255,255,0.2);"></td>
-                            <td><input type="number" id="edit-ledger-sched-total" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:800; background:#0c1017; color:#ffffff; border:1px solid rgba(255,255,255,0.2);"></td>
+                            <td>Planned</td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-sched-pmo" oninput="calcEditLedgerTotals()" aria-label="Planned, PMO"></td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-sched-psv" oninput="calcEditLedgerTotals()" aria-label="Planned, PSV"></td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-sched-total" aria-label="Planned, total"></td>
                         </tr>
-                        <!-- 4. Installed Kits -->
                         <tr>
-                            <td style="font-weight:700; color:#ffffff !important;">4. Kits Installed</td>
-                            <td><input type="number" id="edit-ledger-inst-pmo" oninput="calcEditLedgerTotals()" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:700; background:#0c1017; color:#ffffff; border:1px solid rgba(255,255,255,0.2);"></td>
-                            <td><input type="number" id="edit-ledger-inst-psv" oninput="calcEditLedgerTotals()" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:700; background:#0c1017; color:#ffffff; border:1px solid rgba(255,255,255,0.2);"></td>
-                            <td id="edit-ledger-inst-total" style="text-align:center; font-family:var(--font-mono); font-weight:800; color:#ffffff !important;">0</td>
+                            <td>Fitted</td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-inst-pmo" oninput="calcEditLedgerTotals()" aria-label="Fitted, PMO"></td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-inst-psv" oninput="calcEditLedgerTotals()" aria-label="Fitted, PSV"></td>
+                            <td class="total tnum" id="edit-ledger-inst-total">0</td>
                         </tr>
-                        <!-- 5. Bond Transfer In -->
                         <tr>
-                            <td style="font-weight:700; color:#ffffff !important;">5. Bond Transfer In</td>
-                            <td><input type="number" id="edit-ledger-trin-pmo" oninput="calcEditLedgerTotals()" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:700; background:#0c1017; color:#ffffff; border:1px solid rgba(255,255,255,0.2);"></td>
-                            <td><input type="number" id="edit-ledger-trin-psv" oninput="calcEditLedgerTotals()" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:700; background:#0c1017; color:#ffffff; border:1px solid rgba(255,255,255,0.2);"></td>
-                            <td id="edit-ledger-trin-total" style="text-align:center; font-family:var(--font-mono); font-weight:800; color:#ffffff !important;">0</td>
+                            <td>Moved in from another bond</td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-trin-pmo" oninput="calcEditLedgerTotals()" aria-label="Moved in, PMO"></td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-trin-psv" oninput="calcEditLedgerTotals()" aria-label="Moved in, PSV"></td>
+                            <td class="total tnum" id="edit-ledger-trin-total">0</td>
                         </tr>
-                        <!-- 6. Bond Transfer Out -->
                         <tr>
-                            <td style="font-weight:700; color:#ffffff !important;">6. Bond Transfer Out</td>
-                            <td><input type="number" id="edit-ledger-trout-pmo" oninput="calcEditLedgerTotals()" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:700; background:#0c1017; color:#ffffff; border:1px solid rgba(255,255,255,0.2);"></td>
-                            <td><input type="number" id="edit-ledger-trout-psv" oninput="calcEditLedgerTotals()" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:700; background:#0c1017; color:#ffffff; border:1px solid rgba(255,255,255,0.2);"></td>
-                            <td id="edit-ledger-trout-total" style="text-align:center; font-family:var(--font-mono); font-weight:800; color:#ffffff !important;">0</td>
+                            <td>Moved out to another bond</td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-trout-pmo" oninput="calcEditLedgerTotals()" aria-label="Moved out, PMO"></td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-trout-psv" oninput="calcEditLedgerTotals()" aria-label="Moved out, PSV"></td>
+                            <td class="total tnum" id="edit-ledger-trout-total">0</td>
                         </tr>
-                        <!-- 7. Closing Stock (Manual Override) -->
-                        <tr>
-                            <td style="font-weight:700; color:#38bdf8 !important;">7. Closing Stock (Override)</td>
-                            <td><input type="number" id="edit-ledger-close-pmo" oninput="calcEditLedgerTotals()" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:700; background:#0c1017; color:#38bdf8; border:1px solid rgba(56,189,248,0.4);" placeholder="PMO Close"></td>
-                            <td><input type="number" id="edit-ledger-close-psv" oninput="calcEditLedgerTotals()" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:700; background:#0c1017; color:#38bdf8; border:1px solid rgba(56,189,248,0.4);" placeholder="PSV Close"></td>
-                            <td><input type="number" id="edit-ledger-close-total" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:800; background:#0c1017; color:#38bdf8; border:1px solid rgba(56,189,248,0.4);" placeholder="Total Closing"></td>
+                        <tr class="emph">
+                            <td>Closing stock (set by hand)</td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-close-pmo" oninput="calcEditLedgerTotals()" placeholder="PMO" aria-label="Closing stock, PMO"></td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-close-psv" oninput="calcEditLedgerTotals()" placeholder="PSV" aria-label="Closing stock, PSV"></td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-close-total" placeholder="Total" aria-label="Closing stock, total"></td>
                         </tr>
-                        <!-- 8. Physical Count -->
                         <tr>
-                            <td style="font-weight:700; color:#ffffff !important;">8. Physical Safe Count</td>
-                            <td colspan="2" style="text-align:center; font-size:0.78rem; color:rgba(255,255,255,0.7);">Total physical kits verified in safe room</td>
-                            <td><input type="number" id="edit-ledger-physical" class="form-control" style="width:100%; text-align:center; font-family:var(--font-mono); font-weight:800; background:#0c1017; color:#ffffff; border:1px solid rgba(255,255,255,0.2);"></td>
+                            <td>Counted in the safe room</td>
+                            <td colspan="2" class="muted small">All plates counted by hand</td>
+                            <td><input type="number" class="c-input tnum" id="edit-ledger-physical" aria-label="Counted in the safe room"></td>
                         </tr>
                     </tbody>
                 </table>
             </div>
 
-            <!-- Notes -->
-            <div class="form-field">
-                <label style="color:#ffffff !important; font-weight:700;">Shift Handover &amp; Audit Notes</label>
-                <input type="text" id="edit-ledger-notes" placeholder="e.g. Shift sign-off, reconciled with safe officer..."
-                       style="width:100%; box-sizing:border-box; padding:8px 12px; font-size:0.85rem; background:#0c1017; border:1px solid rgba(255,255,255,0.25); border-radius:var(--radius-sm); color:#ffffff;">
+            <label class="c-field">
+                <span>Handover notes</span>
+                <input type="text" class="c-input" id="edit-ledger-notes" placeholder="e.g. Checked with the safe room officer">
+            </label>
+        </div>
+        <footer class="c-sheet-foot">
+            <div class="c-sheet-actions">
+                <button type="button" class="c-btn" onclick="closeModal('modal-edit-ledger')">Cancel</button>
+                <button type="button" class="c-btn primary" id="btn-submit-edit-ledger" onclick="submitEditLedger()">Save ledger</button>
             </div>
-        </div>
-        <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center; padding:12px 20px;">
-            <button type="button" class="btn btn-secondary" onclick="closeModal('modal-edit-ledger')" style="color:#ffffff !important; min-height:40px; padding:8px 18px;">Cancel</button>
-            <button type="button" class="btn btn-primary" id="btn-submit-edit-ledger" onclick="submitEditLedger()" style="font-weight:800; min-height:40px; padding:8px 22px;">
-                💾 Save 9-Row Ledger Overrides
-            </button>
-        </div>
+        </footer>
     </div>
 </div>
 
-<!-- 17. Email Daily Stock Reconciliation Report Modal -->
-<div class="modal-overlay" id="modal-email-stock-report">
-    <div class="modal-box" style="width: 580px; max-width: 95vw;">
-        <div class="modal-header">
-            <span class="modal-title" style="display:flex; align-items:center; gap:8px; color:#ffffff !important; font-weight:800;">
-                <span>📧</span> Email Daily Stock Reconciliation Report
-            </span>
-            <button type="button" class="modal-close" onclick="closeModal('modal-email-stock-report')">&times;</button>
-        </div>
-        <div class="modal-body" style="gap: 14px; padding: 18px;">
-            <div style="background:#111622; border:1px solid rgba(255,255,255,0.12); border-radius:var(--radius-md); padding:10px 14px; font-size:0.8rem; color:rgba(255,255,255,0.85); line-height:1.4;">
-                <strong style="color:#ffffff;">Official Report Dispatch:</strong> Sends the complete 9-row daily stock reconciliation ledger table and shift metrics to stakeholders via email.
-            </div>
-
-            <div class="form-field">
-                <label style="color:#ffffff !important; font-weight:700;">Shift Work Date Suffix</label>
-                <input type="text" id="email-stock-date" readonly
-                       style="width:100%; box-sizing:border-box; padding:8px 12px; font-family:var(--font-mono); font-weight:800; font-size:0.88rem; background:#0c1017; border:1px solid rgba(255,255,255,0.2); border-radius:var(--radius-sm); color:#ffffff; opacity:0.9;">
-            </div>
-
-            <div class="form-field">
-                <label style="color:#ffffff !important; font-weight:700;">Additional Recipient Emails</label>
-                <input type="text" id="email-stock-recipients" placeholder="supervisor@example.com, manager@spiro.ug"
-                       style="width:100%; box-sizing:border-box; padding:8px 12px; font-size:0.85rem; background:#0c1017; border:1px solid rgba(255,255,255,0.25); border-radius:var(--radius-sm); color:#ffffff;">
-                <span style="font-size:0.74rem; color:rgba(255,255,255,0.7);">Separate multiple emails with commas or semicolons.</span>
-            </div>
-
-            <div style="display:flex; flex-direction:column; gap:8px; background:#111622; border:1px solid rgba(255,255,255,0.1); border-radius:var(--radius-md); padding:10px 14px;">
-                <label style="display:flex; align-items:center; gap:8px; font-size:0.82rem; color:#ffffff !important; font-weight:600; cursor:pointer;">
-                    <input type="checkbox" id="email-stock-chk-operator" checked style="width:16px; height:16px; accent-color:var(--ug-yellow); cursor:pointer;">
-                    <span>Include Authenticated Operator Email</span>
+<!-- Email the stock report -->
+<div class="modal-overlay c-dialog" id="modal-email-stock-report">
+    <div class="c-sheet w-md" role="dialog" aria-modal="true" aria-labelledby="modal-email-stock-report-h">
+        <header class="c-sheet-head">
+            <h2 id="modal-email-stock-report-h">Email the stock report</h2>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-email-stock-report')" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <p class="c-note">Sends the day's stock ledger and totals by email.</p>
+            <label class="c-field">
+                <span>Day</span>
+                <input type="text" class="c-input tnum" id="email-stock-date" readonly>
+            </label>
+            <label class="c-field">
+                <span>Send to <span class="opt">(optional)</span></span>
+                <input type="text" class="c-input" id="email-stock-recipients" placeholder="supervisor@example.com, manager@spiro.ug" inputmode="email">
+                <span class="help">Separate addresses with commas.</span>
+            </label>
+            <div style="display:flex; flex-direction:column; gap:4px;">
+                <label class="c-check plain">
+                    <input type="checkbox" id="email-stock-chk-operator" checked>
+                    <span>Send a copy to me</span>
                 </label>
-                <label style="display:flex; align-items:center; gap:8px; font-size:0.82rem; color:#ffffff !important; font-weight:600; cursor:pointer;">
-                    <input type="checkbox" id="email-stock-chk-itms" checked style="width:16px; height:16px; accent-color:var(--ug-yellow); cursor:pointer;">
-                    <span>Include Connected ITMS Portal Account Email</span>
+                <label class="c-check plain">
+                    <input type="checkbox" id="email-stock-chk-itms" checked>
+                    <span>Send a copy to the connected ITMS account</span>
                 </label>
             </div>
-
-            <div class="form-field">
-                <label style="color:#ffffff !important; font-weight:700;">Email Body Remarks / Notes</label>
-                <textarea id="email-stock-notes" rows="3" placeholder="Optional comments to include in the email report..."
-                          style="width:100%; box-sizing:border-box; padding:8px 12px; font-size:0.85rem; background:#0c1017; border:1px solid rgba(255,255,255,0.25); border-radius:var(--radius-sm); color:#ffffff; resize:vertical;"></textarea>
-            </div>
+            <label class="c-field">
+                <span>Message <span class="opt">(optional)</span></span>
+                <textarea id="email-stock-notes" class="c-textarea" rows="3" placeholder="Added to the email"></textarea>
+            </label>
         </div>
-        <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center; padding:12px 20px;">
-            <button type="button" class="btn btn-secondary" onclick="closeModal('modal-email-stock-report')" style="color:#ffffff !important; min-height:40px; padding:8px 18px;">Cancel</button>
-            <button type="button" class="btn btn-primary" id="btn-submit-email-stock" onclick="submitEmailStockReport()" style="font-weight:800; min-height:40px; padding:8px 22px;">
-                🚀 Send Report Email
-            </button>
+        <footer class="c-sheet-foot">
+            <div class="c-sheet-actions">
+                <button type="button" class="c-btn" onclick="closeModal('modal-email-stock-report')">Cancel</button>
+                <button type="button" class="c-btn primary" id="btn-submit-email-stock" onclick="submitEmailStockReport()">{% icon "mail" %} Send email</button>
+            </div>
+        </footer>
     </div>
 </div>
 
 <!-- Single-Order Quick Install Modal Component -->
 {% include "core/tabs/tab_orders.html" %}
 
-<!-- Toast Notifications Container -->
-<div class="toast-container" id="toast-container"></div>
+<!-- Toasts -->
+<div class="toast-container" id="toast-container" role="status" aria-live="polite"></div>
 
-<!-- Floating Background Batch Ingestion Progress Widget -->
-<button type="button" id="global-bg-upload-pill" style="display:none; position:fixed; bottom:20px; right:20px; z-index:99999; background:rgba(18,20,29,0.95); border:1px solid rgba(255,255,255,0.15); border-left:4px solid #fcdc04; box-shadow:0 8px 30px rgba(0,0,0,0.6); padding:10px 14px; border-radius:8px; backdrop-filter:blur(10px); min-width:280px; max-width:380px; cursor:pointer; text-align:left; font-family:inherit;" onclick="openModal('modal-batch-upload')" title="Click to view batch upload stepper" aria-label="View background batch upload progress">
-    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:5px;">
-        <span id="global-bg-upload-title" style="font-size:0.75rem; font-weight:800; color:#fff; display:flex; align-items:center; gap:6px;">
-            <span class="live-pulse-dot" id="global-bg-upload-dot" style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#fcdc04; animation:pulse 1.5s infinite;"></span>
-            <span id="global-bg-upload-label">Uploading Batch...</span>
-        </span>
-        <span id="global-bg-upload-pct" style="font-size:0.75rem; font-weight:800; color:#fcdc04; font-family:monospace;">0%</span>
-    </div>
-    <div style="height:5px; background:rgba(255,255,255,0.08); border-radius:3px; overflow:hidden; margin-bottom:6px;">
-        <div id="global-bg-upload-fill" style="height:100%; width:0%; background:linear-gradient(90deg, #fcdc04, #10b981); transition:width 0.25s ease; border-radius:3px;"></div>
-    </div>
-    <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.7rem; color:#888;">
-        <span id="global-bg-upload-desc">Transferring photos in background...</span>
-        <span style="color:#06b6d4; font-weight:700;">Open &rarr;</span>
-    </div>
+<!-- Upload running in the background -->
+<button type="button" id="global-bg-upload-pill" style="display:none;" onclick="openModal('modal-batch-upload')" aria-label="Show upload progress">
+    <span class="c-pill-top">
+        <span id="global-bg-upload-title"><span class="c-pill-dot live-pulse-dot" id="global-bg-upload-dot"></span><span id="global-bg-upload-label">Uploading photos...</span></span>
+        <span class="pct" id="global-bg-upload-pct">0%</span>
+    </span>
+    <span class="c-pill-bar" style="display:block;"><span id="global-bg-upload-fill" style="display:block; width:0%;"></span></span>
+    <span class="c-pill-bottom">
+        <span id="global-bg-upload-desc">Uploading in the background...</span>
+        <span class="open">Open</span>
+    </span>
 </button>
 
-<!-- Floating Background Batch Submission Progress Widget -->
-<button type="button" id="global-bg-submit-pill" style="display:none; position:fixed; bottom:20px; right:20px; z-index:99999; background:rgba(18,20,29,0.95); border:1px solid rgba(255,255,255,0.15); border-left:4px solid #10b981; box-shadow:0 8px 30px rgba(0,0,0,0.6); padding:10px 14px; border-radius:8px; backdrop-filter:blur(10px); min-width:280px; max-width:380px; cursor:pointer; text-align:left; font-family:inherit;" onclick="reopenSubmissionModal()" title="Click to view live submission modal" aria-label="View background submission progress">
-    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:5px;">
-        <span id="global-bg-submit-title" style="font-size:0.75rem; font-weight:800; color:#fff; display:flex; align-items:center; gap:6px;">
-            <span class="live-pulse-dot" id="global-bg-submit-dot" style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#10b981; animation:pulse 1.5s infinite;"></span>
-            <span id="global-bg-submit-label">Submitting Batch...</span>
-        </span>
-        <span id="global-bg-submit-pct" style="font-size:0.75rem; font-weight:800; color:#10b981; font-family:monospace;">0%</span>
-    </div>
-    <div style="height:5px; background:rgba(255,255,255,0.08); border-radius:3px; overflow:hidden; margin-bottom:6px;">
-        <div id="global-bg-submit-fill" style="height:100%; width:0%; background:linear-gradient(90deg, #3b82f6, #10b981); transition:width 0.25s ease; border-radius:3px;"></div>
-    </div>
-    <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.7rem; color:#888;">
-        <span id="global-bg-submit-desc">Transmitting photos to ITMS...</span>
-        <span style="color:#06b6d4; font-weight:700;">Open &rarr;</span>
-    </div>
+<!-- Submit running in the background -->
+<button type="button" id="global-bg-submit-pill" style="display:none;" onclick="reopenSubmissionModal()" aria-label="Show submit progress">
+    <span class="c-pill-top">
+        <span id="global-bg-submit-title"><span class="c-pill-dot live-pulse-dot" id="global-bg-submit-dot"></span><span id="global-bg-submit-label">Submitting...</span></span>
+        <span class="pct" id="global-bg-submit-pct">0%</span>
+    </span>
+    <span class="c-pill-bar" style="display:block;"><span id="global-bg-submit-fill" style="display:block; width:0%;"></span></span>
+    <span class="c-pill-bottom">
+        <span id="global-bg-submit-desc">Sending to ITMS...</span>
+        <span class="open">Open</span>
+    </span>
 </button>
 
-<!-- Quality flag (Quality Inspector / Team Leader) -->
-<div class="modal-overlay" id="modal-raise-flag">
-    <div class="modal-box" style="max-width:480px; border-top:4px solid #f59e0b;">
-        <div class="modal-header">
-            <span class="modal-title" style="display:flex; align-items:center; gap:8px;">
-                <span>🚩</span><span>Raise a Quality Flag</span>
-            </span>
-            <button type="button" class="modal-close" onclick="closeModal('modal-raise-flag')" aria-label="Close">&times;</button>
+<!-- Raise a flag (quality inspector / team leader) -->
+<div class="modal-overlay c-dialog as-bottom" id="modal-raise-flag">
+    <div class="c-sheet w-sm" role="dialog" aria-modal="true" aria-labelledby="modal-raise-flag-h">
+        <span class="grab" aria-hidden="true"></span>
+        <header class="c-sheet-head">
+            <div class="flag-head">
+                <span class="plate" id="flag-plate-chip" style="display:none;"></span>
+                <h2 id="modal-raise-flag-h">What's wrong?</h2>
+                <span id="flag-target-label">---</span>
+            </div>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-raise-flag')" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <fieldset class="flag-reasons" id="flag-reason-list">
+                <legend class="sr-only">Problem</legend>
+            </fieldset>
+            <!-- The reasons come from the server into this list; the radio buttons above mirror it. -->
+            <select id="flag-reason" class="c-select sr-only" tabindex="-1" aria-hidden="true"></select>
+
+            <label class="c-field" id="flag-plate-row">
+                <span>Correct plate <span class="opt">(if the plate is wrong)</span></span>
+                <input type="text" id="flag-suggested-plate" class="c-input" placeholder="e.g. UBB 456C" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="c-field">
+                <span>Note for the team leader <span class="opt">(needed for "Other")</span></span>
+                <textarea id="flag-note" class="c-textarea" rows="2" placeholder="What did you see?"></textarea>
+            </label>
         </div>
-        <div class="modal-body" style="display:flex; flex-direction:column; gap:12px; padding:20px;">
-            <div style="font-size:0.82rem; color:var(--ug-text-dim);">
-                Flagging <strong id="flag-target-label" style="color:#fff;">---</strong>.
-                Submission to ITMS is blocked until the Team Leader resolves the flag.
-            </div>
-            <div class="form-field">
-                <label for="flag-reason">What is wrong?</label>
-                <select id="flag-reason" class="form-select"></select>
-            </div>
-            <div class="form-field" id="flag-plate-row">
-                <label for="flag-suggested-plate">Correct plate number (optional)</label>
-                <input type="text" id="flag-suggested-plate" class="form-input" placeholder="e.g. UBB 456C" autocomplete="off" style="text-transform:uppercase;">
-            </div>
-            <div class="form-field">
-                <label for="flag-note">Details</label>
-                <textarea id="flag-note" class="form-input" rows="3" placeholder="What did you see? (required for 'Other')"></textarea>
-            </div>
-        </div>
-        <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:8px; padding:12px 20px;">
-            <button type="button" class="btn btn-secondary" onclick="closeModal('modal-raise-flag')">Cancel</button>
-            <button type="button" class="btn btn-primary" onclick="submitFlag()">🚩 Raise Flag</button>
-        </div>
+        <footer class="c-sheet-foot">
+            <button type="button" class="c-btn primary" onclick="submitFlag()">{% icon "flag" %} Send flag to team leader</button>
+            <p class="foot-note">It stays out of the next ITMS submit until the flag is answered.</p>
+        </footer>
     </div>
 </div>

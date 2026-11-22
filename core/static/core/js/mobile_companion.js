@@ -41,6 +41,33 @@ function escapeHtml(str) {
         .replace(/'/g, "&#039;");
 }
 
+// Line icon from core/static/core/icons (same helper as utils.js, which this page does not load).
+function icon(name, extraClass = "") {
+    if (!/^[a-z0-9-]+$/.test(name || "")) return "";
+    return `<span class="ico ico-${name}${extraClass ? " " + extraClass : ""}" aria-hidden="true"></span>`;
+}
+
+// Remove emoji and pictographs from text (older saved scan history and server messages may carry them).
+function stripEmoji(text) {
+    return String(text == null ? "" : text)
+        .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{20E3}\u{2713}-\u{2716}\u{27A1}\u{2794}\u{25CF}\u{25B2}\u{25BC}\u{23F3}-\u{23F9}]/gu, "")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+}
+
+// The quick install code calls these console helpers; this page does not load the console scripts.
+if (typeof window.showToastNotification !== "function") {
+    window.showToastNotification = function (message, type) {
+        showMobileToast(message, type === "error" || type === "warning");
+    };
+}
+if (typeof window.getCsrfToken !== "function") {
+    window.getCsrfToken = function () {
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        return meta ? meta.getAttribute("content") || "" : "";
+    };
+}
+
 function getOrCreateDeviceId() {
     let id = localStorage.getItem("itms_mobile_device_id");
     if (!id) {
@@ -177,23 +204,12 @@ function showMobileToast(message, isWarning = false) {
     if (!toast) {
         toast = document.createElement("div");
         toast.id = "mobile-toast";
-        toast.style.position = "fixed";
-        toast.style.bottom = "80px";
-        toast.style.left = "50%";
-        toast.style.transform = "translateX(-50%)";
-        toast.style.padding = "10px 18px";
-        toast.style.borderRadius = "20px";
-        toast.style.fontSize = "0.85rem";
-        toast.style.fontWeight = "bold";
-        toast.style.zIndex = "99999";
-        toast.style.boxShadow = "0 4px 14px rgba(0,0,0,0.5)";
-        toast.style.transition = "opacity 0.3s ease";
-        toast.style.pointerEvents = "none";
+        toast.setAttribute("role", "status");
+        toast.setAttribute("aria-live", "polite");
         document.body.appendChild(toast);
     }
-    toast.textContent = message;
-    toast.style.background = isWarning ? "#ef4444" : "#10b981";
-    toast.style.color = "#ffffff";
+    toast.className = "mc-toast" + (isWarning ? " warn" : "");
+    toast.textContent = stripEmoji(message);
     toast.style.opacity = "1";
     if (window._mobileToastTimer) clearTimeout(window._mobileToastTimer);
     window._mobileToastTimer = setTimeout(() => {
@@ -296,13 +312,16 @@ async function refreshOutboxCount() {
     const countElem = document.getElementById("outbox-count-text");
     const iconElem = document.getElementById("outbox-icon");
 
+    const tray = document.getElementById("outbox-tray");
+    if (tray) tray.classList.toggle("has-pending", count > 0);
     if (countElem) {
         if (count === 0) {
-            countElem.textContent = "Outbox: 0 Pending (Synced ✓)";
-            if (iconElem) iconElem.textContent = "✓";
+            countElem.textContent = "All photos sent";
+            if (iconElem) iconElem.innerHTML = icon("yes");
         } else {
-            countElem.textContent = `Outbox: ${count} Pending (${MobileState.isOnline ? "Syncing..." : "Saved on phone"})`;
-            if (iconElem) iconElem.textContent = "📦";
+            const noun = count === 1 ? "photo" : "photos";
+            countElem.textContent = `${count} ${noun} waiting, ${MobileState.isOnline ? "sending now" : "saved on this phone"}`;
+            if (iconElem) iconElem.innerHTML = icon("upload");
         }
     }
 
@@ -314,21 +333,23 @@ function renderOutboxDrawerItems(items) {
     if (!listElem) return;
 
     if (items.length === 0) {
-        listElem.innerHTML = '<div class="empty-outbox-message">No pending photos. All evidence synced to Cloud Server & Supervisor Console ✓</div>';
+        listElem.innerHTML = '<div class="empty-outbox-message">Nothing waiting. Every photo has been sent.</div>';
         return;
     }
 
-    listElem.innerHTML = items.map(item => `
+    const statusWords = { pending: "Waiting", failed: "Will retry", uploading: "Sending" };
+    listElem.innerHTML = items.map(item => {
+        const side = String(item.orientation || "").toUpperCase() === "FRONT" ? "Front" : "Rear";
+        const where = item.mode === "conveyor" ? `bike ${escapeHtml(item.sequence_number)}` : `walk photo ${escapeHtml(item.sequence_number)}`;
+        return `
         <div class="outbox-item-row">
             <div>
-                <strong>${item.orientation}</strong> &bull; ${item.mode === "conveyor" ? `Bike #${item.sequence_number}` : `U-Turn #${item.sequence_number}`}
-                <span style="font-size:0.68rem; color:var(--ug-text-dim); display:block;">${new Date(item.captured_at).toLocaleTimeString()}</span>
+                <strong>${side}</strong>, ${where}
+                <span class="outbox-item-time tnum">${new Date(item.captured_at).toLocaleTimeString()}</span>
             </div>
-            <span class="badge ${item.status === 'uploading' ? 'badge-yellow' : 'badge-secondary'}">
-                ${item.status.toUpperCase()}
-            </span>
-        </div>
-    `).join("");
+            <span class="badge ${item.status === 'failed' ? 'badge-red' : 'badge-secondary'}">${statusWords[item.status] || escapeHtml(item.status)}</span>
+        </div>`;
+    }).join("");
 }
 
 // ============================================================================
@@ -401,11 +422,12 @@ function showDeviceLimitModal(data) {
 
     if (maxCount && data.max_allowed) maxCount.textContent = data.max_allowed;
     if (infoElem && data.active_devices && data.active_devices.length > 0) {
-        infoElem.innerHTML = data.active_devices.map(d => 
-            `<strong>${d.device_name}</strong> (${d.client_ip || "LAN"}) &bull; Mode: ${d.mode}`
+        const modeWords = { conveyor: "bikes come to me", uturn: "walking to the bikes", stock: "scanning plates", order: "quick install" };
+        infoElem.innerHTML = data.active_devices.map(d =>
+            `<strong>${escapeHtml(d.device_name)}</strong> (${escapeHtml(d.client_ip || "local network")}), ${escapeHtml(modeWords[d.mode] || d.mode || "")}`
         ).join("<br>");
     } else if (infoElem) {
-        infoElem.textContent = "Another technician phone is currently connected.";
+        infoElem.textContent = "Another phone is connected.";
     }
 
     modal.style.display = "flex";
@@ -422,7 +444,7 @@ function retryDeviceConnection() {
 }
 
 async function disconnectDeviceSession() {
-    if (!confirm("Disconnect this phone from the ITMS verification station? This releases the connection slot for another operator.")) return;
+    if (!confirm("Disconnect this phone? Another phone can then connect in its place.")) return;
 
     try {
         await fetch("/api/mobile/disconnect/", {
@@ -432,7 +454,7 @@ async function disconnectDeviceSession() {
         });
     } catch (e) {}
 
-    alert("Device disconnected. You can close this tab or tap 'Check Availability' to reconnect.");
+    alert("This phone is disconnected. Close this page, or open it again to reconnect.");
     location.reload();
 }
 
@@ -458,7 +480,7 @@ function setOnlineStatus(online, latency) {
             if (banner) banner.style.display = "none";
         } else {
             pill.classList.add("offline");
-            text.textContent = MobileState.isBlockedByLimit ? "Station Busy 🔒" : "Offline (Out of Range)";
+            text.textContent = MobileState.isBlockedByLimit ? "Another phone is connected" : "No signal";
             if (banner && !MobileState.isBlockedByLimit) banner.style.display = "flex";
         }
     }
@@ -488,7 +510,7 @@ async function drainOutboxQueue() {
 
     MobileState.syncInProgress = true;
     const btnSync = document.getElementById("btn-sync-now");
-    if (btnSync) btnSync.textContent = "Syncing... ⏳";
+    if (btnSync) btnSync.textContent = "Sending...";
 
     for (const item of pending) {
         if (!MobileState.isOnline || MobileState.isBlockedByLimit) break;
@@ -558,7 +580,7 @@ async function drainOutboxQueue() {
     }
 
     MobileState.syncInProgress = false;
-    if (btnSync) btnSync.textContent = "Sync Now 🔄";
+    if (btnSync) btnSync.textContent = "Send now";
     await refreshOutboxCount();
 }
 
@@ -572,7 +594,7 @@ function manualSyncOutbox(e) {
 function updateUturnBatchIndicator() {
     const indicator = document.getElementById("uturn-batch-indicator");
     if (indicator) {
-        indicator.textContent = `Line / Batch #${MobileState.uturn.batchIndex}`;
+        indicator.textContent = `Walk ${MobileState.uturn.batchIndex}`;
     }
 }
 
@@ -589,11 +611,28 @@ function switchMobileMode(mode) {
     }
     MobileState.mode = mode;
 
-    document.querySelectorAll(".mode-btn").forEach(btn => btn.classList.remove("active"));
+    document.querySelectorAll(".mode-btn").forEach(btn => {
+        btn.classList.remove("active");
+        if (btn.getAttribute("role") === "radio") btn.setAttribute("aria-checked", "false");
+    });
     document.querySelectorAll(".mode-container").forEach(c => {
         c.classList.remove("active");
         c.style.display = "none";
     });
+
+    // Header title, capture style switch and bottom tab follow the mode.
+    const isCapture = (mode === "conveyor" || mode === "uturn");
+    if (isCapture) MobileState.lastCaptureMode = mode;
+    const titleEl = document.getElementById("mc-title");
+    if (titleEl) titleEl.textContent = isCapture ? "Capture" : (mode === "stock" ? "Plate stock" : "Quick install");
+    const seg = document.getElementById("mc-capture-seg");
+    if (seg) seg.hidden = !isCapture;
+    const capTab = document.getElementById("btn-tab-capture");
+    if (capTab) capTab.classList.toggle("active", isCapture);
+    const activeBtn = document.getElementById(`btn-mode-${mode}`);
+    if (activeBtn && activeBtn.getAttribute("role") === "radio") activeBtn.setAttribute("aria-checked", "true");
+    const scroller = document.getElementById("mc-scroll");
+    if (scroller) scroller.scrollTop = 0;
 
     if (mode === "conveyor") {
         const btn = document.getElementById("btn-mode-conveyor");
@@ -638,6 +677,39 @@ function switchMobileMode(mode) {
             loadMobilePendingOrdersList();
         }
     }
+    document.querySelectorAll(".mc-tab").forEach(t => {
+        if (t.classList.contains("active")) t.setAttribute("aria-current", "page");
+        else t.removeAttribute("aria-current");
+    });
+}
+
+// Bottom tab "Capture": back to the capture style used last (bikes come to me, or I walk to the bikes).
+function openCaptureTab() {
+    switchMobileMode(MobileState.lastCaptureMode === "uturn" ? "uturn" : "conveyor");
+}
+
+// Show only the tabs this person may use (capabilities at the active bond). The server enforces every rule.
+async function applyMobileTabAccess() {
+    try {
+        const resp = await fetch("/api/me/capabilities/", { headers: { Accept: "application/json" } });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!data || !data.success || data.enforced === false || data.is_platform_admin) return;
+        const caps = new Set(data.capabilities || []);
+        const tabs = Array.from(document.querySelectorAll(".mc-tab[data-cap]"));
+        const allowed = t => (t.getAttribute("data-cap") || "").split(/\s+/).some(c => caps.has(c));
+        if (!tabs.some(allowed)) return; // never leave the phone with no tabs at all
+        tabs.forEach(t => t.classList.toggle("mc-hidden", !allowed(t)));
+        const current = MobileState.mode;
+        const currentTab = (current === "conveyor" || current === "uturn") ? document.getElementById("btn-tab-capture")
+            : document.getElementById(`btn-mode-${current}`);
+        if (currentTab && currentTab.classList.contains("mc-hidden")) {
+            const first = tabs.find(allowed);
+            if (first) first.click();
+        }
+    } catch (e) {
+        console.debug("Tab access check skipped:", e);
+    }
 }
 
 // ============================================================================
@@ -650,44 +722,20 @@ function setStockSubMode(subMode) {
     const pillReturn = document.getElementById("pill-stock-return");
     const pillAudit = document.getElementById("pill-stock-audit");
 
-    const isDispatch = subMode === "DISPATCH";
-    const isDelivery = subMode === "DELIVERY";
-    const isReturn = subMode === "RETURN";
-    const isAudit = subMode === "AUDIT";
-
-    if (pillDispatch) {
-        pillDispatch.classList.toggle("active", isDispatch);
-        pillDispatch.style.background = isDispatch ? "#0284c7" : "#1e293b";
-        pillDispatch.style.borderColor = isDispatch ? "#38bdf8" : "#475569";
-        pillDispatch.style.color = "#ffffff";
-    }
-    if (pillDelivery) {
-        pillDelivery.classList.toggle("active", isDelivery);
-        pillDelivery.style.background = isDelivery ? "#16a34a" : "#1e293b";
-        pillDelivery.style.borderColor = isDelivery ? "#4ade80" : "#475569";
-        pillDelivery.style.color = "#ffffff";
-    }
-    if (pillReturn) {
-        pillReturn.classList.toggle("active", isReturn);
-        pillReturn.style.background = isReturn ? "#d97706" : "#1e293b";
-        pillReturn.style.borderColor = isReturn ? "#f59e0b" : "#475569";
-        pillReturn.style.color = "#ffffff";
-    }
-    if (pillAudit) {
-        pillAudit.classList.toggle("active", isAudit);
-        pillAudit.style.background = isAudit ? "#7c3aed" : "#1e293b";
-        pillAudit.style.borderColor = isAudit ? "#a78bfa" : "#475569";
-        pillAudit.style.color = "#ffffff";
-    }
+    [[pillDispatch, "DISPATCH"], [pillDelivery, "DELIVERY"], [pillReturn, "RETURN"], [pillAudit, "AUDIT"]].forEach(([pill, key]) => {
+        if (!pill) return;
+        pill.classList.toggle("active", subMode === key);
+        pill.setAttribute("aria-pressed", subMode === key ? "true" : "false");
+    });
 
     const titleMap = {
-        "DISPATCH": "Scanner: Dispatch",
-        "DELIVERY": "Scanner: Delivery",
-        "RETURN": "Scanner: Returns",
-        "AUDIT": "Scanner: Audit",
+        "DISPATCH": "Dispatch to the line",
+        "DELIVERY": "Delivery into stock",
+        "RETURN": "Returns from the line",
+        "AUDIT": "Audit count",
     };
     const titleElem = document.getElementById("stock-target-title");
-    if (titleElem) titleElem.textContent = titleMap[subMode] || "Scanner";
+    if (titleElem) titleElem.textContent = titleMap[subMode] || "Scan plates";
     updateScannerStats();
 }
 
@@ -706,8 +754,8 @@ function updateMobileStockStatusBadge(cleanPlate, stockStatus, category, isBlock
     const insCat = document.getElementById("mobile-ins-cat");
     const insDesc = document.getElementById("mobile-ins-desc");
 
-    const badgeText = stockStatus.badge || (isBlocked ? "🔴 NOT ON STOCK" : "🟢 ON STOCK");
-    const badgeDesc = stockStatus.desc || (isBlocked ? "Not found in warehouse stock. Set physical box aside!" : "Ready in warehouse stock. Clean to dispatch.");
+    const badgeText = stripEmoji(stockStatus.badge || (isBlocked ? "Not on stock" : "On stock"));
+    const badgeDesc = stockStatus.desc || (isBlocked ? "Not in stock. Set the box aside." : "In stock. Ready to take to the line.");
     const statusCode = stockStatus.code || (isBlocked ? "NOT_ON_STOCK" : "ON_STOCK");
 
     // Viewport aim-frame glow classes
@@ -730,32 +778,12 @@ function updateMobileStockStatusBadge(cleanPlate, stockStatus, category, isBlock
     // Viewport Live Badge
     if (liveBadge && statusPill && plateSpan) {
         plateSpan.textContent = cleanPlate;
+        plateSpan.className = "plate" + (category === "PMO" ? " pmo" : "");
         if (catSpan) catSpan.textContent = category || "PSV";
         statusPill.textContent = badgeText;
         if (descDiv) descDiv.textContent = badgeDesc;
 
-        if (isBlocked) {
-            liveBadge.style.background = "rgba(185, 28, 28, 0.96)";
-            liveBadge.style.borderColor = "#ef4444";
-            statusPill.style.background = "#dc2626";
-            statusPill.style.color = "#ffffff";
-        } else if (statusCode === "DISPATCHED") {
-            liveBadge.style.background = "rgba(15, 23, 42, 0.96)";
-            liveBadge.style.borderColor = "#f59e0b";
-            statusPill.style.background = "#d97706";
-            statusPill.style.color = "#ffffff";
-        } else if (statusCode === "ALREADY_INSTALLED") {
-            liveBadge.style.background = "rgba(15, 23, 42, 0.96)";
-            liveBadge.style.borderColor = "#3b82f6";
-            statusPill.style.background = "#2563eb";
-            statusPill.style.color = "#ffffff";
-        } else {
-            liveBadge.style.background = "rgba(15, 23, 42, 0.96)";
-            liveBadge.style.borderColor = "#22c55e";
-            statusPill.style.background = "#16a34a";
-            statusPill.style.color = "#ffffff";
-        }
-        liveBadge.style.color = "#ffffff";
+        liveBadge.classList.toggle("bad", !!isBlocked);
 
         liveBadge.style.display = "block";
         if (window._liveBadgeTimer) clearTimeout(window._liveBadgeTimer);
@@ -767,8 +795,7 @@ function updateMobileStockStatusBadge(cleanPlate, stockStatus, category, isBlock
     // Persistent Inspector Card
     if (insCard && insPlate) {
         insCard.style.display = "block";
-        insCard.style.background = isBlocked ? "rgba(127, 29, 29, 0.28)" : "#161b22";
-        insCard.style.borderColor = isBlocked ? "#ef4444" : "#22c55e";
+        insCard.classList.toggle("bad", !!isBlocked);
         insPlate.textContent = cleanPlate;
         if (insCat) {
             insCat.textContent = category || "PSV";
@@ -790,29 +817,8 @@ function setStockCategory(cat) {
     const btnPmo = document.getElementById("btn-cat-pmo");
     if (btnPsv) btnPsv.classList.toggle("active", cat === "PSV");
     if (btnPmo) btnPmo.classList.toggle("active", cat === "PMO");
-    if (cat === "PSV") {
-        if (btnPsv) {
-            btnPsv.style.background = "#0284c7";
-            btnPsv.style.color = "#ffffff";
-            btnPsv.style.borderColor = "#38bdf8";
-        }
-        if (btnPmo) {
-            btnPmo.style.background = "";
-            btnPmo.style.color = "";
-            btnPmo.style.borderColor = "";
-        }
-    } else {
-        if (btnPmo) {
-            btnPmo.style.background = "#854d0e";
-            btnPmo.style.color = "#ffffff";
-            btnPmo.style.borderColor = "#f59e0b";
-        }
-        if (btnPsv) {
-            btnPsv.style.background = "";
-            btnPsv.style.color = "";
-            btnPsv.style.borderColor = "";
-        }
-    }
+    if (btnPsv) btnPsv.setAttribute("aria-checked", cat === "PSV" ? "true" : "false");
+    if (btnPmo) btnPmo.setAttribute("aria-checked", cat === "PMO" ? "true" : "false");
 }
 
 // ============================================================================
@@ -884,7 +890,7 @@ function resetStockIdleTimer() {
         if (MobileState.stock.isScanning) {
             stopStockCameraScanner();
             if (typeof showMobileToast === "function") {
-                showMobileToast("⏸ Camera paused after 3 minutes idle. Tap Start to resume.", true);
+                showMobileToast("Camera paused after 3 minutes with no scans. Tap Start camera to go on.", true);
             }
         }
     }, 180000);
@@ -909,7 +915,7 @@ async function startStockCameraScanner() {
     const isLocal = (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
     if (!window.isSecureContext && !isLocal) {
         const httpsUrl = `https://${window.location.hostname}:443/mobile/`;
-        if (confirm("Live Camera & QR Scanning require HTTPS for browser security permissions.\n\nWould you like to switch to Secure HTTPS (Port 443) now?\n\n(Note: When prompted by your phone browser, tap 'Advanced' -> 'Proceed').")) {
+        if (confirm("The live camera only works on the secure (https) address.\n\nOpen the secure address now?\n\n(If the phone browser warns you, tap Advanced, then Proceed.)")) {
             window.location.href = httpsUrl;
             return;
         }
@@ -917,17 +923,17 @@ async function startStockCameraScanner() {
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         const httpsUrl = `https://${window.location.hostname}:443/mobile/`;
-        if (confirm("Camera streaming is blocked by your mobile browser over plain HTTP.\n\nTap OK to switch to HTTPS (:443) to unlock your camera.")) {
+        if (confirm("This phone browser blocks the camera on this address.\n\nTap OK to open the secure (https) address.")) {
             window.location.href = httpsUrl;
         } else {
-            alert("Camera access is disabled over HTTP. Please use the manual plate input below or connect via HTTPS.");
+            alert("The camera is off on this address. Type plates in the box below, or open the secure (https) address.");
         }
         return;
     }
 
     try {
         if (btnToggle) {
-            btnToggle.innerHTML = "<span>⏳ Accessing camera...</span>";
+            btnToggle.innerHTML = `<span class="spinner-border"></span><span>Opening camera...</span>`;
             btnToggle.disabled = true;
         }
 
@@ -966,16 +972,16 @@ async function startStockCameraScanner() {
         // Check torch capability
         const track = stream.getVideoTracks()[0];
         if (track && track.getCapabilities && track.getCapabilities().torch) {
-            if (btnTorch) btnTorch.style.display = "inline-block";
+            if (btnTorch) btnTorch.style.display = "inline-flex";
         } else {
             if (btnTorch) btnTorch.style.display = "none";
         }
-        if (btnFlip) btnFlip.style.display = "inline-block";
+        if (btnFlip) btnFlip.style.display = "inline-flex";
 
         if (btnToggle) {
             btnToggle.disabled = false;
-            btnToggle.style.background = "#dc2626";
-            btnToggle.innerHTML = "<span>⏹ Stop Camera Scanner</span>";
+            btnToggle.classList.add("running");
+            btnToggle.innerHTML = `${icon("stop")}<span>Stop camera</span>`;
         }
 
         // Initialize BarcodeDetector if available
@@ -990,22 +996,22 @@ async function startStockCameraScanner() {
         }
 
         startStockScanLoop();
-        showMobileToast("📷 Camera scanner active. Point at plate QR or barcode.");
+        showMobileToast("Camera on. Point it at the plate QR code or barcode.");
     } catch (err) {
         console.error("Camera access error:", err);
         let errorMsg = `Cannot access camera: ${err.message || err.name}.`;
         if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
-            errorMsg = "Camera permission was denied. Please allow camera access in your browser settings (tap the lock icon 🔒 in the address bar).";
+            errorMsg = "Camera permission was refused. Allow the camera in your browser settings (tap the lock next to the address).";
         } else if (err.name === "NotFoundError" || err.name === "DevicesNotFoundError") {
-            errorMsg = "No camera found on this device. You can use the manual plate input below.";
+            errorMsg = "No camera found on this phone. Type plates in the box below.";
         } else if (err.name === "NotReadableError" || err.name === "TrackStartError") {
-            errorMsg = "Camera is currently locked by another tab or app. Please close other camera apps and try again.";
+            errorMsg = "Another app or tab is using the camera. Close it and try again.";
         }
         alert(errorMsg);
         if (btnToggle) {
             btnToggle.disabled = false;
-            btnToggle.style.background = "";
-            btnToggle.innerHTML = "<span>📷 Start Camera Scanner</span>";
+            btnToggle.classList.remove("running");
+            btnToggle.innerHTML = `${icon("scan")}<span>Start camera</span>`;
         }
         MobileState.stock.isScanning = false;
     }
@@ -1046,14 +1052,14 @@ function stopStockCameraScanner() {
     }
     if (btnTorch) {
         btnTorch.style.display = "none";
-        btnTorch.style.background = "#30363d";
+        btnTorch.classList.remove("on");
     }
     if (btnFlip) btnFlip.style.display = "none";
 
     if (btnToggle) {
         btnToggle.disabled = false;
-        btnToggle.style.background = "";
-        btnToggle.innerHTML = "<span>📷 Start Camera Scanner</span>";
+        btnToggle.classList.remove("running");
+        btnToggle.innerHTML = `${icon("scan")}<span>Start camera</span>`;
     }
 }
 
@@ -1080,8 +1086,7 @@ function toggleStockTorch() {
     }).then(() => {
         const btnTorch = document.getElementById("btn-stock-torch");
         if (btnTorch) {
-            btnTorch.style.background = MobileState.stock.torchActive ? "#eab308" : "#30363d";
-            btnTorch.style.color = MobileState.stock.torchActive ? "#000000" : "#e6edf3";
+            btnTorch.classList.toggle("on", MobileState.stock.torchActive);
         }
     }).catch(err => {
         console.warn("Torch error:", err);
@@ -1168,13 +1173,9 @@ function showScanDetectionBanner(text, isError = false) {
     if (liveBadge) {
         if (detectedSpan) detectedSpan.textContent = text;
         if (statusSpan && isError) {
-            statusSpan.textContent = "⚠️ NOTICE";
-            statusSpan.style.background = "#dc2626";
-            statusSpan.style.color = "#ffffff";
+            statusSpan.textContent = "Check this";
         }
-        liveBadge.style.background = isError ? "rgba(220, 38, 38, 0.95)" : "rgba(15, 23, 42, 0.96)";
-        liveBadge.style.borderColor = isError ? "#ef4444" : "#0284c7";
-        liveBadge.style.color = "#ffffff";
+        liveBadge.classList.toggle("bad", !!isError);
         liveBadge.style.display = "block";
         if (window._liveBadgeTimer) clearTimeout(window._liveBadgeTimer);
         window._liveBadgeTimer = setTimeout(() => {
@@ -1194,7 +1195,7 @@ async function handleStockBarcodeDetected(rawCode) {
     resetStockIdleTimer();
 
     const hintElem = document.getElementById("stock-scan-hint");
-    if (hintElem) hintElem.textContent = "⏳ Processing scan... Please wait";
+    if (hintElem) hintElem.textContent = "Checking the plate...";
 
     try {
         const now = Date.now();
@@ -1212,20 +1213,20 @@ async function handleStockBarcodeDetected(rawCode) {
         // 2. Duplicate Detection:
         if (isAlreadySynced) {
             MobileState.stock.recentScansCooldown.set(cleanPlate, now);
-            showScanDetectionBanner(`DUPLICATE: ${cleanPlate}`, true);
+            showScanDetectionBanner(`${cleanPlate} already scanned`, true);
             playScanBeep(false);
             if (navigator.vibrate) navigator.vibrate([140, 70, 140]);
-            showMobileToast(`⚠️ Plate ${cleanPlate} already processed & synced!`, true);
+            showMobileToast(`${cleanPlate} was already scanned and saved.`, true);
             return;
         }
 
         // Debounce blocked alert if scanned within 5 seconds
         if (isOutboundDispatch && isBlocked && (now - lastSeen < 5000)) {
             MobileState.stock.recentScansCooldown.set(cleanPlate, now);
-            showScanDetectionBanner(`NOT ON STOCK: ${cleanPlate}`, true);
+            showScanDetectionBanner(`${cleanPlate} not on stock`, true);
             playScanBeep(false);
             if (navigator.vibrate) navigator.vibrate([140, 70, 140]);
-            showMobileToast(`⚠️ Plate ${cleanPlate} is NOT ON STOCK! (Set aside)`, true);
+            showMobileToast(`${cleanPlate} is not on stock. Set the box aside.`, true);
             return;
         }
 
@@ -1236,7 +1237,7 @@ async function handleStockBarcodeDetected(rawCode) {
         // 3. Mode Handling:
         if (isOutboundDispatch) {
             // DISPATCH: Requires Stock Inspection Check first!
-            updateMobileStockStatusBadge(cleanPlate, { badge: "⏳ CHECKING...", desc: "Verifying warehouse stock profile...", code: "CHECKING" }, category, false);
+            updateMobileStockStatusBadge(cleanPlate, { badge: "Checking", desc: "Checking the stock...", code: "CHECKING" }, category, false);
 
             try {
                 const inspectRes = await fetch(`/api/stock/inspect/?plate=${encodeURIComponent(cleanPlate)}&date_suffix=${encodeURIComponent(suffix)}&check_itms_live=true`);
@@ -1255,23 +1256,23 @@ async function handleStockBarcodeDetected(rawCode) {
                         if (!MobileState.stock.blockedPlates.includes(cleanPlate)) {
                             MobileState.stock.blockedPlates.push(cleanPlate);
                         }
-                        updateMobileStockStatusBadge(cleanPlate, { badge: "🔴 NOT ON STOCK", desc: "Not found in warehouse stock. Set physical box aside!", code: "NOT_ON_STOCK" }, category, true);
+                        updateMobileStockStatusBadge(cleanPlate, { badge: "Not on stock", desc: "Not in stock. Set the box aside.", code: "NOT_ON_STOCK" }, category, true);
 
                         MobileState.stock.scanHistory.unshift({
                             plate: cleanPlate,
                             category: category,
                             status: "NOT_ON_STOCK",
-                            statusBadge: "🔴 Not On Stock",
+                            statusBadge: "Not on stock",
                             badgeClass: "badge-red",
                             timestamp: now,
-                            desc: "Not found in warehouse stock. Set physical box aside!"
+                            desc: "Not in stock. Set the box aside."
                         });
 
                         saveStockQueueToStorage();
                         renderBlockedPlatesTray();
                         renderStockActivityFeed();
                         updateScannerStats();
-                        showMobileToast(`🚫 Plate ${cleanPlate} NOT ON STOCK! Set physical box aside!`, true);
+                        showMobileToast(`${cleanPlate} is not on stock. Set the box aside.`, true);
                         return;
                     }
 
@@ -1307,23 +1308,23 @@ async function handleStockBarcodeDetected(rawCode) {
                     MobileState.stock.syncedSessionPlates.add(cleanPlate);
                     MobileState.stock.blockedPlates = MobileState.stock.blockedPlates.filter(p => p !== cleanPlate);
 
-                    updateMobileStockStatusBadge(cleanPlate, { badge: "🟢 DISPATCHED", desc: "Dispatched to line", code: "DISPATCHED" }, category, false);
+                    updateMobileStockStatusBadge(cleanPlate, { badge: "Taken to the line", desc: "Taken to the line", code: "DISPATCHED" }, category, false);
 
                     MobileState.stock.scanHistory.unshift({
                         plate: cleanPlate,
                         category: category,
                         status: "DISPATCHED",
-                        statusBadge: "🟢 Dispatched",
+                        statusBadge: "Taken to the line",
                         badgeClass: "badge-green",
                         timestamp: now,
-                        desc: "Dispatched to line"
+                        desc: "Taken to the line"
                     });
 
                     saveStockQueueToStorage();
                     renderBlockedPlatesTray();
                     renderStockActivityFeed();
                     updateScannerStats();
-                    showMobileToast(`✓ Dispatched ${cleanPlate}`);
+                    showMobileToast(`${cleanPlate} taken to the line`);
                 } else {
                     // Server rejection
                     const blocked = dispatchData.rejected_not_on_stock || dispatchData.blocked_plates || [];
@@ -1335,23 +1336,23 @@ async function handleStockBarcodeDetected(rawCode) {
                         });
                         playScanBeep(false);
                         if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-                        updateMobileStockStatusBadge(cleanPlate, { badge: "🔴 NOT ON STOCK", desc: "Rejected: not on stock", code: "NOT_ON_STOCK" }, category, true);
+                        updateMobileStockStatusBadge(cleanPlate, { badge: "Not on stock", desc: "Refused: not on stock", code: "NOT_ON_STOCK" }, category, true);
 
                         MobileState.stock.scanHistory.unshift({
                             plate: cleanPlate,
                             category: category,
                             status: "NOT_ON_STOCK",
-                            statusBadge: "🔴 Not On Stock",
+                            statusBadge: "Not on stock",
                             badgeClass: "badge-red",
                             timestamp: now,
-                            desc: "Server rejected: not on stock"
+                            desc: "Refused: not on stock"
                         });
 
                         saveStockQueueToStorage();
                         renderBlockedPlatesTray();
                         renderStockActivityFeed();
                         updateScannerStats();
-                        showMobileToast(`🚫 BLOCKED: Plate ${cleanPlate} NOT ON STOCK! Set box aside!`, true);
+                        showMobileToast(`${cleanPlate} is not on stock. Set the box aside.`, true);
                     } else {
                         playScanBeep(false);
                         showMobileToast(dispatchData.error || "Dispatch failed", true);
@@ -1359,7 +1360,7 @@ async function handleStockBarcodeDetected(rawCode) {
                 }
             } catch (err) {
                 playScanBeep(false);
-                showMobileToast(`Connection offline: ${err.message}`, true);
+                showMobileToast(`No connection: ${err.message}`, true);
             }
 
         } else {
@@ -1407,8 +1408,8 @@ async function handleStockBarcodeDetected(rawCode) {
 
                     MobileState.stock.syncedSessionPlates.add(cleanPlate);
 
-                    const statusLabel = MobileState.stock.subMode === "DELIVERY" ? "🟢 Delivered" : MobileState.stock.subMode === "RETURN" ? "↩️ Returned" : "🔒 Audited";
-                    updateMobileStockStatusBadge(cleanPlate, { badge: statusLabel, desc: `${MobileState.stock.subMode} recorded` }, category, false);
+                    const statusLabel = MobileState.stock.subMode === "DELIVERY" ? "Received" : MobileState.stock.subMode === "RETURN" ? "Returned" : "Counted";
+                    updateMobileStockStatusBadge(cleanPlate, { badge: statusLabel, desc: `${statusLabel} and saved` }, category, false);
 
                     MobileState.stock.scanHistory.unshift({
                         plate: cleanPlate,
@@ -1417,20 +1418,20 @@ async function handleStockBarcodeDetected(rawCode) {
                         statusBadge: statusLabel,
                         badgeClass: "badge-green",
                         timestamp: now,
-                        desc: `${MobileState.stock.subMode} recorded`
+                        desc: `${statusLabel} and saved`
                     });
 
                     saveStockQueueToStorage();
                     renderStockActivityFeed();
                     updateScannerStats();
-                    showMobileToast(`✓ ${MobileState.stock.subMode}: ${cleanPlate}`);
+                    showMobileToast(`${cleanPlate}: ${statusLabel.toLowerCase()}`);
                 } else {
                     playScanBeep(false);
                     showMobileToast(data.error || "Operation failed", true);
                 }
             } catch (err) {
                 playScanBeep(false);
-                showMobileToast(`Connection offline: ${err.message}`, true);
+                showMobileToast(`No connection: ${err.message}`, true);
             }
         }
     } finally {
@@ -1439,7 +1440,7 @@ async function handleStockBarcodeDetected(rawCode) {
             MobileState.stock.isProcessingScan = false;
             const hintElem = document.getElementById("stock-scan-hint");
             if (hintElem && MobileState.stock.isScanning) {
-                hintElem.textContent = "Aim at plate QR or barcode";
+                hintElem.textContent = "Point at the plate QR code or barcode";
             }
         }, 600);
     }
@@ -1469,13 +1470,15 @@ function updateScannerStats() {
     if (scannedElem) scannedElem.textContent = scannedCount;
     if (dispatchedElem) dispatchedElem.textContent = dispatchedCount;
     if (blockedElem) blockedElem.textContent = blockedCount;
+    const blockedCard = document.getElementById("stat-blocked-card");
+    if (blockedCard) blockedCard.classList.toggle("has-blocked", blockedCount > 0);
 
     if (labelElem) {
         const map = {
-            "DISPATCH": "Dispatched",
-            "DELIVERY": "Delivered",
+            "DISPATCH": "To the line",
+            "DELIVERY": "Received",
             "RETURN": "Returned",
-            "AUDIT": "Audited",
+            "AUDIT": "Counted",
         };
         labelElem.textContent = map[MobileState.stock.subMode] || "Processed";
     }
@@ -1490,24 +1493,19 @@ function renderStockActivityFeed() {
     if (countElem) countElem.textContent = history.length;
 
     if (history.length === 0) {
-        listElem.innerHTML = `<div style="color:#64748b; text-align:center; padding:16px; font-size:0.8rem;">No plates scanned yet. Point camera at plate or type above.</div>`;
+        listElem.innerHTML = `<div class="activity-empty">No plates scanned yet. Start the camera or type a plate.</div>`;
         return;
     }
 
     listElem.innerHTML = history.slice(0, 30).map((item) => {
         const isBlocked = item.status === "NOT_ON_STOCK";
-        const badgeColor = isBlocked ? "#ef4444" : "#10b981";
-        const badgeBg = isBlocked ? "rgba(239, 68, 68, 0.15)" : "rgba(16, 185, 129, 0.15)";
-        const timeStr = item.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : "";
-
+        const timeStr = item.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "";
+        const plateCls = item.category === "PMO" ? "plate pmo" : "plate";
         return `
-            <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border-bottom:1px solid #1e293b; background:${isBlocked ? 'rgba(239,68,68,0.06)' : 'transparent'};">
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <span style="font-family:monospace; font-weight:900; color:#ffffff; font-size:1.05rem; letter-spacing:0.5px;">${item.plate}</span>
-                    <span class="badge ${item.category === 'PMO' ? 'badge-yellow' : 'badge-muted'}" style="font-size:0.68rem; padding:2px 6px;">${item.category}</span>
-                    <span class="badge" style="background:${badgeBg}; color:${badgeColor}; border:1px solid ${badgeColor}; font-size:0.7rem; font-weight:800; padding:2px 6px;">${item.statusBadge}</span>
-                </div>
-                <span style="font-size:0.7rem; color:#64748b;">${timeStr}</span>
+            <div class="activity-row${isBlocked ? " bad" : ""}">
+                <span class="${plateCls}${isBlocked ? " bad" : ""}">${escapeHtml(item.plate)}</span>
+                <span class="activity-status">${escapeHtml(stripEmoji(item.statusBadge))}</span>
+                <span class="activity-time tnum">${timeStr}</span>
             </div>
         `;
     }).join("");
@@ -1515,13 +1513,13 @@ function renderStockActivityFeed() {
 
 function clearStockActivityHistory() {
     if ((MobileState.stock.scanHistory || []).length === 0 && (MobileState.stock.syncedSessionPlates || []).size === 0) return;
-    if (confirm("Clear recent scan history and counters?")) {
+    if (confirm("Clear the recent scans list and the counts on this phone?")) {
         MobileState.stock.scanHistory = [];
         MobileState.stock.syncedSessionPlates.clear();
         saveStockQueueToStorage();
         renderStockActivityFeed();
         updateScannerStats();
-        showMobileToast("Scan activity cleared.");
+        showMobileToast("Recent scans cleared.");
     }
 }
 
@@ -1539,7 +1537,7 @@ function toggleBlockedDrawer() {
         tray.style.display = "block";
         tray.scrollIntoView({ behavior: "smooth", block: "nearest" });
     } else {
-        showMobileToast("No blocked plates. All scanned items are on stock!");
+        showMobileToast("Nothing is waiting: every scanned plate is on stock.");
     }
 }
 
@@ -1607,9 +1605,9 @@ async function syncBlockedPlatesWithServer(recheckLive = false) {
                 const banner = document.getElementById("mobile-resolved-banner");
                 if (banner) {
                     banner.style.display = "block";
-                    banner.textContent = `✅ Now Available on Stock: ${resolved.join(", ")}`;
+                    banner.textContent = `Now on stock: ${resolved.join(", ")}`;
                 }
-                showMobileToast(`✅ ${resolved.length} kit(s) now AVAILABLE ON STOCK: ${resolved.join(", ")}!`);
+                showMobileToast(`${resolved.length} now on stock: ${resolved.join(", ")}`);
             }
             MobileState.stock.blockedPlates = data.blocked_plates.filter(Boolean);
             saveStockQueueToStorage();
@@ -1625,14 +1623,14 @@ async function recheckMobileBlockedPlates() {
     const btn = document.getElementById("btn-mobile-recheck-blocked");
     if (btn) {
         btn.disabled = true;
-        btn.textContent = "⏳ Checking...";
+        btn.textContent = "Checking...";
     }
     try {
         await syncBlockedPlatesWithServer(true);
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.textContent = "🔄 Re-Check";
+            btn.textContent = "Check again";
         }
     }
 }
@@ -1656,17 +1654,18 @@ function renderBlockedPlatesTray() {
     listElem.replaceChildren();
     blocked.forEach((p) => {
         const item = document.createElement("div");
-        item.style.cssText = "display:inline-flex; align-items:center; gap:6px; background:#450a0a; border:1px solid #ef4444; border-radius:6px; padding:4px 8px;";
+        item.className = "blocked-chip";
 
         const span = document.createElement("span");
-        span.style.cssText = "font-weight:900; color:#fecaca; font-size:0.85rem;";
-        span.textContent = `🔴 ${p}`;
+        span.className = "plate bad";
+        span.textContent = p;
 
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.style.cssText = "background:none; border:none; color:#f87171; cursor:pointer; font-weight:bold; font-size:0.85rem; padding:0 2px;";
-        btn.title = "Dismiss";
-        btn.textContent = "✕";
+        btn.className = "blocked-chip-x";
+        btn.title = `Remove ${p} from this list`;
+        btn.setAttribute("aria-label", `Remove ${p} from this list`);
+        btn.innerHTML = icon("no");
         btn.addEventListener("click", () => dismissBlockedPlate(p));
 
         item.appendChild(span);
@@ -1685,22 +1684,22 @@ function renderStockQueueList() {}
 function shareBlockedPlatesWhatsApp() {
     const blocked = MobileState.stock.blockedPlates;
     if (blocked.length === 0) {
-        showMobileToast("No blocked plates recorded.", true);
+        showMobileToast("No plates are waiting.", true);
         return;
     }
     const lines = [
-        "⚠️ *ITMS WAREHOUSE STOCK TRANSFER REQUEST*",
+        "*Stock transfer request*",
         `Facility: AGM SPIRO`,
         `Shift: ${new Date().toLocaleDateString()}`,
-        `Total Kits Blocked: ${blocked.length}`,
+        `Plates not on stock: ${blocked.length}`,
         "",
-        "*Plates Not on Stock (Physical Boxes Set Aside):*",
+        "*Plates not on stock (boxes set aside):*",
         ...blocked.map((p, i) => `${i + 1}. ${p}`),
         "",
-        "*Bulk Plates:*",
+        "*All plates:*",
         blocked.join(" "),
         "",
-        "_Please transfer these kits into warehouse stock in ITMS._"
+        "_Please move these kits into warehouse stock in ITMS._"
     ];
     const text = lines.join("\n");
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
@@ -1802,8 +1801,7 @@ async function handleNativeFileCaptured(inputElem, orientation) {
     }
 
     if (statusTag) {
-        statusTag.textContent = "Captured ✓";
-        statusTag.style.color = "var(--ug-green)";
+        statusTag.textContent = "Taken";
     }
 
     if (card) {
@@ -1919,17 +1917,17 @@ function showQualityWarning(report, orientation) {
     const desc = document.getElementById("quality-warn-desc");
 
     if (report.is_blurry) {
-        if (title) title.textContent = "⚠️ Photo Out of Focus / Blurry";
-        if (score) score.textContent = `Sharpness: ${report.sharpness_score} / 100`;
-        if (desc) desc.textContent = "The camera was shaking or plate was out of focus. Clear characters are required for ITMS verification.";
+        if (title) title.textContent = "Photo is blurry";
+        if (score) score.textContent = `Sharpness ${report.sharpness_score} of 100`;
+        if (desc) desc.textContent = "The camera moved or the plate was out of focus. The plate letters must be clear for ITMS.";
     } else if (report.is_underexposed) {
-        if (title) title.textContent = "⚠️ Photo Too Dark";
-        if (score) score.textContent = "Underexposed";
-        if (desc) desc.textContent = "Insufficient light on plate. Turn on flash or use workshop lighting.";
+        if (title) title.textContent = "Photo is too dark";
+        if (score) score.textContent = "Not enough light";
+        if (desc) desc.textContent = "There is not enough light on the plate. Turn on the flash or use the workshop lights.";
     } else if (report.is_overexposed) {
-        if (title) title.textContent = "⚠️ Severe Glare on Plate";
-        if (score) score.textContent = "Overexposed";
-        if (desc) desc.textContent = "Direct light reflection prevents reading the plate. Adjust camera angle slightly.";
+        if (title) title.textContent = "Glare on the plate";
+        if (score) score.textContent = "Too much light";
+        if (desc) desc.textContent = "Light reflects off the plate so it cannot be read. Hold the phone at a slightly different angle.";
     }
 
     card.style.display = "flex";
@@ -1963,7 +1961,7 @@ function inspectConveyorPhoto(e, orientation) {
     const url = isFront ? MobileState.conveyor.frontUrl : MobileState.conveyor.rearUrl;
     if (!url) return;
 
-    openPhotoInspector(orientation, url, `Motorcycle #${MobileState.conveyor.sequence} &bull; ${orientation}`);
+    openPhotoInspector(orientation, url, `Bike ${MobileState.conveyor.sequence}, ${orientation === "FRONT" ? "front" : "rear"}`);
 }
 
 function handlePreviewCardClick(orientation) {
@@ -2013,7 +2011,7 @@ async function openPhotoInspector(orientation, url, customTitle, context = null)
     if (img) img.src = activeSrc;
     if (title) {
         const titleSpan = title.querySelector("span") || title;
-        titleSpan.innerHTML = customTitle || `${orientation} Photo`;
+        titleSpan.textContent = customTitle || `${orientation === "FRONT" ? "Front" : "Rear"} photo`;
     }
 
     // Build sequential navigation list
@@ -2035,7 +2033,7 @@ async function openPhotoInspector(orientation, url, customTitle, context = null)
                 orientation: "FRONT",
                 url: MobileState.conveyor.frontUrl,
                 blob: MobileState.conveyor.frontBlob,
-                title: `Motorcycle #${MobileState.conveyor.sequence} • FRONT`
+                title: `Bike ${MobileState.conveyor.sequence}, front`
             });
         }
         if (MobileState.conveyor.rearUrl || MobileState.conveyor.rearBlob) {
@@ -2044,7 +2042,7 @@ async function openPhotoInspector(orientation, url, customTitle, context = null)
                 orientation: "REAR",
                 url: MobileState.conveyor.rearUrl,
                 blob: MobileState.conveyor.rearBlob,
-                title: `Motorcycle #${MobileState.conveyor.sequence} • REAR`
+                title: `Bike ${MobileState.conveyor.sequence}, rear`
             });
         }
         currentIdx = list.findIndex(item => item.orientation === orientation);
@@ -2055,7 +2053,7 @@ async function openPhotoInspector(orientation, url, customTitle, context = null)
 
     if (counter) {
         if (list.length > 0 && currentIdx !== -1) {
-            counter.textContent = `(${currentIdx + 1} of ${list.length})`;
+            counter.textContent = `${currentIdx + 1} of ${list.length}`;
         } else {
             counter.textContent = "";
         }
@@ -2064,23 +2062,21 @@ async function openPhotoInspector(orientation, url, customTitle, context = null)
     if (prevBtn) {
         prevBtn.style.display = (list.length > 1) ? "flex" : "none";
         prevBtn.disabled = (currentIdx <= 0);
-        prevBtn.style.opacity = (currentIdx <= 0) ? "0.3" : "1";
     }
     if (nextBtn) {
         nextBtn.style.display = (list.length > 1) ? "flex" : "none";
         nextBtn.disabled = (currentIdx >= list.length - 1);
-        nextBtn.style.opacity = (currentIdx >= list.length - 1) ? "0.3" : "1";
     }
 
     const report = MobileState.activeQualityReport;
     if (report) {
-        if (sharpText) sharpText.textContent = `Sharpness: ${report.sharpness_score} (${report.sharpness_label || 'Analyzed'})`;
-        if (expText) expText.textContent = `Lighting: ${report.exposure_label || 'Normal'}`;
+        if (sharpText) sharpText.textContent = `Sharpness ${report.sharpness_score}${report.is_blurry ? ", blurry" : ", clear"}`;
+        if (expText) expText.textContent = report.is_underexposed ? "Too dark" : report.is_overexposed ? "Glare" : "Light is fine";
         if (sharpPill) sharpPill.className = `metric-pill ${report.is_blurry ? 'critical' : 'good'}`;
         if (expPill) expPill.className = `metric-pill ${report.is_underexposed || report.is_overexposed ? 'warning' : 'good'}`;
     } else {
-        if (sharpText) sharpText.textContent = "Sharpness: Focused ✓";
-        if (expText) expText.textContent = "Lighting: Balanced ✓";
+        if (sharpText) sharpText.textContent = "Sharp";
+        if (expText) expText.textContent = "Light is fine";
         if (sharpPill) sharpPill.className = "metric-pill good";
         if (expPill) expPill.className = "metric-pill good";
     }
@@ -2088,9 +2084,9 @@ async function openPhotoInspector(orientation, url, customTitle, context = null)
     const btnRetake = document.getElementById("lightbox-btn-retake");
     if (btnRetake) {
         if (context && context.mode === "uturn" && context.seqNum) {
-            btnRetake.innerHTML = `📸 Replace ${context.orientation} #${context.seqNum}`;
+            btnRetake.textContent = `Take ${context.orientation === "FRONT" ? "front" : "rear"} ${context.seqNum} again`;
         } else {
-            btnRetake.innerHTML = `📸 Retake Photo`;
+            btnRetake.textContent = "Take it again";
         }
     }
 
@@ -2122,7 +2118,7 @@ async function navigatePhotoInspector(direction) {
         await openPhotoInspector(item.orientation, url, item.title, { mode: "conveyor", orientation: item.orientation });
     } else {
         let itemUrl = item.url || null;
-        const title = item.title || `U-Turn ${item.orientation} #${item.seqNum}`;
+        const title = item.title || walkPhotoTitle(item.orientation, item.seqNum);
         const targetTile = item.tileElement || document.querySelector(`.mini-tile[data-orientation="${item.orientation}"][data-seq-num="${item.seqNum}"]`);
         const ctx = {
             mode: "uturn",
@@ -2155,7 +2151,7 @@ function handleLightboxRetake() {
     } else {
         if (ctx && ctx.mode === "uturn") {
             MobileState.uturn.replacingTile = { ...ctx };
-            showMobileToast(`📸 Retaking ${ctx.orientation} #${ctx.seqNum}...`);
+            showMobileToast(`Taking ${ctx.orientation === "FRONT" ? "front" : "rear"} ${ctx.seqNum} again`);
         }
         triggerUturnCapture();
     }
@@ -2164,7 +2160,7 @@ function handleLightboxRetake() {
 function updateConveyorStepper() {
     const bikeLabel = document.getElementById("conveyor-bike-label");
     if (bikeLabel) {
-        bikeLabel.textContent = `Motorcycle #${MobileState.conveyor.sequence}`;
+        bikeLabel.textContent = `Bike ${MobileState.conveyor.sequence}`;
     }
 
     const hasFront = !!MobileState.conveyor.frontBlob;
@@ -2174,13 +2170,13 @@ function updateConveyorStepper() {
     const progressBadge = document.getElementById("badge-pair-progress");
     if (progressBadge) {
         if (capturedCount === 0) {
-            progressBadge.textContent = "0 of 2 Captured";
+            progressBadge.textContent = "0 of 2 taken";
             progressBadge.className = "badge badge-yellow";
         } else if (capturedCount === 1) {
-            progressBadge.textContent = "1 of 2 Captured";
+            progressBadge.textContent = "1 of 2 taken";
             progressBadge.className = "badge badge-yellow";
         } else {
-            progressBadge.textContent = "Pair Complete ✓";
+            progressBadge.textContent = "Both taken";
             progressBadge.className = "badge badge-green";
         }
     }
@@ -2195,11 +2191,11 @@ function updateConveyorStepper() {
         if (hasFront) {
             pillFront.classList.remove("active");
             pillFront.classList.add("completed");
-            checkFront.textContent = "✓";
+            checkFront.innerHTML = icon("yes");
         } else {
             pillFront.classList.add("active");
             pillFront.classList.remove("completed");
-            checkFront.textContent = "⭕";
+            checkFront.innerHTML = "";
         }
     }
 
@@ -2207,14 +2203,14 @@ function updateConveyorStepper() {
         if (hasRear) {
             pillRear.classList.remove("active");
             pillRear.classList.add("completed");
-            checkRear.textContent = "✓";
+            checkRear.innerHTML = icon("yes");
         } else if (hasFront) {
             pillRear.classList.add("active");
             pillRear.classList.remove("completed");
-            checkRear.textContent = "⭕";
+            checkRear.innerHTML = "";
         } else {
             pillRear.classList.remove("active", "completed");
-            checkRear.textContent = "⭕";
+            checkRear.innerHTML = "";
         }
     }
 
@@ -2228,21 +2224,27 @@ function updateConveyorStepper() {
         btnSmart.classList.remove("shutter-step-front", "shutter-step-rear", "shutter-step-complete");
         if (!hasFront) {
             btnSmart.classList.add("shutter-step-front");
-            if (smartIcon) smartIcon.textContent = "📸";
-            if (smartTitle) smartTitle.textContent = "Snap Front";
+            if (smartIcon) smartIcon.innerHTML = icon("camera");
+            if (smartTitle) smartTitle.textContent = "Take front photo";
             if (smartSub) smartSub.textContent = "";
         } else if (!hasRear) {
             btnSmart.classList.add("shutter-step-rear");
-            if (smartIcon) smartIcon.textContent = "📸";
-            if (smartTitle) smartTitle.textContent = "Snap Rear";
+            if (smartIcon) smartIcon.innerHTML = icon("camera");
+            if (smartTitle) smartTitle.textContent = "Take rear photo";
             if (smartSub) smartSub.textContent = "";
         } else {
             btnSmart.classList.add("shutter-step-complete");
-            if (smartIcon) smartIcon.textContent = "✓";
-            if (smartTitle) smartTitle.textContent = "Pair Complete ✓ (Advance)";
+            if (smartIcon) smartIcon.innerHTML = icon("chevron-right");
+            if (smartTitle) smartTitle.textContent = "Both done. Next bike";
             if (smartSub) smartSub.textContent = "";
         }
     }
+
+    // Which photo box is next, and the "Bike N / Step x of 2" line
+    const cardFront = document.getElementById("card-front");
+    const cardRear = document.getElementById("card-rear");
+    if (cardFront) cardFront.classList.toggle("is-next", !hasFront);
+    if (cardRear) cardRear.classList.toggle("is-next", hasFront && !hasRear);
 
     // Advance to next bike button
     const btnNext = document.getElementById("btn-next-bike");
@@ -2275,7 +2277,7 @@ function advanceToNextBike() {
     const hasRear = !!MobileState.conveyor.rearBlob;
 
     if (!hasFront || !hasRear) {
-        alert("Please capture both Front and Rear photos before advancing to the next motorcycle.");
+        alert("Take both the front and the rear photo before moving to the next bike.");
         return;
     }
 
@@ -2298,7 +2300,7 @@ function advanceToNextBike() {
 
         if (previewImg) { previewImg.src = ""; previewImg.style.display = "none"; }
         if (placeholder) { placeholder.style.display = "block"; }
-        if (statusTag) { statusTag.textContent = "Empty"; statusTag.style.color = ""; }
+        if (statusTag) { statusTag.textContent = "Not taken"; }
         if (card) { card.classList.remove("completed", "has-quality-warning"); }
         if (btnView) { btnView.style.display = "none"; }
     });
@@ -2316,6 +2318,10 @@ function advanceToNextBike() {
 // ============================================================================
 // MODE 2: Off-Conveyor (U-Turn Yard Walk) Actions & State Management
 // ============================================================================
+
+function walkPhotoTitle(orientation, seqNum) {
+    return `Walk photo: ${orientation === "FRONT" ? "front" : "rear"} ${seqNum}`;
+}
 
 function handleUturnShutterClick() {
     // If starting a fresh walk batch and direction not selected, prompt user
@@ -2348,13 +2354,13 @@ function chooseStartLegAndCapture(orientation) {
     updateUturnShutterCounter();
     saveUturnSessionState();
 
-    showMobileToast(`🔒 Starting with ${clean === "REAR" ? "REARS" : "FRONTS"}`);
+    showMobileToast(`Starting with the ${clean === "REAR" ? "rears" : "fronts"}`);
     triggerUturnCapture();
 }
 
 function setUturnStartLeg(orientation) {
     if (MobileState.uturn.totalPhotos > 0) {
-        showMobileToast("🔒 Start direction is locked once photos have been snapped in this batch!", true);
+        showMobileToast("The starting side cannot change once this walk has photos.", true);
         return;
     }
     const clean = orientation.toUpperCase() === "FRONT" ? "FRONT" : "REAR";
@@ -2414,34 +2420,34 @@ function applyUturnPhaseUI(phase) {
 
     if (MobileState.uturn.totalPhotos === 0 && !MobileState.uturn.startLegChosen) {
         if (guidanceBar) guidanceBar.className = "uturn-guidance-bar";
-        if (guidanceIcon) guidanceIcon.textContent = "🚶";
-        if (instruction) instruction.innerHTML = "Tap Take Photo to choose starting side and begin.";
+        if (guidanceIcon) guidanceIcon.innerHTML = icon("info");
+        if (instruction) instruction.textContent = "Tap Take photo, then choose which side you start with.";
         if (turnaroundCallout) turnaroundCallout.style.display = "none";
         if (returnMatchBanner) returnMatchBanner.style.display = "none";
     } else if (!isOutbound) {
         if (guidanceBar) guidanceBar.className = "uturn-guidance-bar return-mode";
-        if (guidanceIcon) guidanceIcon.textContent = "↩️";
-        const returnLegName = (phase === "REAR") ? "REARS" : "FRONTS";
-        if (instruction) instruction.innerHTML = `Walking back: snap all <strong>${returnLegName}</strong>.`;
+        if (guidanceIcon) guidanceIcon.innerHTML = icon("swap");
+        const returnLegName = (phase === "REAR") ? "rears" : "fronts";
+        if (instruction) instruction.innerHTML = `Walking back: take all the <strong>${returnLegName}</strong>, in the same order.`;
 
         if (turnaroundCallout) turnaroundCallout.style.display = "none";
         if (returnMatchBanner) returnMatchBanner.style.display = "flex";
         const returnLegBtn = document.querySelector(".btn-switch-back");
         if (returnLegBtn) {
-            returnLegBtn.textContent = `↩️ Switch back to ${startLeg === "REAR" ? "Rears" : "Fronts"}`;
+            returnLegBtn.textContent = `Switch back to ${startLeg === "REAR" ? "rears" : "fronts"}`;
         }
     } else {
         if (guidanceBar) guidanceBar.className = "uturn-guidance-bar";
-        if (guidanceIcon) guidanceIcon.textContent = "🚶";
-        const outboundLegName = (phase === "REAR") ? "REARS" : "FRONTS";
-        if (instruction) instruction.innerHTML = `Walking out: snap all <strong>${outboundLegName}</strong>.`;
+        if (guidanceIcon) guidanceIcon.innerHTML = icon("info");
+        const outboundLegName = (phase === "REAR") ? "rears" : "fronts";
+        if (instruction) instruction.innerHTML = `Walking out: take all the <strong>${outboundLegName}</strong>.`;
 
         if (returnMatchBanner) returnMatchBanner.style.display = "none";
         if (turnaroundCallout) {
             turnaroundCallout.style.display = (outboundCount > 0) ? "flex" : "none";
             const turnaroundLabel = document.getElementById("turnaround-btn-label");
             if (turnaroundLabel) {
-                turnaroundLabel.textContent = `Turn Around ➔ Switch to ${phase === "REAR" ? "Fronts" : "Rears"}`;
+                turnaroundLabel.textContent = `Turn around: start the ${phase === "REAR" ? "fronts" : "rears"}`;
             }
         }
     }
@@ -2456,13 +2462,13 @@ function applyUturnPhaseUI(phase) {
             shutter.classList.add("shutter-step-rear");
         }
     }
-    if (shutterIcon) shutterIcon.textContent = "📸";
+    if (shutterIcon) shutterIcon.innerHTML = icon("camera");
     if (shutterText) {
         if (MobileState.uturn.totalPhotos === 0 && !MobileState.uturn.startLegChosen) {
-            shutterText.textContent = "Take Photo";
+            shutterText.textContent = "Take photo";
         } else {
             const count = (phase === "REAR") ? MobileState.uturn.rearCount : MobileState.uturn.frontCount;
-            const newLabel = `Snap ${phase === "REAR" ? "Rear" : "Front"} #${count + 1}`;
+            const newLabel = `Take ${phase === "REAR" ? "rear" : "front"} ${count + 1}`;
             shutterText.textContent = newLabel;
             if (shutter) shutter.setAttribute("title", newLabel);
         }
@@ -2524,7 +2530,7 @@ async function loadUturnSessionFromStorage() {
         restoreUturnPreviewTiles(saved.recentTiles);
 
         // Notify user of seamless session restoration
-        showMobileToast(`↩️ Resumed Walk: Batch #${MobileState.uturn.batchIndex} (${MobileState.uturn.rearCount} Rears, ${MobileState.uturn.frontCount} Fronts)`);
+        showMobileToast(`Walk ${MobileState.uturn.batchIndex} picked up again: ${MobileState.uturn.rearCount} rears, ${MobileState.uturn.frontCount} fronts`);
 
         // Verify with server in background
         void verifyUturnSessionWithServer(saved.walkSessionId);
@@ -2551,7 +2557,7 @@ function restoreUturnPreviewTiles(tiles) {
         tile.dataset.seqNum = t.seqNum;
         if (t.id) tile.dataset.id = t.id;
         tile.onclick = () => {
-            openPhotoInspector(t.orientation, null, `U-Turn ${t.orientation} #${t.seqNum}`, {
+            openPhotoInspector(t.orientation, null, walkPhotoTitle(t.orientation, t.seqNum), {
                 mode: "uturn",
                 orientation: t.orientation,
                 seqNum: t.seqNum,
@@ -2575,8 +2581,8 @@ function restoreUturnPreviewTiles(tiles) {
 
         const badge = document.createElement("span");
         badge.className = "mini-tile-badge";
-        badge.style.background = (t.orientation === "FRONT") ? "#0284c7" : "#10b981";
-        badge.textContent = `${t.orientation[0]}${t.seqNum}`;
+        badge.classList.toggle("front", t.orientation === "FRONT");
+        badge.textContent = `${t.orientation === "FRONT" ? "F" : "R"}${t.seqNum}`;
         tile.appendChild(badge);
 
         strip.appendChild(tile);
@@ -2617,12 +2623,12 @@ function confirmTurnaround() {
     const legName = (startLeg === "REAR") ? "Rears" : "Fronts";
     const returnLegName = (startLeg === "REAR") ? "Fronts" : "Rears";
     if (outbound === 0) {
-        showMobileToast(`Snap some ${legName} first before turning around!`, true);
+        showMobileToast(`Take some ${legName.toLowerCase()} before you turn around.`, true);
         return;
     }
     if (navigator.vibrate) navigator.vibrate([60]);
     toggleUturnTurnaround();
-    showMobileToast(`Switched to snapping ${returnLegName.toUpperCase()}`);
+    showMobileToast(`Now taking the ${returnLegName.toLowerCase()}`);
 }
 
 function confirmSwitchBack() {
@@ -2633,7 +2639,7 @@ function confirmSwitchBack() {
     applyUturnPhaseUI(MobileState.uturn.phase);
     updateUturnShutterCounter();
     saveUturnSessionState();
-    showMobileToast(`↩️ Switched back to ${legName}`);
+    showMobileToast(`Back to the ${legName.toLowerCase()}`);
 }
 
 function safeSwitchLeg(targetLeg) {
@@ -2648,7 +2654,7 @@ function safeSwitchLeg(targetLeg) {
     applyUturnPhaseUI(MobileState.uturn.phase);
     updateUturnShutterCounter();
     saveUturnSessionState();
-    showMobileToast(`Switched to snapping ${targetName.toUpperCase()}`);
+    showMobileToast(`Now taking the ${targetName.toLowerCase()}`);
 }
 
 function updateUturnShutterCounter() {
@@ -2673,17 +2679,17 @@ function updateUturnShutterCounter() {
     const outboundCount = (startLeg === "REAR") ? rears : fronts;
     const returnCount = (startLeg === "REAR") ? fronts : rears;
 
-    if (badgeRear) badgeRear.textContent = `${rears} Rears`;
-    if (badgeFront) badgeFront.textContent = `${fronts} Fronts`;
+    if (badgeRear) badgeRear.textContent = `${rears} ${rears === 1 ? "rear" : "rears"}`;
+    if (badgeFront) badgeFront.textContent = `${fronts} ${fronts === 1 ? "front" : "fronts"}`;
     if (totalElem) totalElem.textContent = total;
 
     if (shutterText) {
         if (total === 0 && !MobileState.uturn.startLegChosen) {
-            shutterText.textContent = "Take Photo";
+            shutterText.textContent = "Take photo";
         } else if (MobileState.uturn.phase === "REAR") {
-            shutterText.textContent = `Snap Rear #${rears + 1}`;
+            shutterText.textContent = `Take rear ${rears + 1}`;
         } else {
-            shutterText.textContent = `Snap Front #${fronts + 1}`;
+            shutterText.textContent = `Take front ${fronts + 1}`;
         }
     }
 
@@ -2705,15 +2711,15 @@ function updateUturnShutterCounter() {
     // Road step titles
     const titleRear = document.querySelector("#road-step-rear .road-title");
     const titleFront = document.querySelector("#road-step-front .road-title");
-    if (titleRear) titleRear.textContent = "REARS";
-    if (titleFront) titleFront.textContent = "FRONTS";
+    if (titleRear) titleRear.textContent = "Rears";
+    if (titleFront) titleFront.textContent = "Fronts";
 
     if (counterElem) {
         if (isOutbound) {
-            counterElem.textContent = `Bike #${outboundCount + 1}`;
+            counterElem.textContent = `Bike ${outboundCount + 1}`;
         } else {
             const targetBike = outboundCount - returnCount;
-            counterElem.textContent = targetBike > 0 ? `Bike #${targetBike}` : `Extra Bike #${returnCount + 1}`;
+            counterElem.textContent = targetBike > 0 ? `Bike ${targetBike}` : `Extra bike ${returnCount + 1}`;
         }
     }
 
@@ -2730,19 +2736,19 @@ function updateUturnShutterCounter() {
         if (outboundCount > 0 && returnCount === 0) {
             btnFinish.classList.remove("ready");
             const missingLeg = (startLeg === "REAR") ? "Fronts" : "Rears";
-            btnFinish.textContent = `⚠️ Need ${missingLeg} (${outboundCount} ${startLeg}s Taken)`;
+            btnFinish.textContent = `Take the ${missingLeg.toLowerCase()} next (${outboundCount} ${startLeg === "REAR" ? "rears" : "fronts"} taken)`;
         } else if (returnCount > 0 && outboundCount === 0) {
             btnFinish.classList.remove("ready");
-            btnFinish.textContent = "⚠️ Incomplete Session";
+            btnFinish.textContent = "This walk is not complete";
         } else if (rears > 0 && fronts === rears) {
             btnFinish.classList.add("ready");
-            btnFinish.textContent = `✓ All ${rears} Pairs Matched ➔ Submit Batch`;
+            btnFinish.textContent = `Finish walk: all ${rears} bikes have both photos`;
         } else if (rears > 0 && fronts > 0) {
             btnFinish.classList.remove("ready");
-            btnFinish.textContent = `🏁 Submit Batch (${Math.min(rears, fronts)} Pairs, ${Math.abs(rears - fronts)} Unpaired)`;
+            btnFinish.textContent = `Finish walk: ${Math.min(rears, fronts)} bikes paired, ${Math.abs(rears - fronts)} photos without a partner`;
         } else {
             btnFinish.classList.remove("ready");
-            btnFinish.textContent = `🏁 Complete U-Turn Batch (${total} photos)`;
+            btnFinish.textContent = `Finish this walk (${total} photos)`;
         }
     }
 }
@@ -2827,15 +2833,15 @@ async function handleNativeUturnFileCaptured(inputElem) {
                 img.onload = () => URL.revokeObjectURL(tempUrl);
             }
             targetTile.dataset.id = itemId;
-            targetTile.onclick = () => openPhotoInspector(orientation, null, `U-Turn ${orientation} #${seqNum}`, {
+            targetTile.onclick = () => openPhotoInspector(orientation, null, walkPhotoTitle(orientation, seqNum), {
                 mode: "uturn",
                 orientation: orientation,
                 seqNum: seqNum,
                 id: itemId,
                 tileElement: targetTile
             });
-            targetTile.style.boxShadow = "0 0 0 2px #10b981";
-            setTimeout(() => { if (targetTile) targetTile.style.boxShadow = "none"; }, 2500);
+            targetTile.classList.add("just-replaced");
+            setTimeout(() => { if (targetTile) targetTile.classList.remove("just-replaced"); }, 2500);
         }
 
         saveUturnSessionState();
@@ -2843,7 +2849,7 @@ async function handleNativeUturnFileCaptured(inputElem) {
         await refreshOutboxCount();
         updateUturnShutterCounter();
 
-        showMobileToast(`✓ Replaced ${orientation} #${seqNum} successfully!`);
+        showMobileToast(`${orientation === "FRONT" ? "Front" : "Rear"} ${seqNum} replaced`);
         if (navigator.vibrate) navigator.vibrate(100);
         drainOutboxQueue();
         return;
@@ -2896,7 +2902,7 @@ async function handleNativeUturnFileCaptured(inputElem) {
         turnaroundCallout.style.display = "flex";
         const turnaroundLabel = document.getElementById("turnaround-btn-label");
         if (turnaroundLabel) {
-            turnaroundLabel.textContent = `Turn Around ➔ Switch to ${startLeg === "REAR" ? "Fronts" : "Rears"}`;
+            turnaroundLabel.textContent = `Turn around: start the ${startLeg === "REAR" ? "fronts" : "rears"}`;
         }
     }
 
@@ -2927,7 +2933,7 @@ function addMiniPreviewTile(file, orientation, seqNum, itemId = null) {
     tile.dataset.seqNum = seqNum;
     if (itemId) tile.dataset.id = itemId;
 
-    tile.onclick = () => openPhotoInspector(orientation, null, `U-Turn ${orientation} #${seqNum}`, {
+    tile.onclick = () => openPhotoInspector(orientation, null, walkPhotoTitle(orientation, seqNum), {
         mode: "uturn",
         orientation: orientation,
         seqNum: seqNum,
@@ -2946,8 +2952,8 @@ function addMiniPreviewTile(file, orientation, seqNum, itemId = null) {
 
     const badge = document.createElement("span");
     badge.className = "mini-tile-badge";
-    badge.style.background = (orientation === "FRONT") ? "#0284c7" : "#10b981";
-    badge.textContent = `${orientation[0]}${seqNum}`;
+    badge.classList.toggle("front", orientation === "FRONT");
+    badge.textContent = `${orientation === "FRONT" ? "F" : "R"}${seqNum}`;
     tile.appendChild(badge);
 
     strip.prepend(tile);
@@ -2960,7 +2966,7 @@ async function undoLastUturnSnap() {
     if (!last) return;
 
     if (navigator.vibrate) navigator.vibrate([60]);
-    showMobileToast(`↩️ Retaking last photo: ${last.orientation} #${last.seqNum}`);
+    showMobileToast(`Removed the last photo (${last.orientation === "FRONT" ? "front" : "rear"} ${last.seqNum})`);
 
     // Decrement counters
     if (last.orientation === "REAR") {
@@ -2993,7 +2999,7 @@ async function undoLastUturnSnap() {
     if (strip && strip.firstElementChild && !strip.firstElementChild.classList.contains("empty-strip-msg")) {
         strip.removeChild(strip.firstElementChild);
         if (strip.children.length === 0) {
-            strip.innerHTML = '<div class="empty-strip-msg">Snapped photos will appear here</div>';
+            strip.innerHTML = '<div class="empty-strip-msg">Your photos show here as you take them.</div>';
         }
     }
 
@@ -3021,7 +3027,7 @@ async function abortUturnBatch() {
     const batchIdx = MobileState.uturn.batchIndex;
     const sessionId = MobileState.uturn.walkSessionId;
 
-    if (!confirm(`Discard this U-Turn walk (Batch #${batchIdx} with ${total} photos)?\n\nThis will clear the active walk so no incomplete pairs are created.`)) {
+    if (!confirm(`Discard walk ${batchIdx} and its ${total} photos?\n\nThe walk is cleared so no half-finished pairs are made.`)) {
         return;
     }
 
@@ -3070,13 +3076,13 @@ async function abortUturnBatch() {
     MobileState.uturn.startLegChosen = false;
 
     const strip = document.getElementById("uturn-recent-strip");
-    if (strip) strip.innerHTML = '<div class="empty-strip-msg">Snapped photos will appear here</div>';
+    if (strip) strip.innerHTML = '<div class="empty-strip-msg">Your photos show here as you take them.</div>';
     applyUturnPhaseUI("REAR");
     updateUturnBatchIndicator();
     updateUturnShutterCounter();
     await refreshOutboxCount();
 
-    showMobileToast(`Walk session for Batch #${batchIdx} aborted. Ready for fresh walk.`);
+    showMobileToast(`Walk ${batchIdx} discarded. You can start a new walk.`);
 }
 
 async function finishUturnBatch() {
@@ -3086,7 +3092,7 @@ async function finishUturnBatch() {
     const btnFinish = document.getElementById("btn-finish-uturn");
 
     if (total === 0) {
-        showMobileToast("No photos captured in this U-Turn walk yet.", true);
+        showMobileToast("This walk has no photos yet.", true);
         return;
     }
 
@@ -3094,10 +3100,10 @@ async function finishUturnBatch() {
     const pending = await getPendingOutboxItems();
     const sessionPending = pending.filter(i => i.uturn_session_id === MobileState.uturn.walkSessionId);
     if (sessionPending.length > 0) {
-        showMobileToast(`Uploading ${sessionPending.length} remaining photo(s) to server... Please wait.`);
+        showMobileToast(`Sending the last ${sessionPending.length} photo(s). Please wait.`);
         if (btnFinish) {
             btnFinish.disabled = true;
-            btnFinish.innerHTML = `<span>Syncing outbox (${sessionPending.length} remaining)...</span>`;
+            btnFinish.innerHTML = `<span class="spinner-border"></span><span>Sending ${sessionPending.length} photo(s)...</span>`;
         }
         await drainOutboxQueue();
         const stillPending = await getPendingOutboxItems();
@@ -3107,7 +3113,7 @@ async function finishUturnBatch() {
                 btnFinish.disabled = false;
                 updateUturnShutterCounter();
             }
-            showMobileToast(`Network issue: ${stillSession.length} photo(s) not yet synced. Check connection before completing.`, true);
+            showMobileToast(`${stillSession.length} photo(s) are not sent yet. Check the signal, then finish.`, true);
             return;
         }
     }
@@ -3115,19 +3121,19 @@ async function finishUturnBatch() {
     // 2. Completeness validation: Block single-orientation completion!
     if (rears > 0 && fronts === 0) {
         alert(
-            `Cannot complete batch:\n\n` +
-            `Only ${rears} REAR photo(s) were captured (0 FRONTS).\n\n` +
-            `A U-Turn walk requires FRONT photos walking back to pair each motorcycle.\n\n` +
-            `Tap "TURN AROUND" to take front photos walking back, or "Abort Walk" to discard.`
+            `This walk cannot finish yet.\n\n` +
+            `Only ${rears} rear photo(s) were taken and no fronts.\n\n` +
+            `Each bike needs its front photo, taken walking back.\n\n` +
+            `Tap "Turn around" to take the fronts, or "Discard this walk".`
         );
         return;
     }
 
     if (fronts > 0 && rears === 0) {
         alert(
-            `Cannot complete batch:\n\n` +
-            `Only ${fronts} FRONT photo(s) were captured (0 REARS).\n\n` +
-            `A U-Turn walk requires REAR photos to pair each motorcycle.`
+            `This walk cannot finish yet.\n\n` +
+            `Only ${fronts} front photo(s) were taken and no rears.\n\n` +
+            `Each bike needs its rear photo too.`
         );
         return;
     }
@@ -3138,16 +3144,16 @@ async function finishUturnBatch() {
         const surplus = Math.abs(rears - fronts);
         const surplusType = rears > fronts ? "Rears" : "Fronts";
         if (!confirm(
-            `Count Asymmetry Warning:\n\n` +
-            `• ${rears} Rears vs ${fronts} Fronts\n` +
-            `• Only ${matched} motorcycle pairs will be created.\n` +
-            `• ${surplus} ${surplusType} will be surplus/unpaired.\n\n` +
-            `Do you want to proceed and submit this batch?`
+            `The counts do not match.\n\n` +
+            `${rears} rears and ${fronts} fronts.\n` +
+            `${matched} bikes will be paired.\n` +
+            `${surplus} ${surplusType.toLowerCase()} will have no partner.\n\n` +
+            `Finish this walk anyway?`
         )) {
             return;
         }
     } else {
-        if (!confirm(`Submit completed U-Turn Batch #${MobileState.uturn.batchIndex} (${total} photos / ${rears} pairs)?`)) {
+        if (!confirm(`Finish walk ${MobileState.uturn.batchIndex}? ${total} photos, ${rears} bikes.`)) {
             return;
         }
     }
@@ -3157,7 +3163,7 @@ async function finishUturnBatch() {
 
     if (btnFinish) {
         btnFinish.disabled = true;
-        btnFinish.innerHTML = `<span>Sealing & Pairing Batch on Server...</span>`;
+        btnFinish.innerHTML = `<span class="spinner-border"></span><span>Pairing the photos...</span>`;
     }
 
     try {
@@ -3174,7 +3180,7 @@ async function finishUturnBatch() {
 
         const data = await resp.json();
         if (!resp.ok || !data.success) {
-            throw new Error(data.error || "Server error sealing batch");
+            throw new Error(data.error || "The server could not finish the walk");
         }
 
         // Successfully sealed on server! Clean up local session state & advance batch index
@@ -3197,18 +3203,18 @@ async function finishUturnBatch() {
         MobileState.uturn.startLegChosen = false;
 
         const strip = document.getElementById("uturn-recent-strip");
-        if (strip) strip.innerHTML = '<div class="empty-strip-msg">Snapped photos will appear here</div>';
+        if (strip) strip.innerHTML = '<div class="empty-strip-msg">Your photos show here as you take them.</div>';
         applyUturnPhaseUI("REAR");
         updateUturnBatchIndicator();
         updateUturnShutterCounter();
         await refreshOutboxCount();
 
         const pairsCreated = data.pairs_count !== undefined ? data.pairs_count : Math.min(rears, fronts);
-        showMobileToast(`✓ Batch #${completedBatchIndex} completed! (${pairsCreated} pairs created). Now on Batch #${MobileState.uturn.batchIndex}.`);
+        showMobileToast(`Walk ${completedBatchIndex} finished: ${pairsCreated} bikes paired. Next is walk ${MobileState.uturn.batchIndex}.`);
 
     } catch (finishErr) {
         console.error("Error finishing uturn batch:", finishErr);
-        alert(`Failed to complete batch: ${finishErr.message}\n\nYour active photos and session state have been kept safe. Please try submitting again.`);
+        alert(`The walk could not be finished: ${finishErr.message}\n\nYour photos are kept safe on this phone. Please try again.`);
         if (btnFinish) {
             btnFinish.disabled = false;
             updateUturnShutterCounter();
@@ -3317,6 +3323,17 @@ function initMobileCompanion() {
     } catch (e) {
         console.error("Error in initLightboxGestures:", e);
     }
+    try {
+        const dayEl = document.getElementById("mc-day");
+        const iso = MobileState.stock.shiftDate;
+        if (dayEl && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+            const d = new Date(`${iso}T12:00:00`);
+            dayEl.textContent = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+        }
+    } catch (e) {
+        console.debug("Day label notice:", e);
+    }
+    void applyMobileTabAccess();
 }
 
 function initLightboxGestures() {
@@ -3397,11 +3414,7 @@ async function handleMobileOrderSearchInput(query) {
             const orders = (data && data.orders) ? data.orders : [];
 
             if (orders.length === 0) {
-                listEl.innerHTML = `
-                    <div style="padding:10px 12px; color:#94a3b8; font-size:0.8rem; text-align:center;">
-                        No local match found. Press <strong>Find</strong> to query ITMS live.
-                    </div>
-                `;
+                listEl.innerHTML = `<div class="ac-empty">Not found on this computer. Tap <strong>Find</strong> to look it up in ITMS.</div>`;
                 listEl.style.display = "block";
                 return;
             }
@@ -3412,29 +3425,28 @@ async function handleMobileOrderSearchInput(query) {
                 const num = o.order_number || "";
                 const st = o.status || "Pending";
                 const isInstalled = String(st).toUpperCase().includes("INSTALLED");
-                const badgeColor = isInstalled ? "#10b981" : "#f59e0b";
 
                 const item = document.createElement("div");
                 item.className = "m-order-autocomplete-item";
-                item.style.cssText = "padding:10px 12px; border-bottom:1px solid #1f293d; cursor:pointer; display:flex; justify-content:space-between; align-items:center; transition:background 0.15s;";
-                item.addEventListener("mouseover", () => item.style.background = "#1e293b");
-                item.addEventListener("mouseout", () => item.style.background = "transparent");
+                item.setAttribute("role", "button");
+                item.tabIndex = 0;
                 item.addEventListener("click", () => selectMobileOrderAutocomplete(num || plate));
 
                 const leftCol = document.createElement("div");
-                const plateDiv = document.createElement("div");
-                plateDiv.style.cssText = "font-size:0.88rem; font-weight:800; color:#ffffff; font-family:var(--font-mono);";
+                leftCol.className = "ac-main";
+                const plateDiv = document.createElement("span");
+                plateDiv.className = "plate";
                 plateDiv.textContent = plate;
 
-                const subDiv = document.createElement("div");
-                subDiv.style.cssText = "font-size:0.75rem; color:#38bdf8; font-family:var(--font-mono);";
-                subDiv.textContent = `#${num}${o.vin ? ' • ' + o.vin.substring(0, 10) : ''}`;
+                const subDiv = document.createElement("span");
+                subDiv.className = "ac-sub tnum";
+                subDiv.textContent = `Order ${num}${o.vin ? ', VIN ' + o.vin.substring(0, 10) : ''}`;
 
                 leftCol.appendChild(plateDiv);
                 leftCol.appendChild(subDiv);
 
                 const badge = document.createElement("span");
-                badge.style.cssText = `font-size:0.68rem; font-weight:700; padding:2px 8px; border-radius:10px; background:${badgeColor}22; color:${badgeColor}; border:1px solid ${badgeColor}55;`;
+                badge.className = "ac-status" + (isInstalled ? " done" : "");
                 badge.textContent = st;
 
                 item.appendChild(leftCol);
@@ -3484,7 +3496,7 @@ async function loadMobilePendingOrdersList() {
             picker.replaceChildren();
             const defaultOpt = document.createElement("option");
             defaultOpt.value = "";
-            defaultOpt.textContent = `-- Tap to Select Active Order (${data.orders.length} available) --`;
+            defaultOpt.textContent = `Choose an order (${data.orders.length} open)`;
             picker.appendChild(defaultOpt);
             data.orders.forEach(o => {
                 const opt = document.createElement("option");
@@ -3492,7 +3504,7 @@ async function loadMobilePendingOrdersList() {
                 const plate = o.registration_number || "NO PLATE";
                 const st = o.order_status || o.status || "Pending";
                 opt.value = num || plate;
-                opt.textContent = `${plate} — #${num} (${st})`;
+                opt.textContent = `${plate}, order ${num} (${st})`;
                 if (currentSelected && (num === currentSelected || plate === currentSelected)) {
                     opt.selected = true;
                 }
@@ -3573,13 +3585,23 @@ function populateMobileHardwareDatalist(datalistId, options) {
     });
 }
 
+function mobileStageWords(rawStage) {
+    const st = String(rawStage || "").toUpperCase();
+    if (st.includes("INSTALLED")) return "Installed";
+    if (st.includes("CONFIRM")) return "Confirmed";
+    if (st.includes("SUBMIT")) return "Submitted";
+    const m = st.match(/STAGE_?(\d)/);
+    if (m) return `Step ${m[1]}`;
+    return String(rawStage || "").replace(/_/g, " ").toLowerCase().replace(/^\w/, c => c.toUpperCase());
+}
+
 async function lookupMobileOrder(targetQuery) {
     const input = document.getElementById("m-order-search-input");
     const query = (typeof targetQuery === "string" && targetQuery.trim()) ? targetQuery.trim() : (input ? input.value : "").trim();
     if (input && query) input.value = query;
 
     if (!query) {
-        showToastNotification("Enter an order number or plate to lookup.", "error");
+        showToastNotification("Type an order number or a plate first.", "error");
         return;
     }
 
@@ -3587,7 +3609,7 @@ async function lookupMobileOrder(targetQuery) {
     const origText = btn ? btn.innerHTML : "";
     if (btn) {
         btn.disabled = true;
-        btn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> Finding...`;
+        btn.innerHTML = `<span class="spinner-border"></span> Finding`;
     }
 
     try {
@@ -3596,7 +3618,7 @@ async function lookupMobileOrder(targetQuery) {
         const data = await resp.json();
 
         if (!data.success) {
-            showToastNotification(data.error || "Order not found in registry.", "error");
+            showToastNotification(data.error || "Order not found.", "error");
             return;
         }
 
@@ -3618,8 +3640,8 @@ async function lookupMobileOrder(targetQuery) {
         const stageBadge = document.getElementById("m-order-stage-badge");
 
         if (plateEl) plateEl.innerText = o.registration_number || "NO PLATE";
-        if (numLabel) numLabel.innerText = `Order #${o.order_number || query}`;
-        if (vinLabel) vinLabel.innerText = `VIN: ${o.vin || "---"}`;
+        if (numLabel) numLabel.innerText = `Order ${o.order_number || query}`;
+        if (vinLabel) vinLabel.innerText = `VIN ${o.vin || "---"}`;
         if (whBadge) whBadge.innerText = o.warehouse_name || "AGM Bond";
 
         if (stageBadge) {
@@ -3628,7 +3650,7 @@ async function lookupMobileOrder(targetQuery) {
             stageBadge.className = (rawStage.includes("CONFIRM") || rawStage.includes("INSTALLED") || rawStage.includes("SUBMIT"))
                 ? "badge badge-green"
                 : "badge badge-primary";
-            stageBadge.innerText = rawStage.replace("STAGE_", "STEP ");
+            stageBadge.innerText = mobileStageWords(rawStage);
         }
 
         // Sync dropdown picker if options exist
@@ -3665,7 +3687,7 @@ async function lookupMobileOrder(targetQuery) {
         if (oldPlateLabel) {
             const oldPlateVal = o.old_registration_number || (o.details_json && o.details_json["Old plate number"]);
             if (oldPlateVal && oldPlateVal !== "---") {
-                oldPlateLabel.innerText = `Old Plate: ${oldPlateVal}`;
+                oldPlateLabel.innerText = `Old plate ${oldPlateVal}`;
                 oldPlateLabel.style.display = "block";
             } else {
                 oldPlateLabel.style.display = "none";
@@ -3688,7 +3710,7 @@ async function lookupMobileOrder(targetQuery) {
                 const frontStat = document.getElementById("m-front-status");
                 if (frontStat) {
                     frontStat.className = "badge badge-info";
-                    frontStat.innerText = "✓ ITMS Vault";
+                    frontStat.innerText = "In ITMS";
                 }
             }
             if (data.existing_pair.rear_image_url) {
@@ -3696,15 +3718,15 @@ async function lookupMobileOrder(targetQuery) {
                 const rearStat = document.getElementById("m-rear-status");
                 if (rearStat) {
                     rearStat.className = "badge badge-info";
-                    rearStat.innerText = "✓ ITMS Vault";
+                    rearStat.innerText = "In ITMS";
                 }
             }
         }
 
-        showToastNotification(`Order #${o.order_number} loaded successfully!`, "success");
+        showToastNotification(`Order ${o.order_number} opened`, "success");
     } catch (err) {
         console.error("[MobileOrder] Lookup error:", err);
-        showToastNotification("Network error querying order.", "error");
+        showToastNotification("No connection. The order could not be looked up.", "error");
     } finally {
         if (btn) {
             btn.disabled = false;
@@ -3735,7 +3757,7 @@ async function saveMobileStep1() {
     const origText = btn ? btn.innerHTML : "";
     if (btn) {
         btn.disabled = true;
-        btn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> Saving...`;
+        btn.innerHTML = `<span class="spinner-border"></span> Saving`;
     }
 
     try {
@@ -3746,18 +3768,18 @@ async function saveMobileStep1() {
         });
         const res = await resp.json();
         if (res.success) {
-            showToastNotification("Step 1 saved to ITMS! Proceed with photos.", "success");
+            showToastNotification("Step 1 saved in ITMS. Now take the photos.", "success");
             const stageBadge = document.getElementById("m-order-stage-badge");
             if (stageBadge) {
                 stageBadge.className = "badge badge-primary";
-                stageBadge.innerText = "STEP 2";
+                stageBadge.innerText = "Step 2";
             }
         } else {
             showToastNotification(res.error || "Failed to save Step 1.", "error");
         }
     } catch (e) {
         console.error("[MobileOrder] saveStep1 error:", e);
-        showToastNotification("Network error saving hardware.", "error");
+        showToastNotification("No connection. Step 1 was not saved.", "error");
     } finally {
         if (btn) {
             btn.disabled = false;
@@ -3835,7 +3857,7 @@ function setMobilePhotoPreview(angle, url) {
     }
     if (status) {
         status.className = "badge badge-green";
-        status.innerText = "✓ Ready";
+        status.innerText = "Taken";
     }
 }
 
@@ -3852,7 +3874,7 @@ function resetMobileOrderPhotoDropzone(angle) {
     }
     if (status) {
         status.className = "badge badge-dark";
-        status.innerText = "Empty";
+        status.innerText = "Not taken";
     }
     if (input) input.value = "";
 }
@@ -3860,7 +3882,7 @@ function resetMobileOrderPhotoDropzone(angle) {
 async function submitMobileOrderInstall() {
     const o = window.MobileOrderState.currentOrder;
     if (!o || !o.order_number) {
-        showToastNotification("Please find an order first.", "error");
+        showToastNotification("Find an order first.", "error");
         return;
     }
 
@@ -3908,7 +3930,7 @@ async function submitMobileOrderInstall() {
     sess.isSubmitting = true;
     if (btn) {
         btn.disabled = true;
-        btn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> Submitting to ITMS...`;
+        btn.innerHTML = `<span class="spinner-border"></span> Sending to ITMS`;
     }
 
     try {
@@ -3935,14 +3957,14 @@ async function submitMobileOrderInstall() {
             return;
         }
 
-        const simMsg = res.dry_run ? " [Simulation Mode]" : "";
-        showToastNotification(`🎉 Order #${res.order_number || o.order_number} installed & submitted!${simMsg}`, "success");
+        const simMsg = res.dry_run ? " (practice run, nothing sent)" : "";
+        showToastNotification(`Order ${res.order_number || o.order_number} installed and submitted${simMsg}`, "success");
         if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
 
         const stageBadge = document.getElementById("m-order-stage-badge");
         if (stageBadge) {
             stageBadge.className = "badge badge-green";
-            stageBadge.innerText = "INSTALLED";
+            stageBadge.innerText = "Installed";
         }
 
         // Clean up draft photos from IndexedDB
@@ -3958,17 +3980,17 @@ async function submitMobileOrderInstall() {
         // Reset form for next order after 2.2s confirmation window
         setTimeout(() => {
             clearSelectedMobileOrder();
-            showToastNotification("Ready for next installation order.", "info");
+            showToastNotification("Ready for the next order.", "info");
         }, 2200);
 
     } catch (err) {
         console.error("[MobileOrder] Submission error:", err);
-        showToastNotification("Network error submitting installation.", "error");
+        showToastNotification("No connection. The install was not submitted.", "error");
     } finally {
         sess.isSubmitting = false;
         if (btn) {
             btn.disabled = false;
-            btn.innerHTML = `<span>🚀 1-Tap Finalize &amp; Submit</span>`;
+            btn.innerHTML = `<span>Finish and submit to ITMS</span>`;
         }
     }
 }

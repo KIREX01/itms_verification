@@ -105,7 +105,7 @@ class TestMobileCompanion:
         resp = self.client.get(url)
         assert resp.status_code == 200
         content = resp.content.decode("utf-8")
-        assert "CLOSE MOBILE SCANNER" in content or "ITMS MOBILE CAPTURE" in content
+        assert "CLOSE phone capture" in content
         assert "btn-mode-conveyor" in content
         assert "btn-mode-uturn" in content
         assert "btn-abort-uturn" in content

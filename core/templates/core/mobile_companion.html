@@ -1,4 +1,4 @@
-{% load static %}
+{% load static close_ui %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -7,12 +7,11 @@
     <meta name="csrf-token" content="{{ csrf_token }}">
     <meta name="shift-suffix" content="{{ active_shift_suffix|default:'' }}">
     <meta name="shift-date" content="{{ active_shift_date|default:'' }}">
-    <meta name="theme-color" content="#0d0f12">
+    <meta name="theme-color" content="#FFFFFF">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <title>CLOSE Mobile Scanner - Rapid Plate &amp; Barcode Capture</title>
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <title>CLOSE phone capture</title>
 
-    <!-- Favicon & Touch Icons -->
     <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
     <link rel="icon" type="image/x-icon" href="{% static 'core/logos/favicon.ico' %}">
     <link rel="icon" type="image/png" sizes="32x32" href="{% static 'core/logos/favicon-32x32.png' %}">
@@ -20,700 +19,452 @@
     <link rel="apple-touch-icon" sizes="180x180" href="{% static 'core/logos/apple-touch-icon.png' %}">
     <link rel="manifest" href="{% static 'core/logos/site.webmanifest' %}">
 
-    <!-- Open Graph Metadata -->
-    <meta property="og:site_name" content="CLOSE Mobile Scanner">
-    <meta property="og:title" content="CLOSE Mobile Companion - Rapid Evidence &amp; Barcode Capture">
-    <meta property="og:description" content="Mobile evidence capture, barcode validation, and depot inspection assistant.">
+    <meta property="og:site_name" content="CLOSE Copilot">
+    <meta property="og:title" content="CLOSE phone capture">
+    <meta property="og:description" content="Take plate photos, scan plate stock and finish quick installs from your phone.">
     <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'core/logos/android-chrome-512x512.png' %}">
     <meta property="og:type" content="website">
 
-    <link rel="stylesheet" href="{% static 'core/css/mobile_companion.css' %}?v=32">
+    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=1">
+    <link rel="stylesheet" href="{% static 'core/css/mobile_companion.css' %}?v=40">
 </head>
-<body>
-    <!-- Top National Flag Ribbon -->
-    <div class="uganda-flag-ribbon"></div>
+<body class="mc-body">
+<div class="mc-app">
 
-    <div class="mobile-app-wrapper">
-        <!-- App Header Bar -->
-        <header class="mobile-header">
-            <div class="header-branding">
-                <img src="{% static 'core/logos/favicon-32x32.png' %}" alt="Logo" style="width:26px; height:26px; border-radius:6px; object-fit:contain; margin-right:8px; display:inline-block; vertical-align:middle;">
-                <h1 class="brand-title">CLOSE MOBILE SCANNER</h1>
+    <!-- Header: screen name, day, computer view, disconnect; capture style switch on the Capture tab -->
+    <header class="mc-header">
+        <div class="mc-head-row">
+            <div class="mc-head-title">
+                <h1 id="mc-title">Capture</h1>
+                <span class="mc-day" id="mc-day">{{ active_shift_date }}</span>
             </div>
-
-            <!-- Header Controls: Back to App & Disconnect -->
-            <div class="header-actions">
-                <a href="/" class="btn-switch-supervisor" id="btn-switch-supervisor" title="Back to Main App">
-                    ← Back to App
+            <div class="mc-head-actions">
+                <a href="/" class="mc-head-btn" id="btn-switch-supervisor" title="Open the computer view">
+                    {% icon "laptop" %}<span>Computer</span>
                 </a>
-                <button class="btn-disconnect-session" id="btn-disconnect-session" title="Release connection slot for another phone" onclick="disconnectDeviceSession()">
-                    ✕ Disconnect
+                <button type="button" class="mc-head-btn" id="btn-disconnect-session" title="Free this phone's place so another phone can connect" onclick="disconnectDeviceSession()">
+                    {% icon "unlink" %}<span>Disconnect</span>
                 </button>
             </div>
-        </header>
+        </div>
+        <div class="c-seg mc-seg" id="mc-capture-seg" role="radiogroup" aria-label="How you are working">
+            <button type="button" role="radio" aria-checked="true" class="mode-btn active" id="btn-mode-conveyor" onclick="switchMobileMode('conveyor')">Bikes come to me</button>
+            <button type="button" role="radio" aria-checked="false" class="mode-btn" id="btn-mode-uturn" onclick="switchMobileMode('uturn')">I walk to the bikes</button>
+        </div>
+    </header>
 
-        <!-- HTTPS Secure Camera Context Banner -->
-        <div class="network-alert-banner https-alert-banner" id="https-alert-banner" style="display:none; background:#1e293b; border-left:4px solid #eab308; margin-bottom:8px;">
-            <span class="alert-icon">🔒</span>
-            <div class="alert-content" style="flex:1;">
-                <strong id="https-alert-title" style="color:#fde047; font-size:0.82rem;">Switch to HTTPS for Live Camera Scanner</strong>
-                <span id="https-alert-desc" style="display:block; font-size:0.75rem; color:#94a3b8; margin:2px 0 6px 0;">Mobile browsers disable live camera streaming on plain HTTP. Tap to switch to secure port 443:</span>
-                <a href="#" id="btn-switch-to-https" style="display:inline-block; padding:5px 12px; background:#eab308; color:#0f172a; font-weight:bold; font-size:0.75rem; border-radius:6px; text-decoration:none;">Switch to Secure HTTPS (Port 443) ➔</a>
+    <div class="mc-scroll" id="mc-scroll">
+
+        <!-- Camera needs a secure address on phones -->
+        <div class="mc-banner" id="https-alert-banner" style="display:none;">
+            {% icon "lock" %}
+            <div class="mc-banner-body">
+                <strong id="https-alert-title">Use the secure address for the camera</strong>
+                <span id="https-alert-desc">Phone browsers only allow the live camera on a secure (https) address.</span>
+                <a href="#" id="btn-switch-to-https" class="c-btn sm">Open the secure address</a>
             </div>
         </div>
 
-        <!-- Mode Selector Switch -->
-        <div class="mode-selector-bar">
-            <button class="mode-btn active" id="btn-mode-conveyor" onclick="switchMobileMode('conveyor')">
-                <span class="mode-icon">🏭</span>
-                <span class="mode-label">Conveyor</span>
-            </button>
-            <button class="mode-btn" id="btn-mode-uturn" onclick="switchMobileMode('uturn')">
-                <span class="mode-icon">🚶</span>
-                <span class="mode-label">Off-Conveyor</span>
-            </button>
-            <button class="mode-btn" id="btn-mode-stock" onclick="switchMobileMode('stock')">
-                <span class="mode-icon">📦</span>
-                <span class="mode-label">Scanner</span>
-            </button>
-            <button class="mode-btn" id="btn-mode-order" onclick="switchMobileMode('order')">
-                <span class="mode-icon">⚡</span>
-                <span class="mode-label">Quick Install</span>
-            </button>
-        </div>
-
-        <!-- ================================================================= -->
-        <!-- MODE 1: ON-CONVEYOR WORKFLOW (1-by-1 Motorcycle Inspection) -->
-        <!-- ================================================================= -->
+        <!-- ============================================================ -->
+        <!-- Capture: bikes come to me (conveyor, one bike at a time)      -->
+        <!-- ============================================================ -->
         <main class="mode-container active" id="container-conveyor">
-            <!-- Active Bike Number Badge & Stepper Card -->
-            <div class="bike-status-card">
-                <div class="bike-status-header">
-                    <div>
-                        <h2 class="bike-target-title" id="conveyor-bike-label">Motorcycle #1</h2>
-                    </div>
-                </div>
-
-                <!-- 2-Step Progress Indicator -->
-                <div class="step-progress-row">
-                    <div class="step-pill active" id="pill-step-front">
-                        <span class="step-num">1</span>
-                        <span class="step-name">Front</span>
-                        <span class="step-check" id="check-step-front">⭕</span>
-                    </div>
-                    <div class="step-arrow">➔</div>
-                    <div class="step-pill" id="pill-step-rear">
-                        <span class="step-num">2</span>
-                        <span class="step-name">Rear</span>
-                        <span class="step-check" id="check-step-rear">⭕</span>
-                    </div>
+            <div class="mc-bike-head">
+                <h2 id="conveyor-bike-label">Bike 1</h2>
+                <div class="mc-steps" aria-label="Photos for this bike">
+                    <span class="step-pill active" id="pill-step-front"><span class="step-check" id="check-step-front"></span><span class="step-name">Front</span></span>
+                    <span class="step-pill" id="pill-step-rear"><span class="step-check" id="check-step-rear"></span><span class="step-name">Rear</span></span>
                 </div>
             </div>
 
-            <!-- Single Dynamic Primary Shutter Hero -->
-            <div class="smart-shutter-container">
-                <button class="smart-shutter-btn shutter-step-front" id="btn-conveyor-smart" onclick="handleConveyorSmartShutter()">
-                    <span class="smart-shutter-icon" id="conveyor-smart-icon">📸</span>
-                    <span class="smart-shutter-title" id="conveyor-smart-title">Snap Front</span>
-                </button>
-            </div>
-
-            <!-- Live Side-by-Side Previews -->
             <div class="conveyor-previews-row">
-                <!-- Front Thumbnail Card -->
-                <div class="preview-mini-card" id="card-front">
-                    <div class="mini-card-header">
-                        <span>1. FRONT</span>
-                        <div class="mini-card-actions">
-                            <span class="mini-status" id="status-tag-front">Empty</span>
-                            <button class="mini-btn-view" id="btn-view-front" style="display:none;" onclick="inspectConveyorPhoto(event, 'FRONT')">🔍 View</button>
-                        </div>
-                    </div>
+                <figure class="preview-mini-card" id="card-front">
                     <div class="mini-preview-box" id="preview-box-front" onclick="handlePreviewCardClick('FRONT')">
-                        <span class="mini-placeholder" id="placeholder-front">🚘 Snap Front</span>
-                        <img id="img-preview-front" class="mini-image" style="display:none;" alt="Front Preview">
+                        <span class="mini-placeholder" id="placeholder-front">{% icon "camera" %}<span>Front</span></span>
+                        <img id="img-preview-front" class="mini-image" style="display:none;" alt="Front photo">
                     </div>
-                </div>
-
-                <!-- Rear Thumbnail Card -->
-                <div class="preview-mini-card" id="card-rear">
-                    <div class="mini-card-header">
-                        <span>2. REAR</span>
-                        <div class="mini-card-actions">
-                            <span class="mini-status" id="status-tag-rear">Empty</span>
-                            <button class="mini-btn-view" id="btn-view-rear" style="display:none;" onclick="inspectConveyorPhoto(event, 'REAR')">🔍 View</button>
-                        </div>
-                    </div>
+                    <figcaption class="mini-card-header">
+                        <strong>Front</strong>
+                        <span class="mini-status" id="status-tag-front">Not taken</span>
+                        <button type="button" class="mini-btn-view" id="btn-view-front" style="display:none;" onclick="inspectConveyorPhoto(event, 'FRONT')">View</button>
+                    </figcaption>
+                </figure>
+                <figure class="preview-mini-card" id="card-rear">
                     <div class="mini-preview-box" id="preview-box-rear" onclick="handlePreviewCardClick('REAR')">
-                        <span class="mini-placeholder" id="placeholder-rear">🏍️ Snap Rear</span>
-                        <img id="img-preview-rear" class="mini-image" style="display:none;" alt="Rear Preview">
+                        <span class="mini-placeholder" id="placeholder-rear">{% icon "camera" %}<span>Rear</span></span>
+                        <img id="img-preview-rear" class="mini-image" style="display:none;" alt="Rear photo">
                     </div>
-                </div>
+                    <figcaption class="mini-card-header">
+                        <strong>Rear</strong>
+                        <span class="mini-status" id="status-tag-rear">Not taken</span>
+                        <button type="button" class="mini-btn-view" id="btn-view-rear" style="display:none;" onclick="inspectConveyorPhoto(event, 'REAR')">View</button>
+                    </figcaption>
+                </figure>
             </div>
 
-            <!-- Quality & Defocus Correction Card (Displayed when photo is blurry or dark) -->
-            <div class="quality-correction-card" id="quality-correction-card" style="display:none;">
+            <!-- Shown when a photo is blurry, too dark or has glare -->
+            <div class="quality-correction-card" id="quality-correction-card" style="display:none;" role="alert">
                 <div class="quality-correction-header">
-                    <span class="quality-warn-icon">⚠️</span>
-                    <div class="quality-warn-title-group">
-                        <strong id="quality-warn-title">Photo Out of Focus / Blurry</strong>
-                        <span id="quality-warn-score" class="quality-score-pill">Sharpness: 34 / 100</span>
+                    {% icon "alert" %}
+                    <div>
+                        <strong id="quality-warn-title">Photo is blurry</strong>
+                        <span id="quality-warn-score" class="quality-score-pill">Sharpness 34 of 100</span>
                     </div>
                 </div>
-                <div class="quality-correction-body">
-                    <p id="quality-warn-desc">
-                        The camera was shaking or out of focus. Clear plate numbers are required for optical verification.
-                    </p>
-                    <div class="quality-tips-box">
-                        <span class="tip-title">💡 Correction Tips:</span>
-                        <ul class="tip-bullets">
-                            <li>Hold phone with two hands and tap plate on screen to autofocus.</li>
-                            <li>Stand 1.5 &ndash; 2 meters away from the motorcycle.</li>
-                        </ul>
-                    </div>
-                </div>
+                <p id="quality-warn-desc">The camera moved or the plate was out of focus. The plate letters must be clear.</p>
+                <ul class="tip-bullets">
+                    <li>Hold the phone with two hands and tap the plate on the screen to focus.</li>
+                    <li>Stand 1.5 to 2 metres from the bike.</li>
+                </ul>
                 <div class="quality-correction-actions">
-                    <button class="btn-quality-retake" id="btn-quality-retake" onclick="handleQualityRetake()">
-                        📸 Retake Photo Now
-                    </button>
-                    <button class="btn-quality-keep" onclick="dismissQualityWarning()">
-                        Keep Photo Anyway ➔
-                    </button>
+                    <button type="button" class="c-btn primary" id="btn-quality-retake" onclick="handleQualityRetake()">{% icon "camera" %}Take it again</button>
+                    <button type="button" class="c-btn" onclick="dismissQualityWarning()">Keep this photo</button>
                 </div>
             </div>
 
-            <!-- Advance to Next Bike Button -->
-            <div class="conveyor-footer-actions">
-                <button class="next-bike-btn" id="btn-next-bike" onclick="advanceToNextBike()" disabled>
-                    <span>Next Bike ➔</span>
-                </button>
-            </div>
+            <button type="button" class="smart-shutter-btn shutter-step-front" id="btn-conveyor-smart" onclick="handleConveyorSmartShutter()">
+                <span class="smart-shutter-icon" id="conveyor-smart-icon">{% icon "camera" %}</span>
+                <span class="smart-shutter-title" id="conveyor-smart-title">Take front photo</span>
+            </button>
+            <p class="mc-hint">Get the whole plate in the frame. The app reads the plate later, you don't have to type it.</p>
+
+            <button type="button" class="c-btn next-bike-btn" id="btn-next-bike" onclick="advanceToNextBike()" disabled>
+                Next bike {% icon "chevron-right" %}
+            </button>
         </main>
 
-        <!-- ================================================================= -->
-        <!-- MODE 2: OFF-CONVEYOR WORKFLOW (U-Turn Yard Walk) -->
-        <!-- ================================================================= -->
+        <!-- ============================================================ -->
+        <!-- Capture: I walk to the bikes (rears one way, fronts back)     -->
+        <!-- ============================================================ -->
         <main class="mode-container" id="container-uturn">
-            <!-- Active Walk Session Batch Indicator -->
-            <div class="uturn-batch-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; padding:8px 12px; background:rgba(15,23,42,0.85); border:1px solid rgba(56,189,248,0.3); border-radius:10px;">
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <span style="font-size:1.1rem;">🚶</span>
-                    <div>
-                        <div id="uturn-batch-indicator" style="font-weight:800; font-size:0.92rem; color:#38bdf8; letter-spacing:0.5px;">Line / Batch #{{ today_uturn_batch_index|default:"1" }}</div>
-                        <div style="font-size:0.68rem; color:var(--ug-text-dim,#94a3b8);">{{ active_shift_suffix }}</div>
-                    </div>
-                </div>
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <span id="uturn-pair-status-pill" style="font-size:0.72rem; background:rgba(56,189,248,0.15); color:#38bdf8; border:1px solid rgba(56,189,248,0.3); padding:3px 10px; border-radius:12px; font-weight:700;">ACTIVE</span>
-                </div>
+            <div class="mc-bike-head">
+                <h2 id="uturn-batch-indicator">Walk {{ today_uturn_batch_index|default:"1" }}</h2>
+                <span class="muted" id="uturn-pair-status-pill">In progress</span>
             </div>
 
-            <!-- 1. Photo Count Section -->
-            <div class="uturn-flow-road" style="margin-bottom:8px;">
-                <div class="road-step road-step-rear active" id="road-step-rear" style="cursor:pointer;" onclick="safeSwitchLeg('REAR')">
-                    <div class="road-step-top">
-                        <span class="step-num">1</span>
-                        <span class="road-badge" id="road-rear-badge">0 Rears</span>
-                    </div>
-                    <span class="road-title">REARS</span>
-                </div>
-
-                <div class="road-arrow" id="road-arrow-indicator">➔</div>
-
-                <div class="road-step road-step-front" id="road-step-front" style="cursor:pointer;" onclick="safeSwitchLeg('FRONT')">
-                    <div class="road-step-top">
-                        <span class="step-num">2</span>
-                        <span class="road-badge" id="road-front-badge">0 Fronts</span>
-                    </div>
-                    <span class="road-title">FRONTS</span>
-                </div>
-            </div>
-
-            <!-- 2. Instructions on Direction of Taking Photos -->
-            <div class="uturn-guidance-bar" id="uturn-guidance-bar" style="margin-bottom:12px;">
-                <span class="guidance-icon" id="uturn-guidance-icon">🚶</span>
-                <span class="guidance-text" id="uturn-instruction-text">
-                    Tap Take Photo to choose starting side and begin.
-                </span>
-            </div>
-
-            <!-- 3. Button for Taking Photos -->
-            <div class="smart-shutter-container" style="margin-bottom:10px;">
-                <button type="button" class="smart-shutter-btn shutter-step-rear" id="btn-big-shutter" onclick="handleUturnShutterClick()">
-                    <span class="smart-shutter-icon" id="shutter-icon">📸</span>
-                    <span class="smart-shutter-title" id="shutter-main-text">Take Photo</span>
+            <div class="uturn-flow-road" role="group" aria-label="Which side you are photographing">
+                <button type="button" class="road-step road-step-rear active" id="road-step-rear" onclick="safeSwitchLeg('REAR')">
+                    <span class="road-step-top"><span class="step-num">1</span><span class="road-title">Rears</span></span>
+                    <span class="road-badge tnum" id="road-rear-badge">0 rears</span>
+                </button>
+                <span class="road-arrow" id="road-arrow-indicator">{% icon "swap" %}</span>
+                <button type="button" class="road-step road-step-front" id="road-step-front" onclick="safeSwitchLeg('FRONT')">
+                    <span class="road-step-top"><span class="step-num">2</span><span class="road-title">Fronts</span></span>
+                    <span class="road-badge tnum" id="road-front-badge">0 fronts</span>
                 </button>
             </div>
 
-            <!-- 4. Switch to Take the Other Side (Turn Around) -->
-            <div class="turnaround-callout-card" id="turnaround-callout" style="display:none; margin-bottom:10px;">
-                <button type="button" class="btn-turnaround-action" id="btn-turnaround" onclick="confirmTurnaround()" style="width:100%; padding:11px; border-radius:10px; font-weight:800; font-size:0.9rem; background:linear-gradient(135deg, #f59e0b, #d97706); color:#000000; border:none; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:8px;">
-                    <span id="turnaround-btn-label">Turn Around ➔ Switch to Fronts</span>
-                    <span class="turnaround-arrow">↩️</span>
+            <div class="uturn-guidance-bar" id="uturn-guidance-bar">
+                <span class="guidance-icon" id="uturn-guidance-icon">{% icon "info" %}</span>
+                <span class="guidance-text" id="uturn-instruction-text">Tap Take photo, then choose which side you start with.</span>
+            </div>
+
+            <button type="button" class="smart-shutter-btn shutter-step-rear" id="btn-big-shutter" onclick="handleUturnShutterClick()">
+                <span class="smart-shutter-icon" id="shutter-icon">{% icon "camera" %}</span>
+                <span class="smart-shutter-title" id="shutter-main-text">Take photo</span>
+            </button>
+
+            <div class="turnaround-callout-card" id="turnaround-callout" style="display:none;">
+                <button type="button" class="c-btn btn-turnaround-action" id="btn-turnaround" onclick="confirmTurnaround()">
+                    {% icon "swap" %}<span id="turnaround-btn-label">Turn around: start the fronts</span>
                 </button>
             </div>
 
-            <!-- Return Leg Switch Back Banner -->
-            <div class="return-match-banner" id="return-match-banner" style="display:none; margin-bottom:10px; justify-content:space-between; align-items:center;">
+            <div class="return-match-banner" id="return-match-banner" style="display:none;">
                 <div class="match-info">
-                    <span id="return-match-text">0 of 0 matched</span>
-                    <span class="match-percent" id="return-match-percent">0%</span>
+                    <span id="return-match-text">Matching 0 of 0 bikes</span>
+                    <span class="match-percent tnum" id="return-match-percent">0%</span>
                 </div>
-                <button type="button" class="btn-switch-back" onclick="confirmSwitchBack()" style="background:rgba(255,255,255,0.15); color:#ffffff; border:1px solid rgba(255,255,255,0.3); border-radius:6px; padding:5px 12px; font-size:0.75rem; font-weight:700; cursor:pointer;">
-                    ↩️ Switch back to Rears
-                </button>
+                <div class="match-track"><span class="match-fill" id="match-progress-fill"></span></div>
+                <button type="button" class="c-btn sm btn-switch-back" onclick="confirmSwitchBack()">Switch back to rears</button>
             </div>
 
-            <!-- Recent Stream Mini Strip -->
-            <div class="recent-stream-container">
+            <section class="recent-stream-container" aria-labelledby="uturn-recent-title">
                 <div class="recent-stream-header">
-                    <span>RECENT CAPTURES (<span id="uturn-total-count">0</span>)</span>
-                    <button class="btn-undo-snap" id="btn-undo-snap" onclick="undoLastUturnSnap()" style="display:none;">
-                        ↩️ Retake Last
-                    </button>
+                    <h3 id="uturn-recent-title">Photos this walk <span class="tnum" id="uturn-total-count">0</span></h3>
+                    <button type="button" class="c-btn sm ghost btn-undo-snap" id="btn-undo-snap" onclick="undoLastUturnSnap()" style="display:none;">Undo last photo</button>
                 </div>
                 <div class="uturn-recent-strip" id="uturn-recent-strip">
-                    <div class="empty-strip-msg">Snapped photos will appear here</div>
+                    <div class="empty-strip-msg">Your photos show here as you take them.</div>
                 </div>
-            </div>
+            </section>
 
-            <!-- Finish U-Turn Batch Button & Safe Discard Link -->
-            <div class="uturn-footer-actions" style="display:flex; flex-direction:column; gap:8px; width:100%;">
-                <button class="finish-batch-btn" id="btn-finish-uturn" onclick="finishUturnBatch()" disabled style="width:100%;">
-                    <span>🏁 Complete Batch</span>
-                </button>
-                <div style="display:flex; justify-content:center; padding:4px 0;">
-                    <button type="button" id="btn-abort-uturn" onclick="abortUturnBatch()" style="display:none; background:none; border:none; color:#ef4444; font-size:0.75rem; text-decoration:underline; cursor:pointer;">
-                        Discard Walk Session
-                    </button>
-                </div>
+            <div class="uturn-footer-actions">
+                <button type="button" class="c-btn finish-batch-btn" id="btn-finish-uturn" onclick="finishUturnBatch()" disabled>Finish this walk</button>
+                <button type="button" class="c-btn ghost danger" id="btn-abort-uturn" onclick="abortUturnBatch()" style="display:none;">Discard this walk</button>
             </div>
         </main>
 
-        <!-- ================================================================= -->
-        <!-- MODE 3: STOCK QR & BARCODE SCANNER WORKFLOW -->
-        <!-- ================================================================= -->
+        <!-- ============================================================ -->
+        <!-- Scan plates (stock): dispatch, delivery, returns, audit       -->
+        <!-- ============================================================ -->
         <main class="mode-container" id="container-stock" style="display:none;">
-            <!-- Target Title & Quick Submode Switcher -->
-            <div class="bike-status-card">
-                <div class="bike-status-header">
-                    <div>
-                        <h2 class="bike-target-title" id="stock-target-title">Scanner</h2>
-                    </div>
-                </div>
+            <h2 class="mc-section-title" id="stock-target-title">Dispatch to the line</h2>
 
-                <!-- Submode Selector Grid -->
-                <div class="stock-submode-grid">
-                    <button type="button" class="stock-submode-btn submode-dispatch active" id="pill-stock-dispatch" onclick="setStockSubMode('DISPATCH')">
-                        <span class="step-text">⚡ Dispatch</span>
-                    </button>
-                    <button type="button" class="stock-submode-btn submode-delivery" id="pill-stock-delivery" onclick="setStockSubMode('DELIVERY')">
-                        <span class="step-text">📥 Delivery</span>
-                    </button>
-                    <button type="button" class="stock-submode-btn submode-return" id="pill-stock-return" onclick="setStockSubMode('RETURN')">
-                        <span class="step-text">↩️ Returns</span>
-                    </button>
-                    <button type="button" class="stock-submode-btn submode-audit" id="pill-stock-audit" onclick="setStockSubMode('AUDIT')">
-                        <span class="step-text">🔒 Audit</span>
-                    </button>
-                </div>
-
-                <!-- Category Switcher: PSV vs PMO -->
-                <div class="stock-category-selector">
-                    <button type="button" class="stock-cat-btn cat-psv active" id="btn-cat-psv" onclick="setStockCategory('PSV')">
-                        White (PSV)
-                    </button>
-                    <button type="button" class="stock-cat-btn cat-pmo" id="btn-cat-pmo" onclick="setStockCategory('PMO')">
-                        Yellow (PMO)
-                    </button>
-                </div>
-
-                <!-- Data Representation: Scanned, Dispatched, Not On Stock -->
-                <div class="scanner-stats-bar" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:10px;">
-                    <div class="scanner-stat-card" style="background:#1e293b; border:1px solid #38bdf8; border-radius:8px; padding:8px 4px; text-align:center;">
-                        <span style="font-size:0.68rem; font-weight:700; color:#94a3b8; text-transform:uppercase; display:block;">Scanned</span>
-                        <span id="stat-scanned-count" style="font-size:1.35rem; font-weight:900; color:#38bdf8;">0</span>
-                    </div>
-                    <div class="scanner-stat-card" style="background:rgba(6, 78, 59, 0.6); border:1px solid #10b981; border-radius:8px; padding:8px 4px; text-align:center;">
-                        <span style="font-size:0.68rem; font-weight:700; color:#a7f3d0; text-transform:uppercase; display:block;" id="stat-processed-label">Dispatched</span>
-                        <span id="stat-dispatched-count" style="font-size:1.35rem; font-weight:900; color:#34d399;">0</span>
-                    </div>
-                    <div class="scanner-stat-card" id="stat-blocked-card" onclick="toggleBlockedDrawer()" style="background:rgba(69, 10, 10, 0.6); border:1px solid #ef4444; border-radius:8px; padding:8px 4px; text-align:center; cursor:pointer;">
-                        <span style="font-size:0.68rem; font-weight:700; color:#fca5a5; text-transform:uppercase; display:block;">Not On Stock</span>
-                        <span id="stat-blocked-count" style="font-size:1.35rem; font-weight:900; color:#f87171;">0</span>
-                    </div>
-                </div>
+            <div class="stock-submode-grid" role="group" aria-label="What you are scanning for">
+                <button type="button" class="stock-submode-btn active" id="pill-stock-dispatch" aria-pressed="true" onclick="setStockSubMode('DISPATCH')">Dispatch</button>
+                <button type="button" class="stock-submode-btn" id="pill-stock-delivery" aria-pressed="false" onclick="setStockSubMode('DELIVERY')">Delivery</button>
+                <button type="button" class="stock-submode-btn" id="pill-stock-return" aria-pressed="false" onclick="setStockSubMode('RETURN')">Returns</button>
+                <button type="button" class="stock-submode-btn" id="pill-stock-audit" aria-pressed="false" onclick="setStockSubMode('AUDIT')">Audit</button>
             </div>
 
-            <!-- Live Camera QR & Barcode Scanner Card -->
-            <div class="camera-card" id="stock-camera-card" style="margin-top:10px; border:1px solid #30363d; border-radius:8px; overflow:hidden; background:#161b22;">
-                <!-- Header with Toggle and Flashlight/Flip controls -->
-                <div style="padding:10px 14px; background:#21262d; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #30363d;">
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <span style="font-size:1.1rem;">📷</span>
-                        <strong style="color:#f0f6fc; font-size:0.88rem;">Camera Scanner</strong>
-                    </div>
-                    <div style="display:flex; gap:6px;">
-                        <button class="btn btn-sm" id="btn-stock-torch" onclick="toggleStockTorch()" style="display:none; padding:4px 8px; font-size:0.8rem; background:#30363d; color:#e6edf3; border-radius:4px;">🔦 Flash</button>
-                        <button class="btn btn-sm" id="btn-stock-flip" onclick="flipStockCamera()" style="display:none; padding:4px 8px; font-size:0.8rem; background:#30363d; color:#e6edf3; border-radius:4px;">🔄 Flip</button>
-                    </div>
-                </div>
+            <div class="stock-category-selector" role="radiogroup" aria-label="Plate type">
+                <button type="button" role="radio" aria-checked="true" class="stock-cat-btn active" id="btn-cat-psv" onclick="setStockCategory('PSV')"><span class="cat-swatch" aria-hidden="true"></span>PSV white</button>
+                <button type="button" role="radio" aria-checked="false" class="stock-cat-btn" id="btn-cat-pmo" onclick="setStockCategory('PMO')"><span class="cat-swatch pmo" aria-hidden="true"></span>PMO yellow</button>
+            </div>
 
-                <!-- Video Viewport & Scanning Reticle -->
-                <div id="stock-camera-viewport" style="position:relative; width:100%; height:230px; background:#000; display:none; justify-content:center; align-items:center; overflow:hidden;">
-                    <video id="stock-scanner-video" playsinline muted autoplay style="width:100%; height:100%; object-fit:cover;"></video>
+            <div class="scanner-stats-bar">
+                <div class="scanner-stat-card">
+                    <span class="stat-num tnum" id="stat-scanned-count">0</span>
+                    <span class="stat-label">Scanned</span>
+                </div>
+                <div class="scanner-stat-card">
+                    <span class="stat-num tnum" id="stat-dispatched-count">0</span>
+                    <span class="stat-label" id="stat-processed-label">Dispatched</span>
+                </div>
+                <button type="button" class="scanner-stat-card is-blocked" id="stat-blocked-card" onclick="toggleBlockedDrawer()">
+                    <span class="stat-num tnum" id="stat-blocked-count">0</span>
+                    <span class="stat-label">Not on stock</span>
+                </button>
+            </div>
+
+            <!-- Live camera scanner -->
+            <div class="camera-card" id="stock-camera-card">
+                <div id="stock-camera-viewport" class="stock-viewport" style="display:none;">
+                    <video id="stock-scanner-video" playsinline muted autoplay></video>
                     <canvas id="stock-scanner-canvas" style="display:none;"></canvas>
-
-                    <!-- Scanning Reticle Guide Overlay -->
-                    <div class="scanner-aim-frame" style="position:absolute; width:75%; height:65%; border:2px solid #22c55e; border-radius:12px; box-shadow:0 0 0 9999px rgba(0,0,0,0.45); pointer-events:none; display:flex; flex-direction:column; justify-content:space-between; align-items:center; padding:8px; box-sizing:border-box;">
-                        <div style="width:100%; display:flex; justify-content:space-between; color:#22c55e; font-size:0.75rem; font-weight:bold;">
-                            <span>┌</span>
-                            <span>SCAN QR / BARCODE</span>
-                            <span>┐</span>
-                        </div>
-                        <!-- Animated Green Scanning Laser Line -->
-                        <div class="scanner-laser-line" style="width:100%; height:2px; background:linear-gradient(90deg, transparent, #22c55e, transparent); box-shadow:0 0 8px #22c55e;"></div>
-                        <div style="width:100%; display:flex; justify-content:space-between; color:#22c55e; font-size:0.75rem; font-weight:bold;">
-                            <span>└</span>
-                            <span id="stock-scan-hint" style="font-size:0.7rem; color:#94a3b8;">Aim at plate QR or barcode</span>
-                            <span>┘</span>
-                        </div>
+                    <div class="scanner-aim-frame" aria-hidden="true">
+                        <div class="scanner-laser-line"></div>
                     </div>
-
-                    <!-- Live Detection Feedback Banner -->
-                    <div id="stock-scan-live-badge" style="position:absolute; bottom:8px; left:50%; transform:translateX(-50%); width:92%; max-width:340px; background:rgba(15,23,42,0.96); border:2px solid #0284c7; border-radius:10px; padding:6px 10px; box-shadow:0 8px 24px rgba(0,0,0,0.7); display:none; z-index:15; text-align:center;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                            <span id="stock-live-badge-status" class="badge badge-green" style="font-weight:800; font-size:0.75rem; padding:2px 8px;">🟢 ON STOCK</span>
-                            <span id="stock-live-badge-plate" style="font-weight:900; font-size:1.05rem; color:#ffffff; letter-spacing:0.5px;">...</span>
+                    <span class="stock-scan-hint" id="stock-scan-hint">Point at the plate QR code or barcode</span>
+                    <div class="stock-viewport-tools">
+                        <button type="button" class="viewport-tool" id="btn-stock-torch" onclick="toggleStockTorch()" style="display:none;">{% icon "torch" %}Light</button>
+                        <button type="button" class="viewport-tool" id="btn-stock-flip" onclick="flipStockCamera()" style="display:none;">{% icon "flip" %}Flip</button>
+                    </div>
+                    <div id="stock-scan-live-badge" class="stock-live-badge" style="display:none;">
+                        <div class="live-badge-row">
+                            <span id="stock-live-badge-status" class="live-badge-status">On stock</span>
+                            <span id="stock-live-badge-plate" class="plate">...</span>
                             <span id="stock-last-detected" style="display:none;">...</span>
-                            <span id="stock-live-badge-cat" class="badge badge-muted" style="font-size:0.72rem; font-weight:800; padding:2px 6px;">PSV</span>
+                            <span id="stock-live-badge-cat" class="live-badge-cat">PSV</span>
                         </div>
-                        <div id="stock-live-badge-desc" style="font-size:0.7rem; color:#94a3b8; margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Ready in warehouse stock</div>
+                        <div id="stock-live-badge-desc" class="live-badge-desc">Ready in stock</div>
                     </div>
                 </div>
-
-                <!-- Camera Controls & Start/Stop Button -->
-                <div style="padding:10px 14px;">
-                    <button class="btn btn-primary" id="btn-toggle-stock-camera" onclick="toggleStockCameraScanner()" style="width:100%; padding:11px; font-size:0.95rem; font-weight:bold; display:flex; justify-content:center; align-items:center; gap:8px;">
-                        <span>📷 Start Camera Scanner</span>
-                    </button>
-                </div>
+                <button type="button" class="c-btn primary mc-wide" id="btn-toggle-stock-camera" onclick="toggleStockCameraScanner()">
+                    {% icon "scan" %}<span>Start camera</span>
+                </button>
             </div>
 
-            <!-- Manual Plate Entry -->
-            <div class="camera-card" style="margin-top:10px;">
-                <div style="padding:10px 12px; background:var(--ug-black-surface); display:flex; flex-direction:column; gap:6px;">
-                    <label style="color:#94a3b8; font-size:0.72rem; text-transform:uppercase; font-weight:700;">Manual Entry</label>
-                    <div class="stock-manual-input-box">
-                        <input type="text" id="input-stock-barcode" class="stock-barcode-input" placeholder="Type plate (e.g. UMA711PW)..." aria-label="Manual stock registration plate entry" onkeydown="if(event.key==='Enter') submitSingleStockPlate();">
-                        <button class="stock-add-btn" onclick="submitSingleStockPlate()">+ Scan</button>
+            <!-- Type a plate -->
+            <div class="stock-manual-input-box">
+                <label class="sr-only" for="input-stock-barcode">Type a plate</label>
+                <input type="text" id="input-stock-barcode" class="stock-barcode-input" placeholder="Type a plate, e.g. UMA711PW" autocomplete="off" autocapitalize="characters" onkeydown="if(event.key==='Enter') submitSingleStockPlate();">
+                <button type="button" class="c-btn stock-add-btn" onclick="submitSingleStockPlate()">Scan</button>
+            </div>
+
+            <!-- Plates that are not on stock: set the box aside -->
+            <div id="stock-blocked-tray" class="stock-blocked-card" style="display:none;">
+                <div class="stock-blocked-header">
+                    <strong class="stock-blocked-title"><span id="lbl-mobile-blocked-count" class="tnum">0</span> not on stock. Set these boxes aside.</strong>
+                    <div class="stock-blocked-actions">
+                        <button type="button" class="c-btn sm" id="btn-mobile-recheck-blocked" onclick="recheckMobileBlockedPlates()">Check again</button>
+                        <button type="button" class="c-btn sm" onclick="shareBlockedPlatesWhatsApp()">{% icon "send" %}Share on WhatsApp</button>
                     </div>
                 </div>
+                <div id="mobile-resolved-banner" class="mobile-resolved-banner" style="display:none;"></div>
+                <div id="mobile-blocked-list" class="stock-blocked-list-box"></div>
             </div>
 
-            <!-- Not-On-Stock Alert Drawer (Set Box Aside) -->
-            <div id="stock-blocked-tray" class="stock-blocked-card" style="display:none; margin-top:10px; border:1px solid #ef4444; background:rgba(220, 53, 69, 0.12); border-radius:10px; padding:12px;">
-                <div class="stock-blocked-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                    <strong class="stock-blocked-title" style="color:#f87171; font-size:0.85rem; font-weight:900;">⚠️ NOT ON STOCK: <span id="lbl-mobile-blocked-count">0</span></strong>
-                    <div style="display:flex; gap:6px; align-items:center;">
-                        <button type="button" class="btn btn-xs btn-secondary" id="btn-mobile-recheck-blocked" onclick="recheckMobileBlockedPlates()" style="font-size:0.72rem; padding:4px 8px; background:#1e293b; border:1px solid #38bdf8; color:#38bdf8; border-radius:6px; font-weight:700;">
-                            🔄 Re-Check
-                        </button>
-                        <button type="button" class="btn-whatsapp-transfer" onclick="shareBlockedPlatesWhatsApp()" style="font-size:0.72rem; padding:4px 8px; background:#25d366; color:#000000; border:none; border-radius:6px; font-weight:800; cursor:pointer;">
-                            💬 WhatsApp
-                        </button>
-                    </div>
+            <!-- Recent scans -->
+            <section class="c-panel scanner-activity-card" aria-labelledby="stock-activity-title">
+                <div class="activity-head">
+                    <h3 id="stock-activity-title">Recent scans <span class="tnum muted" id="stock-activity-count">0</span></h3>
+                    <button type="button" class="c-btn sm ghost" onclick="clearStockActivityHistory()">Clear</button>
                 </div>
-                <div id="mobile-resolved-banner" style="display:none; background:rgba(22, 163, 74, 0.25); border:1px solid #22c55e; color:#4ade80; padding:6px 8px; border-radius:6px; font-size:0.75rem; font-weight:700; margin-bottom:6px;"></div>
-                <div id="mobile-blocked-list" class="stock-blocked-list-box" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
-            </div>
-
-            <!-- Recent Scans Activity Feed (Direct Instant Sync) -->
-            <div class="scanner-activity-card" style="margin-top:12px; background:var(--ug-black-surface, #161a22); border:1px solid var(--ug-border, #2d3748); border-radius:10px; padding:12px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                    <strong style="font-size:0.82rem; font-weight:800; color:#f8fafc;">Recent Scans (<span id="stock-activity-count">0</span>)</strong>
-                    <button type="button" onclick="clearStockActivityHistory()" style="background:none; border:none; color:#64748b; font-size:0.72rem; cursor:pointer; padding:2px 6px;">Clear</button>
+                <div id="stock-activity-list" class="stock-activity-list">
+                    <div class="activity-empty">No plates scanned yet. Start the camera or type a plate.</div>
                 </div>
-                <div id="stock-activity-list" style="display:flex; flex-direction:column; max-height:220px; overflow-y:auto;">
-                    <div style="color:#64748b; text-align:center; padding:14px; font-size:0.8rem;">No plates scanned yet. Scan or enter above.</div>
-                </div>
-            </div>
+            </section>
         </main>
 
-        <!-- ================================================================= -->
-        <!-- MODE 4: QUICK WALK-IN ORDER INSTALLATION (Direct Single-Order Flow) -->
-        <!-- ================================================================= -->
+        <!-- ============================================================ -->
+        <!-- Quick install: one order, start to finish                     -->
+        <!-- ============================================================ -->
         <main class="mode-container" id="container-order" style="display:none;">
-            <!-- Lookup Card -->
-            <div class="bike-status-card" style="position:relative; padding:12px 14px;">
-                <div class="bike-status-header" style="margin-bottom:8px;">
-                    <div>
-                        <h2 class="bike-target-title" style="font-size:1.05rem; color:#ffffff; margin:0;">Quick Order Install</h2>
-                    </div>
-                    <span class="badge badge-yellow" id="m-order-stage-badge">Enter Order</span>
+            <div class="order-lookup">
+                <div class="order-lookup-row">
+                    <label class="c-search order-search">
+                        {% icon "search" %}
+                        <span class="sr-only">Order number or plate</span>
+                        <input type="text" id="m-order-search-input" placeholder="Order number or plate" autocomplete="off" onkeydown="if(event.key==='Enter') lookupMobileOrder()" oninput="handleMobileOrderSearchInput(this.value)">
+                    </label>
+                    <button type="button" class="c-btn" onclick="lookupMobileOrder()" id="btn-m-order-lookup">Find</button>
                 </div>
-
-                <div style="position:relative; width:100%;">
-                    <div style="display:flex; gap:6px;">
-                        <input type="text" id="m-order-search-input" class="form-control" placeholder="Search Order # or Number Plate..." aria-label="Search Order Number or Registration Plate" autocomplete="off" style="flex:1; background:#0c1017; border:1px solid #334155; color:#ffffff; font-family:var(--font-mono); font-weight:700; padding:10px 12px; border-radius:6px; font-size:0.9rem;" onkeydown="if(event.key==='Enter') lookupMobileOrder()" oninput="handleMobileOrderSearchInput(this.value)">
-                        <button type="button" class="btn btn-primary" onclick="lookupMobileOrder()" id="btn-m-order-lookup" style="padding:0 14px; font-weight:800; font-size:0.85rem; background:#2563eb; border:1px solid #3b82f6; border-radius:6px; color:#ffffff; display:flex; align-items:center; gap:4px; flex-shrink:0;">
-                            <span>🔍</span> Find
-                        </button>
-                    </div>
-
-                    <!-- Instant Autocomplete Dropdown List -->
-                    <div id="m-order-autocomplete-list" class="order-autocomplete-dropdown" style="display:none; position:absolute; top:calc(100% + 4px); left:0; right:0; max-height:220px; overflow-y:auto; background:#111622; border:1px solid #334155; border-radius:6px; box-shadow:0 8px 24px rgba(0,0,0,0.7); z-index:1050;">
-                    </div>
-                    <!-- Hidden select for backwards compatibility -->
-                    <select id="m-order-picker-select" aria-label="Select yard order from list" style="display:none;"></select>
-                </div>
+                <div id="m-order-autocomplete-list" class="order-autocomplete-dropdown" style="display:none;"></div>
+                <select id="m-order-picker-select" aria-label="Choose an order" style="display:none;"></select>
+                <p class="mc-hint order-hint">Find the order, fill in the plate and tracker numbers, take two photos, then finish.</p>
             </div>
 
-            <!-- Active Order Information & Hardware Card (Initially Hidden) -->
-            <div id="m-order-profile-card" style="display:none; background:#111622; border:1px solid rgba(255,255,255,0.12); border-radius:10px; padding:14px; flex-direction:column; gap:12px;">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-                    <div>
-                        <div style="font-size:0.68rem; text-transform:uppercase; color:rgba(255,255,255,0.6); font-weight:700;">Registration Plate</div>
-                        <div style="font-family:var(--font-mono); font-size:1.45rem; font-weight:900; color:#ffffff !important; letter-spacing:0.02em;" id="m-order-plate">
-                            ---
-                        </div>
-                        <div style="font-family:var(--font-mono); font-size:0.78rem; color:#38bdf8; margin-top:2px;" id="m-order-num-label">
-                            Order #---
-                        </div>
-                    </div>
-                    <div style="text-align:right; display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
-                        <div style="display:flex; gap:4px; align-items:center;">
-                            <span class="badge badge-primary" id="m-order-stage-badge" style="font-size:0.7rem;">STAGE 1</span>
-                            <span class="badge badge-secondary" id="m-order-warehouse-badge" style="font-size:0.7rem; color:#ffffff;">AGM Bond</span>
-                        </div>
-                        <div style="font-size:0.7rem; color:rgba(255,255,255,0.6);" id="m-order-vin-label">VIN: ---</div>
-                        <div style="font-size:0.7rem; color:rgba(255,255,255,0.5); display:none;" id="m-order-old-plate-label">Old Plate: ---</div>
-                        <button type="button" class="btn btn-xs btn-outline-secondary" onclick="clearSelectedMobileOrder()" style="font-size:0.68rem; padding:2px 8px; border-radius:4px; color:#cbd5e1; border:1px solid #475569; background:transparent;">
-                            ✕ Change Order
-                        </button>
-                    </div>
+            <div id="m-order-profile-card" class="order-profile" style="display:none;">
+                <div class="order-summary">
+                    <span class="plate order-plate" id="m-order-plate">---</span>
+                    <span class="order-summary-text">
+                        <strong id="m-order-num-label">Order ---</strong>
+                        <span id="m-order-vin-label">VIN ---</span>
+                        <span id="m-order-old-plate-label" style="display:none;">Old plate ---</span>
+                    </span>
+                    <button type="button" class="c-btn sm ghost" onclick="clearSelectedMobileOrder()">Change</button>
+                </div>
+                <div class="order-tags">
+                    <span class="badge badge-primary" id="m-order-stage-badge">Step 1</span>
+                    <span class="badge badge-secondary" id="m-order-warehouse-badge">AGM Bond</span>
                 </div>
 
-                <!-- Step 1 Hardware Serials Box -->
-                <div style="background:#0c1017; border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:10px; display:flex; flex-direction:column; gap:8px;">
-                    <div style="font-size:0.74rem; font-weight:800; text-transform:uppercase; color:#ffffff; display:flex; justify-content:space-between; align-items:center;">
-                        <span>🛰️ Hardware Fitment Serials</span>
-                        <button type="button" class="btn btn-xs btn-secondary" onclick="saveMobileStep1()" id="btn-m-save-step1" style="font-size:0.7rem; padding:2px 8px; color:#ffffff; background:#1e293b; border:1px solid #334155; border-radius:4px;">
-                            💾 Save Step 1
-                        </button>
-                    </div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-                        <div>
-                            <label for="m-order-front-serial" style="font-size:0.68rem; color:rgba(255,255,255,0.6); display:block; margin-bottom:2px;">Front Plate ID</label>
-                            <input type="text" id="m-order-front-serial" aria-label="Front Plate ID" list="m-order-front-options" style="width:100%; box-sizing:border-box; background:#141722; border:1px solid #334155; color:#ffffff; font-family:var(--font-mono); font-size:0.78rem; padding:6px; border-radius:4px; font-weight:700;">
+                <section class="order-step" aria-labelledby="m-order-step1-title">
+                    <h3 id="m-order-step1-title"><span class="order-step-num">1</span>Plates and tracker</h3>
+                    <div class="order-fields">
+                        <label class="c-field" for="m-order-front-serial">Front plate ID
+                            <input type="text" class="c-input tnum" id="m-order-front-serial" list="m-order-front-options" autocomplete="off">
                             <datalist id="m-order-front-options"></datalist>
-                        </div>
-                        <div>
-                            <label for="m-order-rear-serial" style="font-size:0.68rem; color:rgba(255,255,255,0.6); display:block; margin-bottom:2px;">Rear Plate ID</label>
-                            <input type="text" id="m-order-rear-serial" aria-label="Rear Plate ID" list="m-order-rear-options" style="width:100%; box-sizing:border-box; background:#141722; border:1px solid #334155; color:#ffffff; font-family:var(--font-mono); font-size:0.78rem; padding:6px; border-radius:4px; font-weight:700;">
+                        </label>
+                        <label class="c-field" for="m-order-rear-serial">Rear plate ID
+                            <input type="text" class="c-input tnum" id="m-order-rear-serial" list="m-order-rear-options" autocomplete="off">
                             <datalist id="m-order-rear-options"></datalist>
-                        </div>
+                        </label>
+                        <label class="c-field wide" for="m-order-gps-id">GPS tracker ID
+                            <input type="text" class="c-input tnum" id="m-order-gps-id" list="m-order-gps-options" autocomplete="off">
+                            <datalist id="m-order-gps-options"></datalist>
+                        </label>
+                        <label class="c-field" for="m-order-fb-id">Front beacon
+                            <input type="text" class="c-input tnum" id="m-order-fb-id" placeholder="e.g. 8ADC4710" autocomplete="off">
+                        </label>
+                        <label class="c-field" for="m-order-rb-id">Rear beacon
+                            <input type="text" class="c-input tnum" id="m-order-rb-id" placeholder="e.g. 8ADC4710" autocomplete="off">
+                        </label>
                     </div>
-                    <div>
-                        <label for="m-order-gps-id" style="font-size:0.68rem; color:rgba(255,255,255,0.6); display:block; margin-bottom:2px;">GPS Tracker ID</label>
-                        <input type="text" id="m-order-gps-id" aria-label="GPS Tracker ID" list="m-order-gps-options" style="width:100%; box-sizing:border-box; background:#141722; border:1px solid #334155; color:#ffffff; font-family:var(--font-mono); font-size:0.78rem; padding:6px; border-radius:4px; font-weight:700;">
-                        <datalist id="m-order-gps-options"></datalist>
-                    </div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-                        <div>
-                            <label for="m-order-fb-id" style="font-size:0.68rem; color:rgba(255,255,255,0.6); display:block; margin-bottom:2px;">Front Beacon (BLE)</label>
-                            <input type="text" id="m-order-fb-id" aria-label="Front Beacon Identifier" placeholder="e.g. 8ADC4710..." style="width:100%; box-sizing:border-box; background:#141722; border:1px solid #334155; color:#38bdf8; font-family:var(--font-mono); font-size:0.78rem; padding:6px; border-radius:4px; font-weight:700;">
-                        </div>
-                        <div>
-                            <label for="m-order-rb-id" style="font-size:0.68rem; color:rgba(255,255,255,0.6); display:block; margin-bottom:2px;">Rear Beacon (BLE)</label>
-                            <input type="text" id="m-order-rb-id" aria-label="Rear Beacon Identifier" placeholder="e.g. 8ADC4710..." style="width:100%; box-sizing:border-box; background:#141722; border:1px solid #334155; color:#38bdf8; font-family:var(--font-mono); font-size:0.78rem; padding:6px; border-radius:4px; font-weight:700;">
-                        </div>
-                    </div>
-                </div>
+                    <button type="button" class="c-btn order-save-step1" onclick="saveMobileStep1()" id="btn-m-save-step1">Save step 1</button>
+                </section>
 
-                <!-- Step 2 Dual Photo Previews (Native Touch Activated) -->
-                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-                    <!-- Front Angle Box -->
-                    <div style="background:#0c1017; border:1px dashed #334155; border-radius:6px; padding:8px; display:flex; flex-direction:column; align-items:center; gap:6px; position:relative;">
-                        <div style="width:100%; display:flex; justify-content:space-between; align-items:center;">
-                            <span style="font-size:0.74rem; font-weight:800; color:#ffffff;">1. FRONT</span>
-                            <span class="badge badge-dark" id="m-front-status" style="font-size:0.65rem;">Empty</span>
+                <section class="order-step" aria-labelledby="m-order-step2-title">
+                    <h3 id="m-order-step2-title"><span class="order-step-num">2</span>Photos</h3>
+                    <div class="order-photos">
+                        <div class="order-photo">
+                            <label for="m-front-file-input" class="order-photo-box" id="m-front-preview-box">
+                                <span class="order-photo-placeholder" id="m-front-placeholder">{% icon "camera" %}<span>Front photo</span></span>
+                                <img id="m-front-img" style="display:none;" alt="Front photo">
+                            </label>
+                            <input type="file" class="mc-file" id="m-front-file-input" aria-label="Front photo" accept="image/*" capture="environment" onchange="onMobileOrderPhotoPicked('front', this)">
+                            <span class="order-photo-foot"><strong>Front</strong><span class="badge badge-dark" id="m-front-status">Not taken</span></span>
                         </div>
-                        <label for="m-front-file-input" style="width:100%; cursor:pointer; margin:0; display:block;">
-                            <div id="m-front-preview-box" style="width:100%; height:115px; background:#141722; border-radius:4px; display:flex; align-items:center; justify-content:center; cursor:pointer; overflow:hidden; position:relative;">
-                                <span id="m-front-placeholder" style="font-size:0.75rem; color:rgba(255,255,255,0.75); text-align:center; pointer-events:none; line-height:1.4;">
-                                    📷<br><strong style="color:#ffffff;">Tap Camera</strong><br><span style="font-size:0.65rem; color:#94a3b8;">Front Plate</span>
-                                </span>
-                                <img id="m-front-img" style="display:none; width:100%; height:100%; object-fit:cover;" alt="Front Preview">
-                            </div>
-                        </label>
-                        <input type="file" id="m-front-file-input" aria-label="Front installation photo file" accept="image/*" capture="environment" onchange="onMobileOrderPhotoPicked('front', this)" style="position:absolute; width:1px; height:1px; opacity:0; pointer-events:none;">
-                        <label for="m-front-file-input" class="btn btn-secondary btn-sm" style="width:100%; margin:0; padding:6px 0; font-size:0.75rem; font-weight:700; display:flex; align-items:center; justify-content:center; cursor:pointer; color:#ffffff; background:#1e293b; border:1px solid #334155; border-radius:4px;">
-                            📷 Capture Front
-                        </label>
-                    </div>
-
-                    <!-- Rear Angle Box -->
-                    <div style="background:#0c1017; border:1px dashed #334155; border-radius:6px; padding:8px; display:flex; flex-direction:column; align-items:center; gap:6px; position:relative;">
-                        <div style="width:100%; display:flex; justify-content:space-between; align-items:center;">
-                            <span style="font-size:0.74rem; font-weight:800; color:#ffffff;">2. REAR</span>
-                            <span class="badge badge-dark" id="m-rear-status" style="font-size:0.65rem;">Empty</span>
+                        <div class="order-photo">
+                            <label for="m-rear-file-input" class="order-photo-box" id="m-rear-preview-box">
+                                <span class="order-photo-placeholder" id="m-rear-placeholder">{% icon "camera" %}<span>Rear photo</span></span>
+                                <img id="m-rear-img" style="display:none;" alt="Rear photo">
+                            </label>
+                            <input type="file" class="mc-file" id="m-rear-file-input" aria-label="Rear photo" accept="image/*" capture="environment" onchange="onMobileOrderPhotoPicked('rear', this)">
+                            <span class="order-photo-foot"><strong>Rear</strong><span class="badge badge-dark" id="m-rear-status">Not taken</span></span>
                         </div>
-                        <label for="m-rear-file-input" style="width:100%; cursor:pointer; margin:0; display:block;">
-                            <div id="m-rear-preview-box" style="width:100%; height:115px; background:#141722; border-radius:4px; display:flex; align-items:center; justify-content:center; cursor:pointer; overflow:hidden; position:relative;">
-                                <span id="m-rear-placeholder" style="font-size:0.75rem; color:rgba(255,255,255,0.75); text-align:center; pointer-events:none; line-height:1.4;">
-                                    📷<br><strong style="color:#ffffff;">Tap Camera</strong><br><span style="font-size:0.65rem; color:#94a3b8;">Rear Plate</span>
-                                </span>
-                                <img id="m-rear-img" style="display:none; width:100%; height:100%; object-fit:cover;" alt="Rear Preview">
-                            </div>
-                        </label>
-                        <input type="file" id="m-rear-file-input" aria-label="Rear installation photo file" accept="image/*" capture="environment" onchange="onMobileOrderPhotoPicked('rear', this)" style="position:absolute; width:1px; height:1px; opacity:0; pointer-events:none;">
-                        <label for="m-rear-file-input" class="btn btn-secondary btn-sm" style="width:100%; margin:0; padding:6px 0; font-size:0.75rem; font-weight:700; display:flex; align-items:center; justify-content:center; cursor:pointer; color:#ffffff; background:#1e293b; border:1px solid #334155; border-radius:4px;">
-                            📷 Capture Rear
-                        </label>
                     </div>
-                </div>
+                </section>
 
-                <!-- Submission Controls -->
-                <div style="margin-top:6px; display:flex; flex-direction:column; gap:8px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; padding:4px 2px;">
-                        <label for="m-order-dry-run-chk" style="display:inline-flex; align-items:center; gap:6px; font-size:0.75rem; color:#ffffff; font-weight:700; cursor:pointer;">
-                            <input type="checkbox" id="m-order-dry-run-chk" aria-label="Enable dry run simulation mode" checked style="accent-color:var(--ug-yellow);">
-                            <span>Dry Run Mode</span>
-                        </label>
-                    </div>
-
-                    <button type="button" class="btn btn-primary" id="btn-m-order-submit" onclick="submitMobileOrderInstall()" style="width:100%; min-height:44px; font-size:0.9rem; font-weight:800; justify-content:center; background:#2563eb; border:1px solid #3b82f6; color:#ffffff; border-radius:8px; display:flex; align-items:center; gap:8px; box-shadow:0 0 12px rgba(37,99,235,0.4);">
-                        <span>🚀 1-Tap Finalize &amp; Submit</span>
+                <div class="order-finish">
+                    <label class="order-dry-run" for="m-order-dry-run-chk">
+                        <input type="checkbox" id="m-order-dry-run-chk" checked>
+                        <span>Practice run (nothing is sent to ITMS)</span>
+                    </label>
+                    <button type="button" class="c-btn primary mc-wide" id="btn-m-order-submit" onclick="submitMobileOrderInstall()">
+                        <span>Finish and submit to ITMS</span>
                     </button>
                 </div>
             </div>
         </main>
-
-        <!-- ================================================================= -->
-        <!-- Persistent Bottom Outbox & Sync Tray -->
-        <!-- ================================================================= -->
-        <footer class="outbox-tray" id="outbox-tray">
-            <div class="outbox-summary-bar" onclick="toggleOutboxDrawer()">
-                <div class="outbox-info-left">
-                    <span class="outbox-icon" id="outbox-icon">📦</span>
-                    <span class="outbox-count-text" id="outbox-count-text">Outbox: 0 Pending (Synced)</span>
-                </div>
-                <div class="outbox-info-right">
-                    <button class="sync-now-btn" id="btn-sync-now" onclick="manualSyncOutbox(event)">Sync Now 🔄</button>
-                    <span class="drawer-caret" id="drawer-caret">▲</span>
-                </div>
-            </div>
-
-            <!-- Expandable Outbox Queue Drawer -->
-            <div class="outbox-drawer-content" id="outbox-drawer-content" style="display:none;">
-                <div class="drawer-header">
-                    <span>PHONE LOCAL STORAGE QUEUE (INDEXEDDB)</span>
-                    <span id="drawer-storage-status">Safe offline</span>
-                </div>
-                <div class="outbox-items-list" id="outbox-items-list">
-                    <div class="empty-outbox-message">No pending photos. All evidence synced to laptop!</div>
-                </div>
-            </div>
-        </footer>
     </div>
 
-    <!-- Hidden Native Camera Inputs (Full Megapixel Optical Hardware) -->
-    <input type="file" id="input-native-front" aria-label="Capture Front Optical Conveyor Photo" accept="image/*" capture="environment" style="display:none;" onchange="handleNativeFileCaptured(this, 'FRONT')">
-    <input type="file" id="input-native-rear" aria-label="Capture Rear Optical Conveyor Photo" accept="image/*" capture="environment" style="display:none;" onchange="handleNativeFileCaptured(this, 'REAR')">
-    <input type="file" id="input-native-uturn" aria-label="Capture Mobile U-Turn Photo" accept="image/*" capture="environment" style="display:none;" onchange="handleNativeUturnFileCaptured(this)">
-
-    <!-- Photo Inspector Lightbox Modal (Full photo review & retake) -->
-    <div class="photo-lightbox-modal" id="photo-lightbox-modal" style="display:none;" onclick="if(event.target===this) closePhotoInspector();">
-        <div class="lightbox-dialog">
-            <div class="lightbox-header">
-                <div>
-                    <span class="lightbox-eyebrow" id="lightbox-eyebrow">PHOTO INSPECTOR</span>
-                    <h3 class="lightbox-title" id="lightbox-title" style="display:flex; align-items:center; gap:8px;">
-                        <span>FRONT Angle</span>
-                        <span id="lightbox-counter" style="font-size:0.75rem; color:#94a3b8; font-weight:700;"></span>
-                    </h3>
-                </div>
-                <button class="lightbox-close-btn" onclick="closePhotoInspector()">✕</button>
+    <!-- Photos waiting to send (outbox) -->
+    <footer class="outbox-tray" id="outbox-tray">
+        <div class="outbox-drawer-content" id="outbox-drawer-content" style="display:none;">
+            <div class="drawer-header">
+                <span>Saved on this phone until sent</span>
+                <span id="drawer-storage-status">Safe offline</span>
             </div>
-
-            <div class="lightbox-image-box" style="position:relative; display:flex; align-items:center; justify-content:center; min-height:240px; background:#000000; border-radius:8px; overflow:hidden;">
-                <button type="button" class="lightbox-nav-btn lightbox-nav-prev" id="lightbox-nav-prev" onclick="navigatePhotoInspector(-1)" style="position:absolute; left:8px; top:50%; transform:translateY(-50%); background:rgba(15,23,42,0.8); color:#ffffff; border:1px solid rgba(255,255,255,0.3); border-radius:50%; width:44px; height:44px; font-size:1.4rem; display:flex; align-items:center; justify-content:center; cursor:pointer; z-index:10; backdrop-filter:blur(4px); box-shadow:0 4px 12px rgba(0,0,0,0.5);">‹</button>
-                <img id="lightbox-img" class="lightbox-img" src="" alt="Inspected Photo" style="max-height:62vh; width:auto; max-width:100%; object-fit:contain; border-radius:6px;">
-                <button type="button" class="lightbox-nav-btn lightbox-nav-next" id="lightbox-nav-next" onclick="navigatePhotoInspector(1)" style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:rgba(15,23,42,0.8); color:#ffffff; border:1px solid rgba(255,255,255,0.3); border-radius:50%; width:44px; height:44px; font-size:1.4rem; display:flex; align-items:center; justify-content:center; cursor:pointer; z-index:10; backdrop-filter:blur(4px); box-shadow:0 4px 12px rgba(0,0,0,0.5);">›</button>
-            </div>
-
-            <!-- Quality & Focus Assessment Metrics -->
-            <div class="lightbox-metrics-bar" id="lightbox-metrics-bar">
-                <div class="metric-pill" id="lightbox-sharpness-pill">
-                    <span class="metric-icon">🔍</span>
-                    <span id="lightbox-sharpness-text">Sharpness: Checking...</span>
-                </div>
-                <div class="metric-pill" id="lightbox-exposure-pill">
-                    <span class="metric-icon">💡</span>
-                    <span id="lightbox-exposure-text">Exposure: Checking...</span>
-                </div>
-            </div>
-
-            <div class="lightbox-footer">
-                <button class="lightbox-retake-btn" id="lightbox-btn-retake" onclick="handleLightboxRetake()">
-                    📸 Retake Photo
-                </button>
-                <button class="lightbox-done-btn" onclick="closePhotoInspector()">
-                    Keep / Done ✓
-                </button>
+            <div class="outbox-items-list" id="outbox-items-list">
+                <div class="empty-outbox-message">Nothing waiting. Every photo has been sent.</div>
             </div>
         </div>
-    </div>
+        <div class="outbox-summary-bar" onclick="toggleOutboxDrawer()" role="button" tabindex="0" aria-controls="outbox-drawer-content">
+            <span class="outbox-icon" id="outbox-icon">{% icon "upload" %}</span>
+            <span class="outbox-count-text" id="outbox-count-text">All photos sent</span>
+            <button type="button" class="c-btn sm sync-now-btn" id="btn-sync-now" onclick="manualSyncOutbox(event)">Send now</button>
+            <span class="drawer-caret" id="drawer-caret">{% icon "chevron-up" %}</span>
+        </div>
+    </footer>
 
-    <!-- Server Load Protection: Device Limit Exceeded Modal -->
-    <div class="device-limit-overlay" id="device-limit-modal" style="display:none;">
-        <div class="device-limit-card">
-            <div class="device-limit-icon">🔒</div>
-            <h2 class="device-limit-title">Station In Use</h2>
-            <p class="device-limit-desc">
-                To prevent laptop and server overload, only <strong id="limit-max-count">1</strong> mobile camera device can be active at a time.
-            </p>
-            <div class="device-limit-active-box" id="device-limit-active-box">
-                <span class="active-device-label">Currently Connected Device:</span>
-                <div class="active-device-name" id="active-device-info">Another Phone (192.168.8.x)</div>
-            </div>
-            <p class="device-limit-sub">
-                Ask the other operator to disconnect or wait until their session concludes.
-            </p>
-            <div class="device-limit-actions">
-                <button class="btn-retry-limit" onclick="retryDeviceConnection()">
-                    Check Availability 🔄
-                </button>
-                <span class="auto-retry-text" id="auto-retry-countdown">Auto-checking in 5s...</span>
-            </div>
+    <!-- Bottom tabs -->
+    <nav class="mc-tabs" aria-label="Main">
+        <button type="button" class="mc-tab active" id="btn-tab-capture" data-cap="capture.upload" onclick="openCaptureTab()">{% icon "camera" %}<span>Capture</span></button>
+        <button type="button" class="mc-tab mode-btn" id="btn-mode-stock" data-cap="stock.scan stock.edit" onclick="switchMobileMode('stock')">{% icon "stock" %}<span>Scan plates</span></button>
+        <button type="button" class="mc-tab mode-btn" id="btn-mode-order" data-cap="itms.submit queue.edit" onclick="switchMobileMode('order')">{% icon "bolt" %}<span>Quick install</span></button>
+    </nav>
+</div>
+
+<!-- Hidden camera inputs (full resolution phone camera) -->
+<input type="file" id="input-native-front" aria-label="Front photo" accept="image/*" capture="environment" style="display:none;" onchange="handleNativeFileCaptured(this, 'FRONT')">
+<input type="file" id="input-native-rear" aria-label="Rear photo" accept="image/*" capture="environment" style="display:none;" onchange="handleNativeFileCaptured(this, 'REAR')">
+<input type="file" id="input-native-uturn" aria-label="Walk photo" accept="image/*" capture="environment" style="display:none;" onchange="handleNativeUturnFileCaptured(this)">
+
+<!-- Photo viewer: swipe between photos, take one again -->
+<div class="photo-lightbox-modal mc-overlay" id="photo-lightbox-modal" style="display:none;" onclick="if(event.target===this) closePhotoInspector();">
+    <div class="lightbox-dialog" role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
+        <div class="lightbox-header">
+            <h3 class="lightbox-title" id="lightbox-title"><span>Front photo</span> <span id="lightbox-counter" class="muted tnum"></span></h3>
+            <span class="sr-only" id="lightbox-eyebrow">Photo viewer</span>
+            <button type="button" class="c-btn icon ghost" onclick="closePhotoInspector()" aria-label="Close">{% icon "no" %}</button>
+        </div>
+        <div class="lightbox-image-box">
+            <button type="button" class="lightbox-nav-btn lightbox-nav-prev" id="lightbox-nav-prev" onclick="navigatePhotoInspector(-1)" aria-label="Previous photo">{% icon "chevron-left" %}</button>
+            <img id="lightbox-img" class="lightbox-img" src="" alt="Photo being checked">
+            <button type="button" class="lightbox-nav-btn lightbox-nav-next" id="lightbox-nav-next" onclick="navigatePhotoInspector(1)" aria-label="Next photo">{% icon "chevron-right" %}</button>
+        </div>
+        <div class="lightbox-metrics-bar" id="lightbox-metrics-bar">
+            <span class="metric-pill" id="lightbox-sharpness-pill"><span id="lightbox-sharpness-text">Sharpness: checking</span></span>
+            <span class="metric-pill" id="lightbox-exposure-pill"><span id="lightbox-exposure-text">Light: checking</span></span>
+        </div>
+        <div class="lightbox-footer">
+            <button type="button" class="c-btn" id="lightbox-btn-retake" onclick="handleLightboxRetake()">Take it again</button>
+            <button type="button" class="c-btn primary" onclick="closePhotoInspector()">Keep</button>
         </div>
     </div>
+</div>
 
-    <!-- Start Leg Direction Prompt Modal (Triggered by Take Photo on new walk) -->
-    <div class="start-leg-modal" id="start-leg-modal" style="display:none; position:fixed; inset:0; z-index:99999; background:rgba(0,0,0,0.85); backdrop-filter:blur(6px); align-items:center; justify-content:center; padding:16px;" onclick="if(event.target===this) closeStartLegModal();">
-        <div style="background:#1e293b; border:1px solid rgba(56,189,248,0.4); border-radius:14px; max-width:340px; width:100%; padding:22px 18px; text-align:center; box-shadow:0 12px 36px rgba(0,0,0,0.7);">
-            <div style="font-size:2rem; margin-bottom:6px;">🚶</div>
-            <h3 style="font-size:1.1rem; font-weight:800; color:#ffffff; margin:0 0 6px 0;">Choose Starting Side</h3>
-            <p style="font-size:0.78rem; color:#94a3b8; margin:0 0 16px 0;">Which side of the motorcycles will you photograph first walking out?</p>
-            <div style="display:flex; flex-direction:column; gap:10px;">
-                <button type="button" onclick="chooseStartLegAndCapture('REAR')" style="padding:14px; border-radius:10px; border:2px solid #10b981; background:linear-gradient(135deg, #10b981, #059669); color:#ffffff; font-weight:800; font-size:0.95rem; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px;">
-                    <span>🏍️ REAR First</span>
-                    <span style="font-size:0.72rem; opacity:0.85;">(Rears ➔ Fronts)</span>
-                </button>
-                <button type="button" onclick="chooseStartLegAndCapture('FRONT')" style="padding:14px; border-radius:10px; border:2px solid #38bdf8; background:linear-gradient(135deg, #0284c7, #0369a1); color:#ffffff; font-weight:800; font-size:0.95rem; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px;">
-                    <span>🛡️ FRONT First</span>
-                    <span style="font-size:0.72rem; opacity:0.85;">(Fronts ➔ Rears)</span>
-                </button>
-                <button type="button" onclick="closeStartLegModal()" style="margin-top:6px; background:transparent; border:none; color:#64748b; font-size:0.8rem; cursor:pointer; padding:6px;">
-                    Cancel
-                </button>
-            </div>
+<!-- Only a set number of phones may connect at once -->
+<div class="device-limit-overlay mc-overlay" id="device-limit-modal" style="display:none;">
+    <div class="mc-dialog" role="dialog" aria-modal="true" aria-labelledby="device-limit-title">
+        <span class="mc-dialog-icon">{% icon "lock" %}</span>
+        <h2 id="device-limit-title">Another phone is connected</h2>
+        <p>To keep the server fast, only <strong id="limit-max-count">1</strong> phone can take photos at a time.</p>
+        <div class="device-limit-active-box">
+            <span class="muted">Connected now</span>
+            <div class="active-device-name" id="active-device-info">Another phone</div>
         </div>
+        <p class="muted">Ask the other person to tap Disconnect, or wait until they finish.</p>
+        <button type="button" class="c-btn primary mc-wide" onclick="retryDeviceConnection()">{% icon "refresh" %}Check again</button>
+        <span class="auto-retry-text muted" id="auto-retry-countdown">Checking again by itself every few seconds.</span>
     </div>
+</div>
 
-    <!-- Client-Side Engine -->
-    <script src="{% static 'core/js/mobile_companion.js' %}?v=32"></script>
-    <script src="{% static 'core/js/device_report.js' %}?v=1"></script>
+<!-- Walk: choose the side to start with -->
+<div class="start-leg-modal mc-overlay" id="start-leg-modal" style="display:none;" onclick="if(event.target===this) closeStartLegModal();">
+    <div class="mc-dialog" role="dialog" aria-modal="true" aria-labelledby="start-leg-title">
+        <h2 id="start-leg-title">Which side do you start with?</h2>
+        <p class="muted">Photograph one side of every bike walking out, then turn around and take the other side walking back.</p>
+        <button type="button" class="c-btn mc-wide mc-choice" onclick="chooseStartLegAndCapture('REAR')"><strong>Rears first</strong><span class="muted">then fronts on the way back</span></button>
+        <button type="button" class="c-btn mc-wide mc-choice" onclick="chooseStartLegAndCapture('FRONT')"><strong>Fronts first</strong><span class="muted">then rears on the way back</span></button>
+        <button type="button" class="c-btn ghost mc-wide" onclick="closeStartLegModal()">Cancel</button>
+    </div>
+</div>
+
+<script src="{% static 'core/js/mobile_companion.js' %}?v=40"></script>
+<script src="{% static 'core/js/device_report.js' %}?v=1"></script>
 </body>
 </html>

@@ -1,67 +1,48 @@
-<!-- TAB 3: INGESTION & BATCHES (Full-Scale Stream & Expandable Headers) -->
-<div class="tab-pane" id="pane-batches">
-    <div class="batches-pane-container">
-        <!-- Top Toolbar -->
-        <div class="batches-header-bar">
-            <div class="batches-header-title-block" style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
-                <div>
-                    <h3 style="font-size:1.05rem; font-weight:800; color:#ffffff !important; display:flex; align-items:center; gap:8px; margin:0;">
-                        <span>📷 Ingestion Batches &amp; Evidence Stream</span>
-                        <span class="badge badge-secondary" id="batches-count-badge" style="color:#ffffff !important; font-weight:800; border:1px solid rgba(255,255,255,0.2);">0 Batches</span>
-                    </h3>
-                    <p class="desktop-only-text" style="font-size:0.75rem; color:rgba(255,255,255,0.85); margin-top:3px; margin-bottom:0;">
-                        Inspect evidence photos directly at native high-resolution scale without requiring lightbox zoom. Expand or collapse batch sessions freely.
-                    </p>
-                </div>
-                <button type="button" class="mobile-filter-funnel-btn" id="btn-batches-filter-funnel" onclick="toggleMobileFilterPanel('batches-filter-drawer', this)" title="Filter batches by search, density, or upload" aria-label="Toggle Filters">
-                    <svg class="funnel-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
-                    <span>Filters</span>
+{% load close_ui %}
+<!-- TAB 3: PHOTO BATCHES (batch list, photos per batch, upload and phone capture) -->
+<div class="tab-pane c-page" id="pane-batches">
+    <div class="c-page-inner bt-inner">
+        <header class="c-page-head">
+            <div>
+                <h1>Photo batches</h1>
+                <p id="batches-count-badge" class="tnum">Loading batches...</p>
+            </div>
+            <div class="c-actions">
+                <button type="button" class="c-btn" onclick="openMobileConnectModal()" id="btn-open-mobile-modal" title="Show a code to scan with a phone, then take the photos on the phone">
+                    {% icon "phone" %} Take photos with a phone
+                </button>
+                <button type="button" class="c-btn primary" onclick="openBatchUploadModal()" id="btn-open-upload-modal" title="Choose front and rear photos on this computer">
+                    {% icon "upload" %} Upload photos
                 </button>
             </div>
-            <div class="collapsible-filter-drawer" id="batches-filter-drawer">
-                <div class="batches-toolbar-controls">
-                    <!-- Search Filter -->
-                    <div class="batch-search-wrap">
-                        <input type="text" id="batch-search-input" class="batch-search-field" placeholder="Search batches by ID or label..." oninput="filterBatchesStream()">
-                    </div>
-                    
-                    <!-- Stream View Mode Density Switcher -->
-                    <div class="batch-density-toggle-group" id="batch-density-toggle-group" title="Switch photo display mode">
-                        <button type="button" class="density-toggle-btn active" id="btn-density-large" onclick="setBatchViewMode('large')" title="Standard Inspection Grid (Laptop: 3 / Tablet: 2 / Phone: 1)">
-                            ⊞ Standard
-                        </button>
-                        <button type="button" class="density-toggle-btn" id="btn-density-grid" onclick="setBatchViewMode('grid')" title="Compact multi-column overview grid">
-                            ▦ Compact Grid
-                        </button>
-                    </div>
+        </header>
 
-                    <!-- Utilities -->
-                    <div class="batch-util-actions">
-                        <button class="btn btn-secondary batch-btn-action" onclick="expandAllBatches()" title="Expand all batches">▾ Expand All</button>
-                        <button class="btn btn-secondary batch-btn-action" onclick="collapseAllBatches()" title="Collapse all batches">▸ Collapse All</button>
-                        <button class="btn btn-secondary batch-btn-action" onclick="fetchBatchesList()" title="Refresh stream">🔄 Refresh</button>
-                    </div>
-
-                    <!-- Primary Action Buttons -->
-                    <div class="batch-primary-actions">
-                        <button class="btn btn-secondary batch-btn-action" onclick="openMobileConnectModal()" id="btn-open-mobile-modal" title="Connect phone camera" style="border-color:rgba(255,255,255,0.25); color:#ffffff !important;">
-                            📱 Phone Camera
-                        </button>
-                        <button class="btn btn-primary batch-btn-action" onclick="openBatchUploadModal()" id="btn-open-upload-modal" style="font-weight:800;">
-                            📷 + Upload Batch
-                        </button>
-                    </div>
+        <div class="bt-toolbar">
+            <div class="bt-search-row">
+                <label class="c-search bt-search">
+                    {% icon "search" %}
+                    <span class="sr-only">Search batches</span>
+                    <input type="search" id="batch-search-input" placeholder="Search batch name or ID" oninput="filterBatchesStream()" autocomplete="off">
+                </label>
+                <button type="button" class="c-btn bt-filter-btn" id="btn-batches-filter-funnel" onclick="toggleMobileFilterPanel('batches-filter-drawer', this)" aria-controls="batches-filter-drawer" aria-expanded="false" title="Show view options">
+                    {% icon "filter" %} View
+                </button>
+            </div>
+            <div class="bt-drawer" id="batches-filter-drawer">
+                <div class="c-seg" id="batch-density-toggle-group" role="group" aria-label="Photo size">
+                    <button type="button" class="active" id="btn-density-large" onclick="setBatchViewMode('large')" title="Large photos with all details">Standard</button>
+                    <button type="button" id="btn-density-grid" onclick="setBatchViewMode('grid')" title="Small photos, more per row">Compact grid</button>
                 </div>
+                <button type="button" class="c-btn sm" onclick="expandAllBatches()" title="Show the photos of every batch">{% icon "chevron-down" %} Expand all</button>
+                <button type="button" class="c-btn sm" onclick="collapseAllBatches()" title="Hide the photos of every batch">{% icon "chevron-up" %} Collapse all</button>
+                <button type="button" class="c-btn sm icon" onclick="fetchBatchesList()" title="Refresh the list" aria-label="Refresh the list">{% icon "refresh" %}</button>
             </div>
         </div>
 
-
-        <!-- Full-Width Batches Accordion Stream -->
-        <div class="batches-stream-scroll" id="batches-stream-container">
-            <div class="batches-loading-state" id="batches-loading-state">
-                <span style="font-size:2rem;">⏳</span>
-                <span style="margin-top:8px; color:#ffffff !important; font-weight:600;">Loading ingestion batches and evidence photos...</span>
+        <section class="c-panel bt-stream" id="batches-stream-container" aria-label="Batches" aria-live="polite">
+            <div class="bt-empty" id="batches-loading-state">
+                <span class="muted">Loading batches...</span>
             </div>
-        </div>
+        </section>
     </div>
 </div>

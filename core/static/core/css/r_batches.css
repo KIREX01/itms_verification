@@ -1,1 +1,113 @@
-/* Redesign: batches screen. Uses tokens and components from close.css. */
+/* Redesign: Photo batches screen (#pane-batches). Uses tokens and components from close.css. */
+
+#pane-batches { background: var(--c-ground); color: var(--c-ink); }
+#pane-batches .bt-inner { gap: 18px; }
+#pane-batches h2 { margin: 0; font-size: 18px; font-weight: 650; }
+
+/* ---------- Toolbar: search, view, expand/collapse, refresh ---------- */
+#pane-batches .bt-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+#pane-batches .bt-search-row { flex: 1 1 260px; display: flex; gap: 8px; min-width: 0; }
+#pane-batches .bt-search { flex: 1; min-width: 0; }
+#pane-batches .bt-search .ico { color: var(--c-muted); }
+#pane-batches .bt-search input::-webkit-search-cancel-button { cursor: pointer; }
+/* Old global input styles paint search boxes dark; keep this one plain. */
+#pane-batches .bt-search input { background: transparent !important; color: var(--c-ink) !important; border: none !important;
+    box-shadow: none !important; padding: 0 !important; min-height: 40px; height: auto; font-size: 15px; outline: none; }
+#pane-batches .bt-search input::placeholder { color: var(--c-muted) !important; opacity: 1; }
+#pane-batches .bt-search:focus-within { border-color: var(--c-ink); }
+#pane-batches .bt-drawer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#pane-batches .bt-drawer .c-btn.sm { min-height: 42px; }
+#pane-batches .bt-drawer .c-btn.icon.sm { width: 42px; }
+#pane-batches .bt-filter-btn { display: none; }
+
+/* ---------- Batch list ---------- */
+#pane-batches .bt-stream { overflow: hidden; }
+#pane-batches .bt-batch { border-bottom: 1px solid var(--c-line-soft); }
+#pane-batches .bt-batch:last-child { border-bottom: none; }
+#pane-batches .bt-batch-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 18px; min-height: 56px;
+    box-sizing: border-box; cursor: pointer; }
+#pane-batches .bt-batch-head:hover { background: var(--c-line-soft); }
+#pane-batches .bt-batch.is-expanded > .bt-batch-head { background: var(--c-ground); border-bottom: 1px solid var(--c-line-soft); }
+#pane-batches .bt-chevron { display: inline-flex; width: 20px; justify-content: center; }
+#pane-batches .bt-batch-title { flex: 1 1 320px; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+#pane-batches .bt-batch-id { font-weight: 700; overflow-wrap: anywhere; }
+#pane-batches .bt-batch-how { font-size: 14px; }
+#pane-batches .bt-tag { font-size: 13px; padding: 1px 8px; border-radius: 10px; background: var(--c-sunken); color: var(--c-ink); white-space: nowrap; }
+#pane-batches .bt-batch-counts { font-size: 14px; }
+#pane-batches .bt-toggle { flex: none; }
+#pane-batches .bt-batch-body { padding: 16px 18px 18px; border-bottom: 1px solid var(--c-line); }
+#pane-batches .bt-batch:last-child .bt-batch-body { border-bottom: none; }
+#pane-batches .bt-note { padding: 20px; text-align: center; font-size: 14px; }
+
+/* ---------- Photos of one batch ---------- */
+#pane-batches .bt-photos-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px;
+    margin-bottom: 14px; font-size: 14px; }
+#pane-batches .bt-photos-head strong { font-weight: 650; }
+#pane-batches .bt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; padding: 0; }
+#pane-batches .bt-grid.view-grid { grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr)); gap: 12px; }
+
+#pane-batches .bt-photo { margin: 0; display: flex; flex-direction: column; min-width: 0; background: var(--c-surface);
+    border: 1px solid var(--c-line); border-radius: var(--r-md); overflow: hidden; }
+#pane-batches .bt-frame { position: relative; aspect-ratio: 4 / 3; background: var(--c-sunken); overflow: hidden; }
+#pane-batches .bt-scroll { position: absolute; inset: 0; overflow: hidden; }
+#pane-batches .bt-img { display: block; width: 100%; height: 100%; object-fit: contain; }
+#pane-batches .bt-frame.is-magnified .bt-scroll { overflow: auto; cursor: grab; }
+#pane-batches .bt-frame.is-magnified .bt-img { width: 185%; height: 185%; max-width: none; max-height: none; }
+#pane-batches .bt-side { position: absolute; left: 8px; top: 8px; padding: 0 7px; border-radius: 4px; background: var(--c-surface);
+    font-size: 12px; font-weight: 700; line-height: 22px; pointer-events: none; }
+#pane-batches .bt-tools { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 6px; }
+#pane-batches .bt-tool { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; border-radius: var(--r-sm);
+    border: 1px solid var(--c-line); background: var(--c-surface); color: var(--c-ink); font: inherit; font-size: 13px; cursor: pointer; }
+#pane-batches .bt-tool:hover { border-color: var(--c-ink); }
+#pane-batches .bt-tool[aria-pressed="true"] { background: var(--c-ink); border-color: var(--c-ink); color: #FFFFFF; }
+
+#pane-batches .bt-cap { display: flex; flex-direction: column; gap: 10px; padding: 12px; font-size: 14px; flex: 1; }
+#pane-batches .bt-plate-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 28px; }
+#pane-batches .bt-pair { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--c-line-soft); }
+#pane-batches .bt-pair-text { display: flex; flex-direction: column; gap: 2px; }
+#pane-batches .bt-pair-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#pane-batches .bt-meta { display: flex; flex-direction: column; gap: 2px; font-size: 13px; margin-top: auto; }
+#pane-batches .bt-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pane-batches .bt-photo-actions { display: flex; margin: -4px 0 -6px -12px; }
+#pane-batches .bt-photo-actions .c-btn.ghost { color: var(--c-ink); text-decoration: underline; text-underline-offset: 3px; }
+#pane-batches .bt-photo-actions .c-btn.ghost:hover { color: var(--c-muted); }
+
+/* Compact grid: small photos, plate and actions only */
+#pane-batches .view-grid .bt-meta,
+#pane-batches .view-grid .bt-pair-text .muted,
+#pane-batches .view-grid .bt-hint { display: none; }
+#pane-batches .view-grid .bt-cap { padding: 10px; gap: 8px; font-size: 13px; }
+#pane-batches .view-grid .bt-pair { padding-top: 8px; }
+#pane-batches .view-grid .bt-tool > span:not(.ico) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#pane-batches .view-grid .bt-tool { width: 36px; padding: 0; justify-content: center; }
+#pane-batches .view-grid .bt-photo-actions { margin-left: -12px; }
+
+/* ---------- Empty and no-match states ---------- */
+#pane-batches .bt-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 56px 24px; text-align: center; }
+#pane-batches .bt-empty p { margin: 0; max-width: 460px; }
+#pane-batches .bt-empty .c-actions { justify-content: center; margin-top: 6px; }
+#pane-batches .bt-empty-icon { display: inline-flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 26px;
+    background: var(--c-sunken); font-size: 20px; }
+
+/* ---------- Phone ---------- */
+@media (max-width: 768px) {
+    #pane-batches .c-page-head .c-actions { width: 100%; }
+    #pane-batches .c-page-head .c-actions .c-btn { flex: 1 1 auto; }
+    #pane-batches .bt-search-row { flex-basis: 100%; }
+    #pane-batches .bt-search { min-height: 44px; }
+    #pane-batches .bt-filter-btn { display: inline-flex; flex: none; }
+    #pane-batches .bt-filter-btn[aria-expanded="true"] { border-color: var(--c-ink); background: var(--c-line-soft); }
+    #pane-batches .bt-drawer { display: none; width: 100%; }
+    #pane-batches .bt-drawer.is-open { display: flex; }
+    #pane-batches .bt-drawer .c-btn.sm, #pane-batches .c-seg > button { min-height: 44px; }
+    #pane-batches .bt-drawer .c-btn.icon.sm { width: 44px; }
+    #pane-batches .bt-batch-head { padding: 12px 14px; gap: 6px 10px; }
+    #pane-batches .bt-batch-title { flex-basis: calc(100% - 40px); }
+    #pane-batches .bt-batch-counts { flex-basis: 100%; padding-left: 30px; }
+    #pane-batches .bt-toggle { margin-left: 30px; }
+    #pane-batches .bt-batch-body { padding: 14px 12px 16px; }
+    #pane-batches .c-btn.sm, #pane-batches .bt-tool { min-height: 44px; }
+    #pane-batches .view-grid .bt-tool { width: 44px; }
+    #pane-batches .bt-grid.view-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    #pane-batches .view-grid .bt-pair-actions .c-btn { flex: 1 1 100%; padding: 0 8px; white-space: normal; text-align: left; }
+}

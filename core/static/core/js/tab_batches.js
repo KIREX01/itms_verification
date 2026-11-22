@@ -84,8 +84,62 @@ window.setBatchesDateScope = setBatchesDateScope;
 function cycleBatchesDateScope() {
     setBatchesScopeMode(currentBatchesDateScope === "SHIFT" ? "ALL" : "SHIFT");
     if (typeof showToast === "function") {
-        showToast(`Batches Scope: ${currentBatchesDateScope === "ALL" ? "All Batches" : "Shift Batches"}`, "info");
+        showToast(currentBatchesDateScope === "ALL" ? "Showing batches from every day" : "Showing batches from this day", "info");
     }
+}
+
+/* ---- Small display helpers (batches screen) ---- */
+const BATCH_SOURCE_LABELS = {
+    WEB: "Uploaded from a computer",
+    MOBILE: "Phone",
+    CLI: "Folder import",
+    API: "Sent by another system",
+};
+
+function _batchPlural(n, one, many) {
+    const num = Number(n) || 0;
+    return `${num} ${num === 1 ? one : (many || one + "s")}`;
+}
+
+/** "UFK482K" -> "UFK 482K" (display only). */
+function _batchPlateText(plate) {
+    const p = String(plate || "").trim().toUpperCase();
+    const m = /^([A-Z]{3})(\d{3}[A-Z])$/.exec(p);
+    return m ? `${m[1]} ${m[2]}` : p;
+}
+
+function _batchPlateChip(plate) {
+    return plate ? `<span class="plate">${escapeHtml(_batchPlateText(plate))}</span>` : "";
+}
+
+/** "2026-11-23 01:15:00" -> "01:15", or "22 Nov, 23:23" when the date matters. */
+function _batchTime(stamp, showDate) {
+    const s = String(stamp || "");
+    const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(s);
+    if (!m) return s;
+    if (!showDate) return `${m[4]}:${m[5]}`;
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `${Number(m[3])} ${months[Number(m[2]) - 1] || m[2]}, ${m[4]}:${m[5]}`;
+}
+
+function _syncBatchViewButtons() {
+    const isGrid = currentBatchViewMode === "grid";
+    const bLarge = document.getElementById("btn-density-large");
+    const bGrid = document.getElementById("btn-density-grid");
+    if (bLarge) {
+        bLarge.classList.toggle("active", !isGrid);
+        bLarge.setAttribute("aria-pressed", isGrid ? "false" : "true");
+    }
+    if (bGrid) {
+        bGrid.classList.toggle("active", isGrid);
+        bGrid.setAttribute("aria-pressed", isGrid ? "true" : "false");
+    }
+}
+
+function _batchToggleLabel(isExp, count) {
+    return isExp
+        ? `${icon("chevron-up")}<span>Hide photos</span>`
+        : `${icon("chevron-down")}<span>Show photos <span class="tnum">(${Number(count) || 0})</span></span>`;
 }
 
 async function fetchBatchesList(shiftDate = null) {
@@ -103,31 +157,27 @@ async function fetchBatchesList(shiftDate = null) {
         const data = await res.json();
         if (data.success && data.batches) {
             batchesData = data.batches;
+            const photoTotal = batchesData.reduce((sum, b) => sum + (Number(b.ingested_count) || 0), 0);
             if (countBadge) {
-                countBadge.innerText = isAll ? `${batchesData.length} Batches (All-Time)` : `${batchesData.length} Batches (Shift)`;
+                countBadge.innerText = batchesData.length
+                    ? `${_batchPlural(batchesData.length, "batch", "batches")}, ${_batchPlural(photoTotal, "photo")} on this day`
+                    : "No photos on this day yet";
             }
             if (summaryTag) {
-                const shiftLabel = window.activeShiftDateInfo?.formatted_date || window.activeShiftDateInfo?.display || currentShiftDate || "Active Shift";
-                summaryTag.innerText = isAll
-                    ? `All Batches • ${batchesData.length} total`
-                    : `Shift: ${shiftLabel} • ${batchesData.length} batch(es)`;
+                const shiftLabel = window.activeShiftDateInfo?.formatted_date || window.activeShiftDateInfo?.display || currentShiftDate || "This day";
+                summaryTag.innerText = `${shiftLabel}: ${_batchPlural(batchesData.length, "batch", "batches")}`;
             }
 
             if (batchesData.length === 0) {
                 if (container) {
                     container.innerHTML = `
-                        <div class="batches-empty-state">
-                            <span style="font-size:2.5rem;">📦</span>
-                            <h4 style="color:#fff; font-size:1.1rem; margin-top:8px;">${isAll ? "No Batches Found" : "No Batches in Active Shift"}</h4>
-                            <p style="font-size:0.8rem; max-width:400px; margin-top:4px;">
-                                ${isAll ? "No photo ingestion batches found in database." : "No batches found for the active shift date. Switch to All Batches to browse history, or upload a new batch."}
-                            </p>
-                            <div style="display:flex; gap:8px; margin-top:12px;">
-                                ${!isAll ? `
-                                ` : ''}
-                                <button class="btn btn-primary" onclick="openBatchUploadModal()">
-                                    📷 + New Upload Batch
-                                </button>
+                        <div class="bt-empty">
+                            <span class="bt-empty-icon">${icon("camera", "ico-lg")}</span>
+                            <h2>No photos on this day yet</h2>
+                            <p class="muted">Each upload or phone session becomes a batch here. Front and rear photos are paired and their plates are read for you.</p>
+                            <div class="c-actions">
+                                <button type="button" class="c-btn" onclick="openMobileConnectModal()">${icon("phone")} Take photos with a phone</button>
+                                <button type="button" class="c-btn" onclick="openBatchUploadModal()">${icon("upload")} Upload photos</button>
                             </div>
                         </div>
                     `;
@@ -149,6 +199,14 @@ async function fetchBatchesList(shiftDate = null) {
         }
     } catch (err) {
         console.warn("Batches list fetch error:", err);
+        if (container && !batchesData.length) {
+            container.innerHTML = `
+                <div class="bt-empty">
+                    <h2>Could not load the batches</h2>
+                    <p class="muted">Check the connection, then try again.</p>
+                    <button type="button" class="c-btn" onclick="fetchBatchesList()">${icon("refresh")} Try again</button>
+                </div>`;
+        }
     }
 }
 
@@ -172,10 +230,7 @@ function setBatchViewMode(mode) {
         localStorage.setItem("itms_batch_view_mode", mode);
     } catch (_) {}
 
-    const bLarge = document.getElementById("btn-density-large");
-    const bGrid = document.getElementById("btn-density-grid");
-    if (bLarge) bLarge.classList.toggle("active", mode === "large");
-    if (bGrid) bGrid.classList.toggle("active", mode === "grid");
+    _syncBatchViewButtons();
 
     document.querySelectorAll(".batch-full-photos-grid").forEach(el => {
         el.classList.toggle("view-grid", mode === "grid");
@@ -191,13 +246,15 @@ function toggleInCardZoom(imageId, event) {
     const isMagnified = wrap.classList.toggle("is-magnified");
     const btn = document.getElementById(`photo-zoom-btn-${imageId}`);
     if (btn) {
-        btn.innerHTML = isMagnified ? "🔍 Fit Normal" : "🔍 Magnify 1.8x";
+        btn.innerHTML = `${icon("zoom")}<span>${isMagnified ? "Zoom out" : "Zoom in"}</span>`;
+        btn.setAttribute("aria-pressed", isMagnified ? "true" : "false");
     }
 }
 
 function renderBatchesStream() {
     const container = document.getElementById("batches-stream-container");
     if (!container) return;
+    _syncBatchViewButtons();
 
     const filtered = batchesData.filter(b => {
         if (!batchSearchQuery) return true;
@@ -209,10 +266,10 @@ function renderBatchesStream() {
 
     if (filtered.length === 0) {
         container.innerHTML = `
-            <div class="batches-empty-state">
-                <span style="font-size:2.2rem;">🔍</span>
-                <h4 style="color:#ffffff !important; font-size:1rem; margin-top:8px; font-weight:800;">No batches matching '${escapeHtml(batchSearchQuery)}'</h4>
-                <p style="font-size:0.75rem; color:rgba(255,255,255,0.85);">Try a different batch ID or shift label.</p>
+            <div class="bt-empty">
+                <span class="bt-empty-icon">${icon("search", "ico-lg")}</span>
+                <h2>No batch matches "${escapeHtml(batchSearchQuery)}"</h2>
+                <p class="muted">Try part of the batch ID, or a word from its name.</p>
             </div>
         `;
         return;
@@ -220,43 +277,39 @@ function renderBatchesStream() {
 
     container.innerHTML = filtered.map(b => {
         const isExp = expandedBatches.has(b.batch_id);
-        const dupBadge = b.duplicate_count > 0 ? `
-            <span class="batch-pill pill-dup">⚠️ <strong>${b.duplicate_count}</strong> Duplicates</span>
-        ` : '';
-
-        const shiftBadge = b.is_latest
-            ? `<span class="badge badge-secondary" style="font-size:0.68rem; font-weight:800; color:#ffffff !important; border:1px solid rgba(255,255,255,0.3); background:#1e293b;" title="Latest active batch">⚡ TODAY (Active)</span>`
-            : (b.is_today
-                ? `<span class="badge badge-secondary" style="font-size:0.68rem; font-weight:800; color:#ffffff !important; border:1px solid rgba(255,255,255,0.25);" title="Today's shift batch">● TODAY</span>`
-                : `<span class="badge badge-secondary" style="font-size:0.68rem; font-weight:800; color:rgba(255,255,255,0.85) !important;" title="Prior shift batch">⏳ PRIOR (${escapeHtml(b.created_date || '')})</span>`);
+        const id = escapeHtml(b.batch_id);
+        const source = BATCH_SOURCE_LABELS[String(b.source_type || "").toUpperCase()] || (b.source_type || "Upload");
+        const when = _batchTime(b.created_at, !b.is_today);
+        const dayTag = b.is_latest
+            ? `<span class="bt-tag" title="The newest batch">Latest</span>`
+            : (b.is_today ? "" : `<span class="bt-tag" title="Made on an earlier day">From ${escapeHtml(_batchTime(b.created_at, true).split(",")[0])}</span>`);
+        const dup = Number(b.duplicate_count) || 0;
+        const failed = Number(b.failed_count) || 0;
+        const counts = [`${_batchPlural(b.total_files, "photo")} sent`, `${Number(b.ingested_count) || 0} added`];
+        if (dup > 0) counts.push(`${dup} already uploaded, skipped`);
+        const failedHtml = failed > 0 ? `<span class="bad">, ${failed} failed</span>` : "";
+        const rawLabel = String(b.source_label || "").trim();
+        const labelRepeatsSource = rawLabel.toLowerCase().startsWith(String(source).toLowerCase());
+        // "Phone" + "Phone, line 2" would repeat itself: show the label alone then.
+        const howText = rawLabel ? (labelRepeatsSource ? rawLabel : `${source}, ${rawLabel}`) : source;
 
         return `
-            <div class="batch-stream-card ${isExp ? 'is-expanded' : ''}" id="batch-stream-${escapeHtml(b.batch_id)}">
-                <div class="batch-stream-header" onclick="toggleBatchAccordion('${escapeHtml(b.batch_id)}')">
-                    <div class="batch-header-left">
-                        <span class="batch-chevron" id="batch-chevron-${escapeHtml(b.batch_id)}">${isExp ? '▼' : '▶'}</span>
-                        <span class="batch-id-text">${escapeHtml(b.batch_id)}</span>
-                        ${shiftBadge}
-                        <span class="badge badge-secondary" style="font-size:0.7rem; color:#ffffff !important; border:1px solid rgba(255,255,255,0.2);">${escapeHtml(b.source_type || 'WEB')}</span>
-                        <span class="batch-label-text">${escapeHtml(b.source_label || 'Ingestion Session')}</span>
-                        <span class="batch-time-text">📅 ${escapeHtml(b.created_at || '--')}</span>
+            <div class="bt-batch ${isExp ? "is-expanded" : ""}" id="batch-stream-${id}">
+                <div class="bt-batch-head" onclick="toggleBatchAccordion('${id}')">
+                    <span class="bt-chevron" id="batch-chevron-${id}" aria-hidden="true">${icon(isExp ? "chevron-down" : "chevron-right")}</span>
+                    <div class="bt-batch-title">
+                        <span class="bt-batch-id">${id}</span>
+                        ${dayTag}
+                        <span class="bt-batch-how muted">${escapeHtml(howText)}, ${escapeHtml(when)}</span>
                     </div>
-                    <div class="batch-header-right">
-                        <div class="batch-pill-group">
-                            <span class="batch-pill pill-total">Total: <strong>${b.total_files}</strong></span>
-                            <span class="batch-pill pill-ingested">✓ <strong>${b.ingested_count}</strong> Ingested</span>
-                            ${dupBadge}
-                        </div>
-                        <button class="btn btn-secondary batch-toggle-btn" id="batch-toggle-btn-${escapeHtml(b.batch_id)}" onclick="event.stopPropagation(); toggleBatchAccordion('${escapeHtml(b.batch_id)}')">
-                            ${isExp ? '▲ Minimize' : `▼ Expand Photos (${b.ingested_count})`}
-                        </button>
-                    </div>
+                    <span class="bt-batch-counts tnum">${counts.join(", ")}${failedHtml}</span>
+                    <button type="button" class="c-btn sm bt-toggle" id="batch-toggle-btn-${id}" aria-expanded="${isExp ? "true" : "false"}" aria-controls="batch-body-${id}" onclick="event.stopPropagation(); toggleBatchAccordion('${id}')">
+                        ${_batchToggleLabel(isExp, b.ingested_count)}
+                    </button>
                 </div>
-                <div class="batch-stream-body" id="batch-body-${escapeHtml(b.batch_id)}" style="display:${isExp ? 'block' : 'none'};">
-                    <div id="batch-photos-${escapeHtml(b.batch_id)}">
-                        <div style="padding:24px; text-align:center; color:#ffffff !important; font-weight:600;">
-                            ⏳ Loading photos for ${escapeHtml(b.batch_id)}...
-                        </div>
+                <div class="bt-batch-body" id="batch-body-${id}" style="display:${isExp ? "block" : "none"};">
+                    <div id="batch-photos-${id}">
+                        <div class="bt-note muted">Loading photos...</div>
                     </div>
                 </div>
             </div>
@@ -278,15 +331,16 @@ async function toggleBatchAccordion(batchId) {
     const toggleBtn = document.getElementById(`batch-toggle-btn-${batchId}`);
 
     if (card) card.classList.toggle("is-expanded", !isExp);
-    if (chevron) chevron.innerText = !isExp ? '▼' : '▶';
+    if (chevron) chevron.innerHTML = icon(!isExp ? "chevron-down" : "chevron-right");
+    if (toggleBtn) toggleBtn.setAttribute("aria-expanded", !isExp ? "true" : "false");
 
     if (isExp) {
         if (body) body.style.display = "none";
         const bInfo = batchesData.find(b => b.batch_id === batchId);
-        if (toggleBtn) toggleBtn.innerText = `▼ Expand Photos (${bInfo ? bInfo.ingested_count : ''})`;
+        if (toggleBtn) toggleBtn.innerHTML = _batchToggleLabel(false, bInfo ? bInfo.ingested_count : 0);
     } else {
         if (body) body.style.display = "block";
-        if (toggleBtn) toggleBtn.innerText = "▲ Minimize";
+        if (toggleBtn) toggleBtn.innerHTML = _batchToggleLabel(true);
         await loadBatchDetailsAndRender(batchId);
     }
 }
@@ -318,12 +372,17 @@ async function loadBatchDetailsAndRender(batchId) {
             batchDetailsCache[batchId] = data.images;
             renderFullScaleBatchPhotos(batchId, data.images);
         } else {
-            container.innerHTML = `<div style="padding:24px; text-align:center; color:rgba(255,255,255,0.8) !important;">No photos found in batch.</div>`;
+            container.innerHTML = `<div class="bt-note muted">No photos found in this batch.</div>`;
         }
     } catch (err) {
         console.warn(`Failed loading batch ${batchId}:`, err);
-        container.innerHTML = `<div style="padding:24px; text-align:center; color:#ef4444; font-weight:700;">Failed to load photos.</div>`;
+        container.innerHTML = `<div class="bt-note bad">Could not load the photos. Refresh to try again.</div>`;
     }
+}
+
+function _batchSideLabel(orientation) {
+    const o = String(orientation || "").toUpperCase();
+    return o === "FRONT" ? "Front" : (o === "REAR" ? "Rear" : "Side not known");
 }
 
 function renderFullScaleBatchPhotos(batchId, images) {
@@ -331,103 +390,97 @@ function renderFullScaleBatchPhotos(batchId, images) {
     if (!container) return;
 
     if (!images || images.length === 0) {
-        container.innerHTML = `<div style="padding:28px; text-align:center; color:rgba(255,255,255,0.8) !important;">No evidence photos recorded in this batch.</div>`;
+        container.innerHTML = `<div class="bt-note muted">This batch has no photos.</div>`;
         return;
     }
 
-    const gridClass = currentBatchViewMode === "grid" ? "batch-full-photos-grid view-grid" : "batch-full-photos-grid";
+    const gridClass = currentBatchViewMode === "grid" ? "batch-full-photos-grid bt-grid view-grid" : "batch-full-photos-grid bt-grid";
+    const paired = images.filter(img => img.pair).length;
+    const unread = images.filter(img => !img.detected_plate).length;
+    const bId = escapeHtml(batchId);
+    const readText = unread ? `, <span class="bad">${unread} without a plate read</span>` : ", all plates read";
 
     container.innerHTML = `
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; padding-bottom:10px; border-bottom:1px solid rgba(255,255,255,0.1); flex-wrap:wrap; gap:8px;">
-            <div style="display:flex; align-items:center; gap:8px;">
-                <span style="font-size:0.82rem; font-weight:800; color:#ffffff !important; text-transform:uppercase; letter-spacing:0.5px;">
-                    📷 Evidence Photos (${images.length} images)
-                </span>
-                <span style="font-size:0.74rem; color:rgba(255,255,255,0.7) !important;">
-                    • High-Resolution Inspection Stream
-                </span>
-            </div>
-            <div style="display:flex; align-items:center; gap:8px;">
-                <span style="font-size:0.74rem; color:#ffffff !important; font-weight:600;">
-                    ↕ Tap/Hover to inspect fine plate details
-                </span>
-            </div>
+        <div class="bt-photos-head">
+            <span class="tnum"><strong>${_batchPlural(images.length, "photo")}</strong>, ${paired} in pairs${readText}</span>
+            <span class="muted bt-hint">Zoom in on a photo to check the plate.</span>
         </div>
-        <div class="${gridClass}" id="batch-grid-${escapeHtml(batchId)}">
+        <div class="${gridClass}" id="batch-grid-${bId}">
             ${images.map(img => {
-                const orientTag = img.orientation === "FRONT" ? "tag-front" : (img.orientation === "REAR" ? "tag-rear" : "tag-unknown");
-                const plateHtml = img.detected_plate ? `
-                    <div class="batch-photo-plate-overlay">
-                        <span class="plate-code">🔍 ${escapeHtml(img.detected_plate)}</span>
-                        ${img.ocr_confidence !== null ? `<span class="plate-conf-tag">(${img.ocr_confidence}%)</span>` : ''}
-                    </div>
-                ` : `
-                    <div class="batch-photo-plate-overlay no-plate">
-                        <span>No OCR Plate</span>
-                    </div>
-                `;
+                const imgId = escapeHtml(img.id);
+                const side = _batchSideLabel(img.orientation);
+                const conf = (img.ocr_confidence !== null && img.ocr_confidence !== undefined)
+                    ? `<span class="muted tnum" title="How sure the plate reader is">${img.ocr_confidence}% sure</span>` : "";
+                const plateRow = img.detected_plate
+                    ? `<div class="bt-plate-row">${_batchPlateChip(img.detected_plate)}${conf}</div>`
+                    : `<div class="bt-plate-row"><span class="bad">No plate read</span></div>`;
 
-                const pairHtml = img.pair ? `
-                    <div class="batch-photo-pair-strip">
-                        <div>
-                            <div style="color:#ffffff !important; font-weight:800; font-size:0.82rem;">🔗 Pair #${img.pair.pair_id} (${escapeHtml(img.pair.role)})</div>
-                            <div style="color:#ffffff !important; font-weight:700; font-size:0.78rem;">Detected Plate: ${escapeHtml(img.pair.detected_plate || '—')}</div>
-                            <div style="color:rgba(255,255,255,0.8) !important; font-size:0.74rem;">Order: ${img.pair.order_number ? '#' + escapeHtml(img.pair.order_number) : 'Unlinked'}</div>
+                let pairHtml;
+                if (img.pair) {
+                    const p = img.pair;
+                    const otherPlate = (p.detected_plate && p.detected_plate !== img.detected_plate)
+                        ? `, pair plate ${escapeHtml(_batchPlateText(p.detected_plate))}` : "";
+                    pairHtml = `
+                    <div class="bt-pair">
+                        <div class="bt-pair-text">
+                            <span>Pair ${p.pair_id}, ${escapeHtml(_batchSideLabel(p.role).toLowerCase())} photo</span>
+                            <span class="muted">${p.order_number ? `Order ${escapeHtml(p.order_number)}` : "No order linked yet"}${otherPlate}</span>
                         </div>
-                        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-                            <button type="button" class="btn btn-primary btn-sm" style="padding:6px 12px; font-size:0.76rem; min-height:36px; font-weight:800; color:#000000 !important; background:var(--ug-yellow);" onclick="event.stopPropagation(); quickLinkFromBatch(${img.pair.pair_id}, '${escapeHtml(img.pair.detected_plate || '')}')">
-                                ⚡ Quick Link Order
+                        <div class="bt-pair-actions">
+                            <button type="button" class="c-btn sm" onclick="event.stopPropagation(); quickLinkFromBatch(${p.pair_id}, '${escapeHtml(p.detected_plate || '')}')" title="Link this pair to an ITMS order">
+                                ${icon("link")}<span>${p.order_number ? "Change order" : "Link order"}</span>
                             </button>
-                            <button type="button" class="btn btn-secondary btn-sm" style="padding:6px 12px; font-size:0.76rem; min-height:36px; font-weight:700; color:#ffffff !important;" onclick="jumpToPairInQueue(${img.pair.pair_id})">
-                                🔍 Queue
+                            <button type="button" class="c-btn sm" onclick="jumpToPairInQueue(${p.pair_id})" title="Open this pair on the Review screen">
+                                ${icon("review")}<span>Open in review</span>
                             </button>
                         </div>
-                    </div>
-                ` : `
-                    <div class="batch-photo-pair-strip" style="border-color:rgba(255, 255, 255, 0.2);">
-                        <div>
-                            <div style="color:#ffffff !important; font-weight:800; font-size:0.8rem;">⚠️ Unassigned Evidence Photo</div>
-                            <div style="color:rgba(255,255,255,0.8) !important; font-size:0.72rem;">Available for fast pairing. Link to any active ITMS order in 1 click.</div>
+                    </div>`;
+                } else {
+                    pairHtml = `
+                    <div class="bt-pair is-single">
+                        <div class="bt-pair-text">
+                            <span>Not in a pair yet</span>
+                            <span class="muted">Make a pair from this photo and link it to an order.</span>
                         </div>
-                        <button type="button" class="btn btn-primary btn-sm" onclick="event.stopPropagation(); quickPairAndLinkUnassignedPhoto('${escapeHtml(img.id)}', '${escapeHtml(img.orientation || 'FRONT')}', '${escapeHtml(img.detected_plate || '')}')" style="padding:6px 12px; font-size:0.76rem; min-height:36px; font-weight:800; background:var(--ug-yellow); color:#000;">
-                            ⚡ Pair &amp; Link Order
-                        </button>
-                    </div>
-                `;
+                        <div class="bt-pair-actions">
+                            <button type="button" class="c-btn sm" onclick="event.stopPropagation(); quickPairAndLinkUnassignedPhoto('${imgId}', '${escapeHtml(img.orientation || 'FRONT')}', '${escapeHtml(img.detected_plate || '')}')">
+                                ${icon("link")}<span>Pair and link order</span>
+                            </button>
+                        </div>
+                    </div>`;
+                }
+
+                const taken = img.captured_at ? `taken ${escapeHtml(_batchTime(img.captured_at, false))}` : "no time on photo";
 
                 return `
-                    <div class="batch-photo-card-large" id="photo-card-${escapeHtml(img.id)}">
-                        <div class="batch-photo-full-wrap" id="photo-wrap-${escapeHtml(img.id)}">
-                            <img class="batch-photo-full-img" src="${escapeHtml(img.url)}" alt="${escapeHtml(img.file_name)}" onerror="photoMissingFallback(this)">
-                            <span class="batch-photo-orient-badge ${orientTag}">${escapeHtml(img.orientation || 'UNKNOWN')}</span>
-                            ${plateHtml}
-                            <div class="batch-photo-tools-overlay">
-                                <button type="button" class="in-card-tool-btn" id="photo-zoom-btn-${escapeHtml(img.id)}" onclick="toggleInCardZoom('${escapeHtml(img.id)}', event)" title="Magnify photo 1.8x without opening modal">
-                                    🔍 Magnify 1.8x
+                    <figure class="bt-photo" id="photo-card-${imgId}">
+                        <div class="bt-frame" id="photo-wrap-${imgId}">
+                            <div class="bt-scroll"><img class="bt-img" src="${escapeHtml(img.url)}" alt="${escapeHtml(side)} photo ${escapeHtml(img.file_name)}" loading="lazy" onerror="photoMissingFallback(this)"></div>
+                            <span class="bt-side">${escapeHtml(side)}</span>
+                            <div class="bt-tools">
+                                <button type="button" class="bt-tool" id="photo-zoom-btn-${imgId}" onclick="toggleInCardZoom('${imgId}', event)" aria-pressed="false" title="Zoom in on this photo">
+                                    ${icon("zoom")}<span>Zoom in</span>
                                 </button>
-                                <button type="button" class="in-card-tool-btn" onclick="openLightbox('${escapeHtml(img.url)}'); event.stopPropagation();" title="Open full screen lightbox">
-                                    ⛶ Fullscreen
+                                <button type="button" class="bt-tool" onclick="openLightbox('${escapeHtml(img.url)}'); event.stopPropagation();" title="Open the photo full screen">
+                                    ${icon("view")}<span>Full screen</span>
                                 </button>
                             </div>
                         </div>
-                        <div class="batch-photo-details-strip">
-                            <div class="batch-photo-meta-row">
-                                <span style="font-family:var(--font-mono); font-size:0.78rem; font-weight:700; color:#ffffff !important; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:280px;" title="${escapeHtml(img.file_name)}">
-                                    📁 ${escapeHtml(img.file_name)}
-                                </span>
-                                <span style="color:rgba(255,255,255,0.85) !important;">${img.file_size_kb} KB • ${escapeHtml(img.captured_at || 'No timestamp')}</span>
-                            </div>
+                        <figcaption class="bt-cap">
+                            ${plateRow}
                             ${pairHtml}
-                            <div class="batch-photo-actions-row">
-                                <span style="font-size:0.74rem; font-family:var(--font-mono); color:rgba(255,255,255,0.8) !important;">
-                                    ID: <strong>${escapeHtml(img.id ? String(img.id).slice(0, 8) : '')}</strong>
-                                </span>
-                                <button type="button" class="batch-btn-replace" onclick="openReplaceBatchImageModal('${escapeHtml(img.id)}', '${escapeHtml(batchId)}', '${escapeHtml(img.orientation || 'FRONT')}', '${escapeHtml(img.file_name)}')" title="Replace this evidence image with a new upload or candidate photo">
-                                    🔁 Replace Photo
+                            <div class="bt-meta muted tnum">
+                                <span class="bt-file" title="${escapeHtml(img.file_name)}">${escapeHtml(img.file_name)}</span>
+                                <span>${img.file_size_kb} KB, ${taken}</span>
+                                <span title="Photo ID">ID ${escapeHtml(img.id ? String(img.id).slice(0, 8) : '')}</span>
+                            </div>
+                            <div class="bt-photo-actions">
+                                <button type="button" class="c-btn sm ghost" onclick="openReplaceBatchImageModal('${imgId}', '${bId}', '${escapeHtml(img.orientation || 'FRONT')}', '${escapeHtml(img.file_name)}')" title="Swap this photo for a new upload or another photo">
+                                    ${icon("swap")}<span>Replace photo</span>
                                 </button>
                             </div>
-                        </div>
-                    </div>
+                        </figcaption>
+                    </figure>
                 `;
             }).join("")}
         </div>
@@ -460,23 +513,23 @@ function openBatchUploadModal() {
     if (progressActions) progressActions.style.display = "none";
 
     // Reset stepper
-    setStepStatus(1, "active", "WAITING", "⏳");
-    setText("ingest-step-1-desc", "Transferring image binaries to backend endpoint...");
-    setStepStatus(2, "", "WAITING", "⏳");
-    setText("ingest-step-2-desc", "SHA-256 fingerprinting, vault indexing & duplicate detection...");
-    setStepStatus(3, "", "WAITING", "⏳");
-    setText("ingest-step-3-desc", "Detecting license plates and reading Ugandan vehicle registrations...");
-    setStepStatus(4, "", "WAITING", "⏳");
-    setText("ingest-step-4-desc", "Correlating front and rear angles and linking ITMS installation orders...");
+    setStepStatus(1, "active", "Waiting", "clock");
+    setText("ingest-step-1-desc", "Sending the photos to CLOSE.");
+    setStepStatus(2, "", "Waiting", "clock");
+    setText("ingest-step-2-desc", "Saving the photos and skipping any already uploaded.");
+    setStepStatus(3, "", "Waiting", "clock");
+    setText("ingest-step-3-desc", "Reading the plate on each photo.");
+    setStepStatus(4, "", "Waiting", "clock");
+    setText("ingest-step-4-desc", "Putting front and rear photos together and finding their orders.");
 
     // Reset progress bar
-    setIngestProgress(0, "Ready to upload photos to vault...");
+    setIngestProgress(0, "Ready to upload.");
     const sumCard = document.getElementById("ingest-summary-card");
     if (sumCard) sumCard.style.display = "none";
 
     const titleBadge = document.getElementById("batch-upload-status-badge");
     if (titleBadge) {
-        titleBadge.innerText = "Front & Rear 1:1";
+        titleBadge.innerText = "Front and rear";
         titleBadge.className = "badge badge-yellow";
     }
 
@@ -486,7 +539,7 @@ function openBatchUploadModal() {
 
 function closeBatchUploadModal() {
     if (isBatchIngesting) {
-        const leave = confirm("Batch upload & processing is currently running.\nDo you want to minimize and let it continue in the background?");
+        const leave = confirm("Photos are still uploading.\nKeep the upload going in the background?");
         if (leave) {
             minimizeBatchUploadModal();
         }
@@ -502,9 +555,9 @@ function closeBatchUploadModal() {
 function minimizeBatchUploadModal() {
     closeModal("modal-batch-upload");
     if (isBatchIngesting) {
-        updateGlobalBgUploadPill("Batch Ingesting in Background", 35, "Transferring & pairing photos...");
+        updateGlobalBgUploadPill("Uploading photos", 35, "Sending and pairing photos");
     }
-    showToast("Batch ingestion running in background. Monitoring progress...", "info");
+    showToast("The upload carries on in the background.", "info");
     startPipelinePolling();
 }
 
@@ -530,7 +583,7 @@ window.quickLinkFromBatch = quickLinkFromBatch;
 async function quickPairAndLinkUnassignedPhoto(imageId, orientation, detectedPlate) {
     if (!imageId) return;
     try {
-        if (typeof showToast === "function") showToast("Creating pair on-the-fly from photo...", "info");
+        if (typeof showToast === "function") showToast("Making a pair from this photo...", "info");
         const body = new URLSearchParams();
         body.append("image_id", imageId);
 
@@ -542,12 +595,12 @@ async function quickPairAndLinkUnassignedPhoto(imageId, orientation, detectedPla
         const data = await res.json();
         if (data.success && data.pair_id) {
             if (typeof showToast === "function") {
-                showToast(`✓ Pair #${data.pair_id} created! Opening order linker...`, "success");
+                showToast(`Pair ${data.pair_id} made. Choose its order.`, "success");
             }
             if (typeof fetchStats === "function") fetchStats();
             await quickLinkFromBatch(data.pair_id, data.detected_plate || detectedPlate);
         } else {
-            if (typeof showToast === "function") showToast(data.error || "Failed creating pair", "error");
+            if (typeof showToast === "function") showToast(data.error || "Could not make a pair from this photo", "error");
         }
     } catch (err) {
         if (typeof showToast === "function") showToast("Error: " + err, "error");
@@ -599,15 +652,15 @@ function validateTabUploadSymmetry() {
     if (fCount > 0 && rCount > 0) {
         banner.style.display = "flex";
         if (fCount === rCount) {
-            banner.style.backgroundColor = "rgba(16, 185, 129, 0.15)";
-            banner.style.color = "#34d399";
-            banner.innerText = `✓ Perfect 1:1 symmetry: ${fCount} Fronts and ${rCount} Rears.`;
+            banner.style.backgroundColor = "var(--c-line-soft, #ECEEE9)";
+            banner.style.color = "var(--c-ink, #16181B)";
+            banner.innerText = `${fCount} front and ${rCount} rear photos. Every front has a rear.`;
         } else {
-            banner.style.backgroundColor = "rgba(252, 220, 4, 0.15)";
-            banner.style.color = "var(--ug-yellow)";
+            banner.style.backgroundColor = "var(--c-line-soft, #ECEEE9)";
+            banner.style.color = "var(--c-bad, #B42318)";
             const diff = Math.abs(fCount - rCount);
             const missing = fCount > rCount ? "Rear" : "Front";
-            banner.innerText = `⚠️ Asymmetric batch: ${fCount} Fronts vs ${rCount} Rears (${diff} missing ${missing}).`;
+            banner.innerText = `${fCount} front and ${rCount} rear photos: ${diff} ${missing.toLowerCase()} photo${diff === 1 ? "" : "s"} missing.`;
         }
     } else {
         banner.style.display = "none";
@@ -621,7 +674,7 @@ function setIngestProgress(pct, statusText) {
     if (statusText) setText("ingest-status-text", statusText);
 }
 
-function setStepStatus(stepNum, status, badgeText, icon) {
+function setStepStatus(stepNum, status, badgeText, iconName) {
     const card = document.getElementById(`ingest-step-${stepNum}`);
     const badge = document.getElementById(`ingest-step-${stepNum}-badge`);
     const iconElem = document.getElementById(`ingest-step-${stepNum}-icon`);
@@ -640,8 +693,8 @@ function setStepStatus(stepNum, status, badgeText, icon) {
             badge.className = "badge badge-secondary";
         }
     }
-    if (iconElem && icon) {
-        iconElem.innerText = icon;
+    if (iconElem && iconName) {
+        iconElem.innerHTML = (typeof window.icon === "function") ? window.icon(iconName) : "";
     }
 }
 
@@ -704,7 +757,7 @@ async function compressImageForUpload(file, maxDimension = 1920, quality = 0.85)
 async function submitTabBatchUpload() {
     const total = tabSelectedFrontFiles.length + tabSelectedRearFiles.length;
     if (total === 0) {
-        showToast("Please select photos to upload", "error");
+        showToast("Choose the photos to upload first", "error");
         return;
     }
 
@@ -741,9 +794,9 @@ async function submitTabBatchUpload() {
     if (btnDone) btnDone.style.display = "none";
 
     setText("ingest-batch-id", "Creating batch...");
-    setText("ingest-total-photos", `${total} photos selected`);
-    setIngestProgress(2, "Initiating network upload...");
-    setStepStatus(1, "active", "UPLOADING", "🔄");
+    setText("ingest-total-photos", `${total} photos chosen`);
+    setIngestProgress(2, "Starting the upload...");
+    setStepStatus(1, "active", "Uploading", "refresh");
 
     const xhr = new XMLHttpRequest();
     activeIngestXHR = xhr;
@@ -754,32 +807,32 @@ async function submitTabBatchUpload() {
             const scaledPct = Math.round((rawPct * 0.35)); // 0% to 35% of total pipeline
             const loadedMB = (e.loaded / (1024 * 1024)).toFixed(1);
             const totalMB = (e.total / (1024 * 1024)).toFixed(1);
-            setIngestProgress(scaledPct, `Uploading photos: ${loadedMB}MB / ${totalMB}MB (${rawPct}%)`);
-            setText("ingest-step-1-desc", `Transferred ${loadedMB}MB of ${totalMB}MB (${rawPct}%)...`);
-            updateGlobalBgUploadPill(`Uploading Photos (${rawPct}%)`, scaledPct, `${loadedMB}MB of ${totalMB}MB transferred`);
+            setIngestProgress(scaledPct, `Uploading photos: ${loadedMB} of ${totalMB} MB (${rawPct}%)`);
+            setText("ingest-step-1-desc", `Sent ${loadedMB} of ${totalMB} MB (${rawPct}%).`);
+            updateGlobalBgUploadPill(`Uploading photos (${rawPct}%)`, scaledPct, `${loadedMB} of ${totalMB} MB sent`);
         }
     };
 
     function _handleUploadSuccess(data) {
         lastIngestedBatchId = data.batch_id;
         setText("ingest-batch-id", data.batch_id);
-        setText("ingest-total-photos", `${data.ingested_count || total} photos ingested`);
+        setText("ingest-total-photos", `${data.ingested_count || total} photos added`);
 
         // Step 1: Upload Complete
-        setStepStatus(1, "completed", "UPLOADED", "✓");
-        setText("ingest-step-1-desc", `Successfully transferred ${total} photo files.`);
+        setStepStatus(1, "completed", "Uploaded", "yes");
+        setText("ingest-step-1-desc", `Sent ${total} photos.`);
 
         // Step 2: Vault Cryptographic Storage & Deduplication
-        setStepStatus(2, "completed", "INGESTED", "✓");
-        setText("ingest-step-2-desc", `Vaulted ${data.ingested_count} photos. Physical 1:1 pairs established immediately (${Math.min(data.front_count || 0, data.rear_count || 0)} pairs).`);
-        setStepStatus(2, "completed", "PAIRED", "✅");
+        setStepStatus(2, "completed", "Saved", "yes");
+        setText("ingest-step-2-desc", `Saved ${data.ingested_count} photos and made ${Math.min(data.front_count || 0, data.rear_count || 0)} front and rear pairs.`);
+        setStepStatus(2, "completed", "Paired", "yes");
 
         // Immediately refresh Review Queue so operator sees pairs & photos instantly!
         if (typeof fetchPairs === "function") void fetchPairs();
         if (typeof fetchBatchesList === "function") void fetchBatchesList();
         if (typeof fetchStats === "function") void fetchStats();
-        updateGlobalBgUploadPill("Photos Vaulted & Paired", 45, "Running Dual-Stream Joint Vision OCR...");
-        setIngestProgress(40, "Vault ingestion verified. Starting YOLO Vision OCR...");
+        updateGlobalBgUploadPill("Photos saved and paired", 45, "Reading plates");
+        setIngestProgress(40, "Photos saved. Reading plates...");
 
         // Clear file selections in memory
         tabSelectedFrontFiles = [];
@@ -801,7 +854,7 @@ async function submitTabBatchUpload() {
         try {
             const data = JSON.parse(xhr.responseText);
             if (!data.success) {
-                handleIngestError(data.error || "Upload failed from server.");
+                handleIngestError(data.error || "The upload did not go through.");
                 return;
             }
             _handleUploadSuccess(data);
@@ -811,7 +864,7 @@ async function submitTabBatchUpload() {
     };
 
     xhr.onerror = () => {
-        handleIngestError("Network error occurred during photo upload.");
+        handleIngestError("The connection dropped during the upload.");
     };
 
     xhr.open("POST", "/api/upload/");
@@ -827,7 +880,7 @@ async function submitTabBatchUpload() {
 
 function handleIngestError(errorMsg) {
     isBatchIngesting = false;
-    setStepStatus(1, "failed", "FAILED", "✕");
+    setStepStatus(1, "failed", "Failed", "no");
     setIngestProgress(0, `Error: ${errorMsg}`);
     showToast(errorMsg, "error");
     appendConsoleLog(`Upload error: ${errorMsg}`, "error");
@@ -848,15 +901,15 @@ async function _finalizePipelineTracking(batchId, batchData) {
     }
     isBatchIngesting = false;
 
-    setStepStatus(3, "completed", "DONE", "✓");
-    setStepStatus(4, "completed", "PAIRED", "✓");
-    setText("ingest-step-3-desc", "YOLO plate detection and Ugandan OCR complete.");
-    setText("ingest-step-4-desc", "Front and rear photos correlated; matched against active orders.");
-    setIngestProgress(100, "Ingestion & processing pipeline completed successfully!");
+    setStepStatus(3, "completed", "Done", "yes");
+    setStepStatus(4, "completed", "Paired", "yes");
+    setText("ingest-step-3-desc", "Plates read.");
+    setText("ingest-step-4-desc", "Front and rear photos put together and matched to orders.");
+    setIngestProgress(100, "Done. The pairs are ready to review.");
 
     const titleBadge = document.getElementById("batch-upload-status-badge");
     if (titleBadge) {
-        titleBadge.innerText = "✓ COMPLETE";
+        titleBadge.innerText = "Done";
         titleBadge.className = "badge badge-green";
     }
 
@@ -893,16 +946,16 @@ async function _finalizePipelineTracking(batchId, batchData) {
     void fetchBatchesList();
     void fetchPairs();
 
-    showToast(`Batch ${batchId} successfully ingested and processed!`, "success");
-    appendConsoleLog(`Batch ${batchId}: Ingestion and vision pipeline complete.`, "success");
-    updateGlobalBgUploadPill("Pipeline Complete!", 100, "All pairs verified.");
+    showToast(`Batch ${batchId} is ready to review.`, "success");
+    appendConsoleLog(`Batch ${batchId}: upload and plate reading done.`, "success");
+    updateGlobalBgUploadPill("Upload done", 100, "Pairs ready to review");
     setTimeout(hideGlobalBgUploadPill, 4000);
 }
 
 async function startIngestionPipelineTracking(batchId, batchData) {
-    setStepStatus(3, "active", "RUNNING", "🔄");
-    setText("ingest-step-3-desc", "Running Dual-Stream Joint Vision OCR on motorcycle pairs...");
-    setIngestProgress(45, "Running Dual-Stream Joint Vision OCR...");
+    setStepStatus(3, "active", "Reading plates", "refresh");
+    setText("ingest-step-3-desc", "Reading the plate on each photo...");
+    setIngestProgress(45, "Reading plates");
 
     try {
         await fetch("/api/pipeline/run/", {
@@ -924,16 +977,16 @@ async function startIngestionPipelineTracking(batchId, batchData) {
             .then(st => {
                 if (st.running) {
                     if (st.stage === "VISION_PROCESSING") {
-                        setStepStatus(3, "active", "DETECTING", "🔄");
-                        setText("ingest-step-3-desc", st.message || "Running YOLO vision detection & OCR...");
+                        setStepStatus(3, "active", "Reading plates", "refresh");
+                        setText("ingest-step-3-desc", st.message || "Reading plates...");
                         const prog = Math.min(68, 45 + Math.round((st.progress_pct || 25) * 0.25));
-                        setIngestProgress(prog, `Vision stage: ${st.message || 'Detecting plates...'}`);
+                        setIngestProgress(prog, `Reading plates: ${st.message || 'working...'}`);
                     } else if (st.stage === "PAIR_ASSOCIATION") {
-                        setStepStatus(3, "completed", "DONE", "✓");
-                        setStepStatus(4, "active", "MATCHING", "🔄");
-                        setText("ingest-step-4-desc", st.message || "Pairing front and rear cameras, linking orders...");
+                        setStepStatus(3, "completed", "Done", "yes");
+                        setStepStatus(4, "active", "Matching", "refresh");
+                        setText("ingest-step-4-desc", st.message || "Putting front and rear photos together, finding orders...");
                         const prog = Math.min(95, 70 + Math.round((st.progress_pct || 70) * 0.25));
-                        setIngestProgress(prog, `Pair matching: ${st.message || 'Linking orders...'}`);
+                        setIngestProgress(prog, `Matching pairs: ${st.message || 'finding orders...'}`);
                     }
                 } else {
                     void _finalizePipelineTracking(batchId, batchData);

@@ -1,10 +1,90 @@
 /**
- * ITMS CLOSING SYSTEM - TAB 4: REVIEW QUEUE & OPERATOR DECISION STUDIO
- * Controls motorcycle pair verification cards, front & rear comparison viewports,
- * manual plate overrides, and live order linking/unlinking.
+ * CLOSE Copilot - Review (tab 4)
+ * Pair list, front and rear photos, plate check, order link/unlink, approve / swap / edit / submit.
+ * On phones the list shows first; tapping a pair opens the pair view over it (closeQueueMobileInspector goes back).
  */
 
 let currentQueueBatchFilter = "ACTIVE";
+
+/* ---------- Small display helpers (Review only) ---------- */
+
+/** "UFB774G" -> "UFB 774G" for display. Data and search keep the raw value. */
+function rvPlateText(raw) {
+    const s = String(raw || "").trim().toUpperCase();
+    if (!s) return "";
+    const m = /^([A-Z]{3})\s?(\d{3}[A-Z]?)$/.exec(s);
+    return m ? `${m[1]} ${m[2]}` : s;
+}
+
+/** Yellow (PMO, private) plate when the order says so; white otherwise. */
+function rvIsYellowPlate(p) {
+    if (!p) return false;
+    const parts = [
+        p.order && p.order.service_type,
+        p.hardware && p.hardware.service_type,
+        p.order && p.order.front_plate_type,
+        p.plate_category,
+    ];
+    return /\bPMO\b|YELLOW|PRIVATE/i.test(parts.filter(Boolean).join(" "));
+}
+
+function rvPlateChip(p, extraClass = "") {
+    const raw = p.registration_number_detected || "";
+    const unread = !raw || /^(PAIR-|MISSING-)/.test(raw) || raw === "UNREAD" || raw === "UNKNOWN";
+    const text = unread ? "No plate" : rvPlateText(raw);
+    const cls = ["plate", rvIsYellowPlate(p) ? "pmo" : "", unread ? "bad" : "", extraClass].filter(Boolean).join(" ");
+    return `<span class="${cls}">${escapeHtml(text)}</span>`;
+}
+
+/** Plain-words status. bad=true only for problems someone must fix. */
+function rvPairStatus(p, openFlags = 0) {
+    const st = p.verification_status || "PENDING_REVIEW";
+    const hasOrder = !!(p.order || p.order_number);
+    const hasFront = p.has_front !== undefined ? p.has_front : !!(p.front || p.front_image);
+    const hasRear = p.has_rear !== undefined ? p.has_rear : !!(p.rear || p.rear_image);
+    if (st === "SUBMITTED") return { text: "Done, sent to ITMS", bad: false };
+    if (openFlags > 0) return { text: openFlags > 1 ? `${openFlags} flags from the inspector` : "Flagged by the inspector", bad: true };
+    if (st === "FAILED") return { text: "ITMS did not accept it", bad: true };
+    if (st === "UNREGISTERED") return { text: "Vehicle not registered on ITMS", bad: true };
+    if (st === "OFFLINE_OUTBOX") return { text: "Waiting to send (offline)", bad: true };
+    if (!hasFront && !hasRear) return { text: "Both photos missing", bad: true };
+    if (!hasFront) return { text: "Front photo missing", bad: true };
+    if (!hasRear) return { text: "Rear photo missing", bad: true };
+    if (st === "INCOMPLETE") return { text: "Photo missing", bad: true };
+    if (!hasOrder) return { text: "No order found", bad: true };
+    if (st === "CONFLICT") return { text: p.conflict_reason || "Plate does not match the order", bad: true };
+    if (st === "APPROVED") return { text: "Approved", bad: false };
+    return { text: "Ready to approve", bad: false };
+}
+
+/** The black "Submit N approved" button and the line under the page title. */
+function renderQueueSubmitButton(count, shiftDate) {
+    const n = Number(count) || 0;
+    const btn = document.getElementById("btn-queue-batch-submit");
+    if (btn) {
+        btn.innerHTML = `Submit ${n} approved <kbd>B</kbd>`;
+        btn.disabled = (n === 0);
+        btn.style.opacity = "";
+        btn.style.cursor = "";
+        btn.onclick = () => triggerBatchSubmit("ALL", shiftDate);
+    }
+    const text = document.getElementById("queue-approved-count-text");
+    if (text) {
+        text.innerText = n === 0 ? "Nothing approved yet" : `${n} approved, ready to submit`;
+    }
+    setText("kpi-approved", n);
+}
+window.renderQueueSubmitButton = renderQueueSubmitButton;
+
+function rvUpdatePosition() {
+    const list = getFilteredQueuePairs();
+    const idx = list.findIndex(p => p.id === selectedPairId);
+    const label = idx >= 0 ? `Pair ${idx + 1} of ${list.length}` : "";
+    setText("qdetail-pos", label);
+    setText("qdetail-pos-phone", idx >= 0 ? `${idx + 1} of ${list.length}` : "");
+}
+
+/* ---------- Scope, search, filters ---------- */
 
 function setQueueDateScope(scope) {
     currentQueueDateScope = scope;
@@ -41,13 +121,27 @@ function clearQueueSearch() {
     filterWorkQueue();
 }
 
+// Esc in the search box clears it (the global handler then leaves the box).
+document.addEventListener("DOMContentLoaded", () => {
+    const input = document.getElementById("queue-search-input");
+    if (input) {
+        input.addEventListener("keydown", (e) => {
+            if (e.key === "Escape" && input.value) {
+                input.value = "";
+                onQueueSearchInput("");
+            }
+        });
+    }
+});
+
 function cycleQueueDateScope() {
     const scopes = ["TODAY", "ACTIVE_BATCH", "CARRYOVER", "ALL"];
     const idx = scopes.indexOf(currentQueueDateScope);
     const nextScope = scopes[(idx + 1) % scopes.length];
     setQueueDateScope(nextScope);
     if (typeof showToast === "function") {
-        showToast(`Work Queue Scope: ${nextScope}`, "info");
+        const names = { TODAY: "today", ACTIVE_BATCH: "latest batch", CARRYOVER: "earlier days", ALL: "all days" };
+        showToast(`Showing pairs: ${names[nextScope] || nextScope}`, "info");
     }
 }
 
@@ -70,36 +164,39 @@ async function fetchPairs(shiftDate = null) {
         const data = await res.json();
         if (data.success) {
             pairsData = data.pairs || [];
-            
-            // Populate batch filter options
+
+            // Batch choices
             const select = document.getElementById("queue-batch-select");
             if (select) {
                 const curBatch = currentQueueBatchFilter || "ACTIVE";
-                const activeLabel = data.active_batch_id 
-                    ? `⚡ Active Batch (${escapeHtml(data.active_batch_label || data.active_batch_id)})`
-                    : `⚡ Active Batch (None)`;
-                const allLabel = `📁 All Shift Batches (${escapeHtml(data.shift_display || 'Selected Shift')})`;
+                const activeLabel = data.active_batch_id
+                    ? `Latest batch (${escapeHtml(data.active_batch_label || data.active_batch_id)})`
+                    : "Latest batch (none yet)";
+                const allLabel = data.shift_display && data.shift_display !== "All Dates"
+                    ? "All batches this day"
+                    : "All batches";
 
                 let optionsHtml = `
-                    <optgroup label="Shift Batches">
+                    <optgroup label="This working day">
                         <option value="ACTIVE" ${curBatch === "ACTIVE" ? "selected" : ""}>${activeLabel}</option>
                         <option value="ALL" ${curBatch === "ALL" ? "selected" : ""}>${allLabel}</option>
                     </optgroup>
                 `;
                 if (data.batches && data.batches.length > 0) {
                     optionsHtml += `
-                        <optgroup label="Individual Batches">
+                        <optgroup label="One batch">
                             ${data.batches.map((b, idx) => {
                                 const isSel = (curBatch === b.batch_id);
-                                const mark = b.is_active ? '● ' : '○ ';
-                                return `<option value="${escapeHtml(b.batch_id)}" ${isSel ? "selected" : ""}>${mark}Batch ${idx + 1}: ${escapeHtml(b.source_label || b.batch_id)} (${escapeHtml(b.created_at)})</option>`;
+                                const time = (b.created_at || "").slice(11, 16);
+                                const latest = b.is_active ? ", latest" : "";
+                                return `<option value="${escapeHtml(b.batch_id)}" ${isSel ? "selected" : ""}>Batch ${idx + 1}: ${escapeHtml(b.source_label || b.batch_id)}${time ? ` (${escapeHtml(time)}${latest})` : ""}</option>`;
                             }).join("")}
                         </optgroup>
                     `;
                 } else {
                     optionsHtml += `
-                        <optgroup label="Individual Batches">
-                            <option value="" disabled>No batches created for this date</option>
+                        <optgroup label="One batch">
+                            <option value="" disabled>No batches on this day</option>
                         </optgroup>
                     `;
                 }
@@ -109,42 +206,28 @@ async function fetchPairs(shiftDate = null) {
                 }
             }
 
-            // Update status filter counters dynamically with data.counts
+            // Filter counts
             if (data.counts) {
-                const countAll = document.getElementById("qcount-all");
-                const countReview = document.getElementById("qcount-review");
-                const countApproved = document.getElementById("qcount-approved");
-                const countIssues = document.getElementById("qcount-issues");
-                const countDone = document.getElementById("qcount-done");
-
-                if (countAll) countAll.textContent = data.counts.all !== undefined ? `(${data.counts.all})` : "";
-                if (countReview) countReview.textContent = data.counts.review !== undefined ? `(${data.counts.review})` : "";
-                if (countApproved) countApproved.textContent = data.counts.approved !== undefined ? `(${data.counts.approved})` : "";
-                if (countIssues) countIssues.textContent = data.counts.issues !== undefined ? `(${data.counts.issues})` : "";
-                if (countDone) countDone.textContent = data.counts.done !== undefined ? `(${data.counts.done})` : (data.counts.submitted !== undefined ? `(${data.counts.submitted})` : "");
+                const put = (id, v) => setText(id, v !== undefined && v !== null ? String(v) : "");
+                put("qcount-all", data.counts.all);
+                put("qcount-review", data.counts.review);
+                put("qcount-approved", data.counts.approved);
+                put("qcount-issues", data.counts.issues);
+                put("qcount-done", data.counts.done !== undefined ? data.counts.done : data.counts.submitted);
             }
 
-            // Update queue approved counter & quick batch submit button
+            // Submit approved (all batches of the working day)
             const shiftApprovedCount = (data.shift_approved_count !== undefined)
                 ? data.shift_approved_count
                 : (data.counts && data.counts.shift_approved !== undefined ? data.counts.shift_approved : (data.counts ? data.counts.approved : pairsData.filter(p => p.verification_status === "APPROVED").length));
-            const approvedBtn = document.getElementById("btn-queue-batch-submit");
-            const approvedText = document.getElementById("queue-approved-count-text");
-            if (approvedBtn) {
-                approvedBtn.innerHTML = `🚀 Submit Approved (${shiftApprovedCount}) <span class="hotkey">B</span>`;
-                approvedBtn.disabled = (shiftApprovedCount === 0);
-                approvedBtn.style.opacity = shiftApprovedCount === 0 ? "0.6" : "1";
-                approvedBtn.style.cursor = shiftApprovedCount === 0 ? "not-allowed" : "pointer";
-                approvedBtn.onclick = () => triggerBatchSubmit("ALL", currentShiftDate);
-            }
-            if (approvedText) {
-                approvedText.innerText = `${shiftApprovedCount} approved ready (All Batches)`;
-            }
-            setText("kpi-approved", shiftApprovedCount);
+            renderQueueSubmitButton(shiftApprovedCount, currentShiftDate);
 
             renderQueueCards();
             if (pairsData.length > 0 && !selectedPairId) {
-                selectPair(pairsData[0].id);
+                // Pre-select the first pair for the desktop detail, without opening the phone pair view.
+                selectPair(pairsData[0].id, { keepListOnPhone: true });
+            } else {
+                rvUpdatePosition();
             }
         }
     } catch (err) {
@@ -155,8 +238,10 @@ window.fetchPairs = fetchPairs;
 
 function setWorkQueueFilter(filter) {
     currentQueueFilter = filter;
-    document.querySelectorAll(".queue-filter-pill").forEach(p => {
-        p.classList.toggle("active", p.getAttribute("data-filter") === filter);
+    document.querySelectorAll("#pane-queue .queue-filter-pill").forEach(p => {
+        const on = p.getAttribute("data-filter") === filter;
+        p.classList.toggle("active", on);
+        p.setAttribute("aria-selected", on ? "true" : "false");
     });
     fetchPairs();
 }
@@ -167,6 +252,7 @@ function filterWorkQueue() {
 
 function getFilteredQueuePairs() {
     const searchVal = (document.getElementById("queue-search-input") ? document.getElementById("queue-search-input").value : "").trim().toUpperCase();
+    const searchCompact = searchVal.replace(/\s+/g, "");
 
     return pairsData.filter(p => {
         // Tab status filter
@@ -183,114 +269,80 @@ function getFilteredQueuePairs() {
             if (!isIssue) return false;
         }
 
-        // Search text
+        // Search text (plate, order number, batch; spaces ignored)
         if (searchVal) {
             const plate = (p.registration_number_detected || "").toUpperCase();
             const orderNo = (p.order_number || (p.order ? p.order.order_number : "") || "").toUpperCase();
             const batchId = (p.batch_id || "").toUpperCase();
-            return plate.includes(searchVal) || orderNo.includes(searchVal) || batchId.includes(searchVal);
+            return plate.includes(searchCompact) || orderNo.includes(searchVal) || batchId.includes(searchVal);
         }
         return true;
     });
 }
 
+function rvEmptyState(title, text, actionHtml = "") {
+    return `<div class="rv-empty">
+        <h3>${title}</h3>
+        <p class="muted">${text}</p>
+        ${actionHtml}
+    </div>`;
+}
+
 function renderQueueCards() {
     const container = document.getElementById("queue-cards-container");
+    if (!container) return;
     const filtered = getFilteredQueuePairs();
 
     if (filtered.length === 0) {
+        const searching = !!(document.getElementById("queue-search-input") || {}).value;
+        if (searching) {
+            container.innerHTML = rvEmptyState("Nothing found", "No pair matches your search. Check the plate or clear the search.",
+                `<button type="button" class="c-btn sm" onclick="clearQueueSearch()">Clear search</button>`);
+            return;
+        }
         if (currentQueueFilter === "PENDING" || currentQueueFilter === "REVIEW") {
             const approvedCount = pairsData.filter(p => p.verification_status === "APPROVED" && (p.order || p.order_number)).length;
             if (approvedCount > 0) {
-                container.innerHTML = `
-                    <div style="text-align:center; padding:36px 14px; display:flex; flex-direction:column; align-items:center; gap:12px;">
-                        <span style="font-size:2.8rem;">🎉</span>
-                        <h4 style="color:#fff; font-size:1.05rem; font-weight:800; margin:0;">All Pairs Reviewed &amp; Approved!</h4>
-                        <p style="font-size:0.78rem; color:var(--ug-text-muted); max-width:280px; margin:0;">
-                            No pairs are waiting for review in this queue. Ready to submit <strong>${approvedCount}</strong> verified motorcycle pair(s) to ITMS.
-                        </p>
-                        <button class="btn btn-primary" onclick="triggerBatchSubmit('ALL')" style="background:var(--ug-green); border-color:var(--ug-green); padding:8px 18px; font-weight:800; font-size:0.85rem; box-shadow:0 4px 14px rgba(16,185,129,0.35);">
-                            🚀 Submit Approved Pairs to ITMS <span class="hotkey">B</span>
-                        </button>
-                    </div>
-                `;
+                container.innerHTML = rvEmptyState("All pairs reviewed",
+                    `Nothing is waiting for review. ${approvedCount} approved pair${approvedCount === 1 ? " is" : "s are"} ready for ITMS.`,
+                    `<button type="button" class="c-btn primary sm" onclick="triggerBatchSubmit('ALL')">Submit ${approvedCount} approved <kbd>B</kbd></button>`);
                 return;
             }
         }
         if (typeof isBatchIngesting !== "undefined" && isBatchIngesting) {
-            container.innerHTML = `
-                <div style="text-align:center; padding:36px 14px; display:flex; flex-direction:column; align-items:center; gap:12px;">
-                    <span class="live-pulse-dot" style="display:inline-block; width:16px; height:16px; border-radius:50%; background:var(--ug-yellow); animation:pulse 1.5s infinite;"></span>
-                    <h4 style="color:#fff; font-size:1.05rem; font-weight:800; margin:0;">Batch Ingesting in Background...</h4>
-                    <p style="font-size:0.78rem; color:var(--ug-text-muted); max-width:300px; margin:0;">
-                        Transferring photos to secure vault. Front & rear pairs will appear here automatically as soon as upload completes.
-                    </p>
-                    <button class="btn btn-secondary" onclick="openModal('modal-batch-upload')" style="font-size:0.75rem; padding:5px 12px; border-color:var(--ug-yellow); color:var(--ug-yellow);">
-                        👁️ View Upload Stepper
-                    </button>
-                </div>
-            `;
+            container.innerHTML = rvEmptyState("Photos are uploading",
+                "Pairs show up here by themselves as soon as the upload finishes.",
+                `<button type="button" class="c-btn sm" onclick="openModal('modal-batch-upload')">${icon("view")} See upload progress</button>`);
             return;
         }
-        container.innerHTML = `
-            <div style="text-align:center; padding:36px 14px; display:flex; flex-direction:column; align-items:center; gap:10px;">
-                <span style="font-size:2.5rem;">📁</span>
-                <h4 style="color:#fff; font-size:1rem; font-weight:800; margin:0;">No Pairs in Selected Batch</h4>
-                <p style="font-size:0.78rem; color:var(--ug-text-muted); max-width:280px; margin:0;">
-                    No pairs match the selected filter for this shift date. Upload photos or switch batch.
-                </p>
-            </div>
-        `;
+        const filterWords = {
+            PENDING: "No pairs are waiting for review.",
+            REVIEW: "No pairs are waiting for review.",
+            APPROVED: "No approved pairs yet.",
+            ISSUES: "Nothing needs attention.",
+            SUBMITTED: "No pairs sent to ITMS yet.",
+        };
+        container.innerHTML = rvEmptyState("No pairs here",
+            filterWords[currentQueueFilter] || "No pairs for this day and batch yet. Upload photos, or pick another batch or day.");
         return;
     }
 
     container.innerHTML = filtered.map(p => {
         const isSelected = p.id === selectedPairId;
-        const plate = escapeHtml(p.registration_number_detected || "NO PLATE");
-        const status = p.verification_status || "PENDING";
-        const hasOrder = !!(p.order || p.order_number);
-        let badgeCls = "badge-yellow";
-        let displayStatus = status;
-        if (status === "CONFLICT" || !hasOrder) {
-            badgeCls = "badge-danger";
-            displayStatus = "⚠️ CONFLICT";
-        } else if (status === "APPROVED") {
-            badgeCls = "badge-green";
-            displayStatus = "★ APPROVED";
-        } else if (status === "SUBMITTED") {
-            badgeCls = "badge-green";
-            displayStatus = "✓ DONE";
-        } else if (status === "PENDING_REVIEW") {
-            badgeCls = "badge-yellow";
-            displayStatus = "REVIEW";
-        } else if (["INCOMPLETE", "FAILED", "UNREGISTERED"].includes(status)) {
-            badgeCls = "badge-danger";
-            displayStatus = status;
-        }
-
-        const orderNo = p.order ? `#${p.order.order_number}` : (p.order_number ? `#${p.order_number}` : "No order");
-        const batchBadge = p.is_latest_batch
-            ? `<span class="badge badge-green" style="font-size:0.58rem; padding:1px 5px;" title="Latest Ingested Batch Today">🔥 TODAY</span>`
-            : (p.is_today
-                ? `<span class="badge badge-green" style="font-size:0.58rem; padding:1px 5px;" title="Today's Shift">● TODAY</span>`
-                : (p.is_carryover 
-                    ? `<span class="badge badge-yellow" style="font-size:0.58rem; padding:1px 5px;" title="Carryover from Previous Shift / Batch">⏳ PRIOR</span>`
-                    : `<span class="badge badge-muted" style="font-size:0.58rem; padding:1px 5px;">📦 BATCH</span>`));
-
-        return `<div class="queue-item-card ${isSelected ? 'selected' : ''}" data-pair-id="${p.id}" onclick="selectPair(${p.id})">
-            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;">
-                <div style="display:flex; align-items:center; gap:6px;">
-                    <span class="item-plate-text">${plate}</span>
-                    ${p.open_flags ? `<span class="badge badge-red" style="font-size:0.58rem; padding:1px 5px;" title="Open quality flags block submission">🚩 ${p.open_flags}</span>` : ""}
-                </div>
-                <span class="badge ${badgeCls}" style="font-size:0.65rem;">${displayStatus}</span>
-            </div>
-            <div style="display:flex; align-items:center; justify-content:space-between; font-size:0.75rem; color:var(--ug-text-dim);">
-                <span>${escapeHtml(orderNo)}</span>
-                <span>${p.has_front && p.has_rear ? '✓ 1:1' : '⚠️ Missing'}</span>
-            </div>
-        </div>`;
+        const st = rvPairStatus(p, p.open_flags || 0);
+        const orderNo = p.order ? p.order.order_number : (p.order_number || "");
+        const time = (p.updated_at || "").slice(0, 5);
+        const sub = [orderNo || "No order", time, p.is_carryover ? "earlier day" : ""].filter(Boolean).join(" · ");
+        return `<button type="button" role="listitem" class="rv-row ${isSelected ? "selected" : ""}" data-pair-id="${p.id}" onclick="selectPair(${p.id})" ${isSelected ? 'aria-current="true"' : ""}>
+            ${rvPlateChip(p)}
+            <span class="rv-row-text">
+                <span class="rv-row-status ${st.bad ? "bad" : ""}">${escapeHtml(st.text)}</span>
+                <span class="rv-row-sub muted tnum">${escapeHtml(sub)}</span>
+            </span>
+            ${p.open_flags ? `<span class="rv-row-flag" title="Open flags hold this pair back from ITMS">${icon("flag")}<span class="sr-only">Flagged</span></span>` : ""}
+        </button>`;
     }).join("");
+    rvUpdatePosition();
 }
 
 function navigateQueue(delta) {
@@ -302,18 +354,52 @@ function navigateQueue(delta) {
     selectPair(pairsData[nextIndex].id);
 }
 
-async function selectPair(pairId) {
+function rvSetDetailStatus(p) {
+    const stEl = document.getElementById("qdetail-status");
+    if (!stEl) return;
+    const listEntry = pairsData.find(x => x.id === p.id);
+    const st = rvPairStatus(p, listEntry ? (listEntry.open_flags || 0) : 0);
+    stEl.className = `rv-status${st.bad ? " bad" : ""}`;
+    stEl.innerText = st.text;
+}
+
+function rvShowPhoto(side, img) {
+    const el = document.getElementById(`qimg-${side}`);
+    const ph = document.getElementById(`q${side}-placeholder`);
+    const box = el ? el.closest(".rv-photo-view") : null;
+    if (!el) return;
+    if (img && (img.preview_url || img.thumb_url || img.url)) {
+        el.style.opacity = "1";
+        el.src = img.preview_url || img.thumb_url || img.url;
+        el.dataset.fullUrl = img.url || "";
+        el.style.display = "block";
+        if (ph) ph.style.display = "none";
+        if (box) { box.classList.remove("is-missing"); box.closest(".rv-photo").classList.remove("is-missing"); }
+    } else {
+        el.src = "";
+        el.dataset.fullUrl = "";
+        el.style.opacity = "1";
+        el.style.display = "none";
+        if (ph) ph.style.display = "flex";
+        if (box) { box.classList.add("is-missing"); box.closest(".rv-photo").classList.add("is-missing"); }
+    }
+    setText(`q${side}-timestamp`, img && img.captured_at ? img.captured_at : "--:--:--");
+    setText(`q${side}-ocr-text`, img && img.detected_plate ? rvPlateText(img.detected_plate) : "nothing");
+    setText(`q${side}-ocr-conf`, img && typeof img.ocr_confidence === "number" ? img.ocr_confidence.toFixed(0) + "%" : "--%");
+}
+
+async function selectPair(pairId, opts = {}) {
     selectedPairId = pairId;
     renderQueueCards();
-    
-    // Auto-scroll the active card into view in the queue cards container
-    const activeCard = document.querySelector(`.queue-item-card[data-pair-id="${pairId}"]`);
+
+    // Keep the chosen row in view
+    const activeCard = document.querySelector(`#queue-cards-container .rv-row[data-pair-id="${pairId}"]`);
     if (activeCard && typeof activeCard.scrollIntoView === "function") {
         activeCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
-    // Auto-open mobile inspector when a pair is tapped
-    if (typeof openQueueMobileInspector === "function") {
+    // On phones a tap opens the pair view (not the automatic first pick)
+    if (!(opts && opts.keepListOnPhone) && typeof openQueueMobileInspector === "function") {
         openQueueMobileInspector();
     }
 
@@ -327,165 +413,111 @@ async function selectPair(pairId) {
             document.getElementById("queue-studio-empty").style.display = "none";
             document.getElementById("queue-studio-content").style.display = "flex";
 
-            setText("qdetail-plate", p.registration_number_detected || "---");
-            const stEl = document.getElementById("qdetail-status");
+            // Plate chip (yellow for PMO orders)
+            const plateEl = document.getElementById("qdetail-plate");
+            if (plateEl) {
+                const raw = p.registration_number_detected || "";
+                const unread = !raw || /^(PAIR-|MISSING-)/.test(raw) || raw === "UNREAD" || raw === "UNKNOWN";
+                plateEl.innerText = unread ? "No plate" : rvPlateText(raw);
+                plateEl.className = `plate lg${rvIsYellowPlate(p) ? " pmo" : ""}${unread ? " bad" : ""}`;
+            }
+            rvSetDetailStatus(p);
+            rvUpdatePosition();
+
+            // No order / conflict alert
             const hasOrder = !!p.order;
             const isConflict = p.verification_status === "CONFLICT" || !hasOrder;
-            if (stEl) {
-                if (isConflict) {
-                    stEl.className = "badge badge-danger";
-                    stEl.innerText = "⚠️ CONFLICT";
-                } else if (p.verification_status === "APPROVED") {
-                    stEl.className = "badge badge-green";
-                    stEl.innerText = "★ APPROVED";
-                } else if (p.verification_status === "SUBMITTED") {
-                    stEl.className = "badge badge-green";
-                    stEl.innerText = "✓ DONE";
-                } else {
-                    stEl.className = "badge badge-yellow";
-                    stEl.innerText = p.verification_status;
-                }
-            }
-
-            // Conflict warning banner toggle
             const conflictBanner = document.getElementById("qdetail-conflict-banner");
             if (conflictBanner) {
                 if (isConflict) {
                     conflictBanner.style.display = "flex";
-                    const titleEl = document.getElementById("qdetail-conflict-title");
-                    const msgEl = document.getElementById("qdetail-conflict-msg");
-                    if (titleEl) titleEl.innerText = p.conflict_reason || (p.order ? "Pair Conflict" : "Order Unassigned / Missing");
                     let displayNote = p.operator_note || "";
                     if (displayNote.includes(" | Order Conflict:")) {
                         displayNote = displayNote.split(" | ")[0];
                     }
-                    if (msgEl) msgEl.innerText = displayNote || (!p.order ? "All uploaded pairs start in Conflict until linked to an active unassigned order." : "Conflict detected on this pair.");
+                    setText("qdetail-conflict-title", p.conflict_reason || (p.order ? "Plate and order do not agree" : "No order linked"));
+                    setText("qdetail-conflict-msg", displayNote || (!p.order
+                        ? "Every new pair starts without an order. Link it to its ITMS order before you approve it."
+                        : "Check the plate against the order, then fix the plate or link the right order."));
                 } else {
                     conflictBanner.style.display = "none";
                 }
             }
 
-            // Update Batch Badge in Header
-            const batchBadgeEl = document.getElementById("qdetail-batch-badge");
-            if (batchBadgeEl) {
-                const batchLabel = p.batch_id || 'Batch';
-                if (p.is_latest_batch) {
-                    batchBadgeEl.className = "badge badge-green";
-                    batchBadgeEl.innerHTML = `🔥 TODAY (Active: ${escapeHtml(batchLabel)})`;
-                } else if (p.is_today) {
-                    batchBadgeEl.className = "badge badge-green";
-                    batchBadgeEl.innerHTML = `● TODAY (Shift: ${escapeHtml(batchLabel)})`;
-                } else if (p.is_carryover) {
-                    batchBadgeEl.className = "badge badge-yellow";
-                    batchBadgeEl.innerHTML = `⏳ PRIOR DAY (${escapeHtml(batchLabel)})`;
-                } else {
-                    batchBadgeEl.className = "badge badge-muted";
-                    batchBadgeEl.innerHTML = `Batch: ${escapeHtml(batchLabel)}`;
-                }
+            // Batch line
+            const batchEl = document.getElementById("qdetail-batch-badge");
+            if (batchEl) {
+                const batchLabel = p.batch_id || "";
+                batchEl.className = "muted";
+                if (p.is_latest_batch) batchEl.innerText = batchLabel ? `Latest batch, ${batchLabel}` : "Latest batch";
+                else if (p.is_today) batchEl.innerText = batchLabel ? `Today, ${batchLabel}` : "Today";
+                else if (p.is_carryover) batchEl.innerText = batchLabel ? `From an earlier batch, ${batchLabel}` : "From an earlier batch";
+                else batchEl.innerText = batchLabel ? `Batch ${batchLabel}` : "";
             }
 
             const deltaSec = p.time_delta_sec ?? p.timestamp_delta_seconds;
-            setText("qdetail-delta", `Δt: ${deltaSec !== null && deltaSec !== undefined ? deltaSec.toFixed(1) + 's' : 'N/A'}`);
+            setText("qdetail-delta", deltaSec !== null && deltaSec !== undefined ? `${deltaSec.toFixed(1)} s` : "Not known");
 
-            // Matched Order in header banner
+            // Order line
             const orderEl = document.getElementById("qdetail-order-no");
             const btnQuickUnlink = document.getElementById("btn-quick-unlink-order");
             const btnQuickLink = document.getElementById("btn-quick-link-order");
             if (p.order) {
-                if (orderEl) orderEl.innerText = `#${p.order.order_number} (${p.order.registration_number})`;
-                if (btnQuickUnlink) btnQuickUnlink.style.display = "inline-flex";
-                if (btnQuickLink) btnQuickLink.innerText = "🔗 Change Order";
+                const service = p.order.service_type ? `, ${p.order.service_type}` : "";
+                if (orderEl) orderEl.innerText = `Order ${p.order.order_number}${service}.`;
+                if (btnQuickUnlink) btnQuickUnlink.style.display = "inline";
+                if (btnQuickLink) btnQuickLink.innerText = "Change order";
             } else {
-                if (orderEl) orderEl.innerText = "No matched order";
+                if (orderEl) orderEl.innerText = "No order linked.";
                 if (btnQuickUnlink) btnQuickUnlink.style.display = "none";
-                if (btnQuickLink) btnQuickLink.innerText = "🔗 Link Order";
+                if (btnQuickLink) btnQuickLink.innerText = "Link order";
             }
 
-            // Telematics & Hardware Details Card
-            const hwCard = document.getElementById("queue-hardware-card");
-            if (hwCard) {
-                const hw = p.hardware || (p.order ? {
-                    service_type: p.order.service_type,
-                    vin: p.order.vin,
-                    old_registration_number: p.order.old_registration_number,
-                    registration_number: p.order.registration_number,
-                    front_plate: p.order.front_plate_serial,
-                    rear_plate: p.order.rear_plate_serial,
-                    gps_tracker: p.order.gps_tracker_id,
-                    front_beacon: p.order.front_beacon_id,
-                    rear_beacon: p.order.rear_beacon_id,
-                } : {});
+            // Order, plates and trackers
+            const hw = p.hardware || (p.order ? {
+                service_type: p.order.service_type,
+                vin: p.order.vin,
+                old_registration_number: p.order.old_registration_number,
+                registration_number: p.order.registration_number,
+                front_plate: p.order.front_plate_serial,
+                rear_plate: p.order.rear_plate_serial,
+                gps_tracker: p.order.gps_tracker_id,
+                front_beacon: p.order.front_beacon_id,
+                rear_beacon: p.order.rear_beacon_id,
+            } : {});
 
-                setText("hw-service-type", hw.service_type || "First Time Registration");
-                setText("hw-vin", hw.vin || "—");
-                setText("hw-old-plate", hw.old_registration_number || "—");
-                setText("hw-reg-num", hw.registration_number || p.registration_number_detected || "—");
-                setText("hw-front-plate", hw.front_plate || (p.kit && p.kit.front_plate) || "—");
-                setText("hw-rear-plate", hw.rear_plate || (p.kit && p.kit.rear_plate) || "—");
-                setText("hw-gps-tracker", hw.gps_tracker || (p.kit && p.kit.gps_tracker) || "—");
-                setText("hw-front-beacon", hw.front_beacon || (p.kit && p.kit.front_tracker) || "—");
-                setText("hw-rear-beacon", hw.rear_beacon || (p.kit && p.kit.rear_tracker) || "—");
+            setText("hw-service-type", hw.service_type || "First Time Registration");
+            setText("hw-vin", hw.vin || "—");
+            setText("hw-old-plate", hw.old_registration_number || "—");
+            setText("hw-reg-num", rvPlateText(hw.registration_number || p.registration_number_detected) || "—");
+            setText("hw-front-plate", hw.front_plate || (p.kit && p.kit.front_plate) || "—");
+            setText("hw-rear-plate", hw.rear_plate || (p.kit && p.kit.rear_plate) || "—");
+            setText("hw-gps-tracker", hw.gps_tracker || (p.kit && p.kit.gps_tracker) || "—");
+            setText("hw-front-beacon", hw.front_beacon || (p.kit && p.kit.front_tracker) || "—");
+            setText("hw-rear-beacon", hw.rear_beacon || (p.kit && p.kit.rear_tracker) || "—");
 
-                hwCard.style.display = "block";
-            }
+            // Photos
+            rvShowPhoto("front", p.front || p.front_image);
+            rvShowPhoto("rear", p.rear || p.rear_image);
 
-            // Evidence photos
-            const front = p.front || p.front_image;
-            const rear = p.rear || p.rear_image;
-
-            const imgFront = document.getElementById("qimg-front");
-            const imgRear = document.getElementById("qimg-rear");
-            const phFront = document.getElementById("qfront-placeholder");
-            const phRear = document.getElementById("qrear-placeholder");
-
-            if (front && (front.preview_url || front.thumb_url || front.url)) {
-                imgFront.style.opacity = "1";
-                imgFront.src = front.preview_url || front.thumb_url || front.url;
-                imgFront.dataset.fullUrl = front.url || "";
-                imgFront.style.display = "block";
-                if (phFront) phFront.style.display = "none";
-            } else {
-                imgFront.src = "";
-                imgFront.dataset.fullUrl = "";
-                imgFront.style.opacity = "1";
-                imgFront.style.display = "none";
-                if (phFront) phFront.style.display = "flex";
-            }
-
-            if (rear && (rear.preview_url || rear.thumb_url || rear.url)) {
-                imgRear.style.opacity = "1";
-                imgRear.src = rear.preview_url || rear.thumb_url || rear.url;
-                imgRear.dataset.fullUrl = rear.url || "";
-                imgRear.style.display = "block";
-                if (phRear) phRear.style.display = "none";
-            } else {
-                imgRear.src = "";
-                imgRear.dataset.fullUrl = "";
-                imgRear.style.opacity = "1";
-                imgRear.style.display = "none";
-                if (phRear) phRear.style.display = "flex";
-            }
-
-            setText("qfront-timestamp", front && front.captured_at ? front.captured_at : "--:--:--");
-            setText("qrear-timestamp", rear && rear.captured_at ? rear.captured_at : "--:--:--");
-
-            setText("qfront-ocr-text", front && front.detected_plate ? front.detected_plate : "---");
-            const fConf = front ? (typeof front.ocr_confidence === 'number' ? front.ocr_confidence.toFixed(0) + "%" : "--%") : "--%";
-            setText("qfront-ocr-conf", fConf);
-
-            setText("qrear-ocr-text", rear && rear.detected_plate ? rear.detected_plate : "---");
-            const rConf = rear ? (typeof rear.ocr_confidence === 'number' ? rear.ocr_confidence.toFixed(0) + "%" : "--%") : "--%";
-            setText("qrear-ocr-conf", rConf);
-
-            // Comparison table
-            setText("qcomp-detected", p.registration_number_detected || "---");
-            setText("qcomp-order-plate", p.order ? p.order.registration_number : "---");
-            setText("qcomp-score", p.match_score !== null && p.match_score !== undefined ? `${p.match_score.toFixed(0)}% (${p.match_type || p.matched_via || "Vision"})` : "N/A");
-            setText("qcomp-vin", p.order ? (p.order.vin || "—") : "---");
-            setText("qcomp-warehouse", p.order ? (p.order.warehouse_name || "Uganda Hub") : "Uganda Hub");
-            setText("qcomp-officer", p.order ? (p.order.installation_officer || "Station Officer") : "Station Officer");
-            setText("qcomp-complete", p.is_complete ? "1:1 Symmetric" : "Missing Angle");
-            setText("qcomp-batch", p.batch_id || (p.batch ? p.batch.batch_id : "---"));
+            // Plate check
+            const detected = rvPlateText(p.registration_number_detected) || "---";
+            const orderPlate = p.order ? rvPlateText(p.order.registration_number) : "";
+            setText("qcomp-detected", detected);
+            setText("qcomp-order-plate", orderPlate || "No order");
+            const plateMismatch = !!(orderPlate && detected !== orderPlate);
+            const detEl = document.getElementById("qcomp-detected");
+            if (detEl) detEl.classList.toggle("bad", plateMismatch);
+            const viaWords = { VISION: "by plate reading", ORDER_PRIOR: "guided by the order", MANUAL: "typed by hand", REPAIR: "re-paired by hand", MOBILE_CONVEYOR: "paired on the phone" };
+            const via = viaWords[p.matched_via] || (p.match_type || p.matched_via || "");
+            setText("qcomp-score", p.match_score !== null && p.match_score !== undefined ? `${p.match_score.toFixed(0)}%${via ? ", " + via : ""}` : "Not matched");
+            setText("qcomp-vin", p.order ? (p.order.vin || "—") : "—");
+            setText("qcomp-warehouse", p.order ? (p.order.warehouse_name || "Uganda Hub") : "—");
+            setText("qcomp-officer", p.order ? (p.order.installation_officer || "Station Officer") : "—");
+            setText("qcomp-complete", p.is_complete ? "Front and rear" : "One photo missing");
+            const compEl = document.getElementById("qcomp-complete");
+            if (compEl) compEl.classList.toggle("bad", !p.is_complete);
+            setText("qcomp-batch", p.batch_id || (p.batch ? p.batch.batch_id : "—"));
             setText("qcomp-strategy", p.matched_via || "Joint Vision OCR");
         }
     } catch (err) {
@@ -568,25 +600,13 @@ async function executePairAction(action) {
         }
         if (selectedPairDetail && selectedPairDetail.id === pairIdToApprove) {
             selectedPairDetail.verification_status = "APPROVED";
-            setText("qdetail-status", "APPROVED");
+            rvSetDetailStatus(selectedPairDetail);
         }
 
         // Update queue approved counter & quick batch submit button optimistically
         const shiftApprovedCount = pairsData.filter(p => p.verification_status === "APPROVED").length;
-        const approvedBtn = document.getElementById("btn-queue-batch-submit");
-        const approvedText = document.getElementById("queue-approved-count-text");
         const currentShiftDate = (window.activeShiftDateInfo && (window.activeShiftDateInfo.date || window.activeShiftDateInfo.suffix)) || "";
-        if (approvedBtn) {
-            approvedBtn.innerHTML = `🚀 Submit Approved (${shiftApprovedCount}) <span class="hotkey">B</span>`;
-            approvedBtn.disabled = (shiftApprovedCount === 0);
-            approvedBtn.style.opacity = shiftApprovedCount === 0 ? "0.6" : "1";
-            approvedBtn.style.cursor = shiftApprovedCount === 0 ? "not-allowed" : "pointer";
-            approvedBtn.onclick = () => triggerBatchSubmit("ALL", currentShiftDate);
-        }
-        if (approvedText) {
-            approvedText.innerText = `${shiftApprovedCount} approved ready (All Batches)`;
-        }
-        setText("kpi-approved", shiftApprovedCount);
+        renderQueueSubmitButton(shiftApprovedCount, currentShiftDate);
 
         // Immediate DOM update and auto-advance
         renderQueueCards();
@@ -599,11 +619,11 @@ async function executePairAction(action) {
             } else {
                 const approvedReady = pairsData.filter(p => p.verification_status === "APPROVED" && (p.order || p.order_number)).length;
                 if (approvedReady > 0) {
-                    showToast(`🎉 All pairs in queue approved! Ready to submit ${approvedReady} pair(s) to ITMS.`, "info");
+                    showToast(`All pairs approved. ${approvedReady} ready to submit to ITMS.`, "info");
                 }
             }
         }
-        showToast(`✓ Approved ${plate}.`, "success");
+        showToast(`Approved ${rvPlateText(plate)}.`, "success");
 
         // Background fetch to backend
         try {
@@ -733,7 +753,7 @@ function updateLinkerBanner() {
     const unlinkBtn = document.getElementById("btn-modal-unlink");
     if (!currentText) return;
     if (selectedPairDetail && selectedPairDetail.order) {
-        currentText.innerHTML = `<strong style="color:var(--ug-yellow);">#${escapeHtml(selectedPairDetail.order.order_number)}</strong> (${escapeHtml(selectedPairDetail.order.registration_number)}) • VIN: ${escapeHtml(selectedPairDetail.order.vin || '—')} • <span class="badge badge-muted">${escapeHtml(selectedPairDetail.order.status || 'Active')}</span>`;
+        currentText.innerHTML = `<strong>Order ${escapeHtml(selectedPairDetail.order.order_number)}</strong> ${rvPlateChip({ registration_number_detected: selectedPairDetail.order.registration_number, order: selectedPairDetail.order })} <span class="muted">VIN ${escapeHtml(selectedPairDetail.order.vin || '—')}, ${escapeHtml((selectedPairDetail.order.status || 'Active').toLowerCase())}</span>`;
         if (unlinkBtn) unlinkBtn.style.display = "inline-flex";
     } else {
         currentText.innerText = "No order currently linked";
@@ -846,7 +866,7 @@ async function submitUnifiedLinkOrder(confirmSibling = false) {
             }
         } else if (data.requires_confirmation) {
             const warningMsg = data.error || "A sibling collision was detected. Do you want to proceed and link this order anyway?";
-            if (confirm(`⚠️ Warning: ${warningMsg}\n\nProceed with linking?`)) {
+            if (confirm(`${warningMsg}\n\nLink it anyway?`)) {
                 await submitUnifiedLinkOrder(true);
             }
         } else {
@@ -922,53 +942,40 @@ async function searchOrdersForLinking(q) {
 
         if (orders.length === 0) {
             container.innerHTML = `
-                <div style="padding:28px 16px; text-align:center;">
-                    <div style="font-size:1.8rem; margin-bottom:8px;">⚠️</div>
-                    <div style="font-size:0.92rem; font-weight:800; color:#ef4444;">No Available Orders</div>
-                    <div style="color:var(--ug-text-muted); font-size:0.78rem; margin-top:4px;">
-                        No active ITMS orders are currently available to link.
-                    </div>
+                <div class="rvl-empty">
+                    <strong class="bad">No orders to link</strong>
+                    <span>There are no open ITMS orders right now. Sync orders on the ITMS orders screen, then try again.</span>
                 </div>`;
             return;
         }
 
         const noteBanner = (isUnknown || isFallback) ? `
-            <div style="padding:8px 12px; background:rgba(56, 189, 248, 0.1); border-bottom:1px solid rgba(56, 189, 248, 0.25); color:#38bdf8; font-size:0.78rem; font-weight:700; display:flex; align-items:center; gap:6px;">
-                <span>⚡</span>
-                <span>${isFallback ? `No exact match for "${escapeHtml(cleanQ)}". Select an active order below to link &amp; close:` : 'Select an active order below to link &amp; close:'}</span>
-            </div>
+            <p class="rvl-note">${isFallback ? `No order matches "${escapeHtml(cleanQ)}". Pick the right open order below:` : "Pick the right open order below:"}</p>
         ` : '';
 
         container.innerHTML = `
             ${noteBanner}
-            <table class="itms-grid-table">
+            <div class="c-scroll">
+            <table class="c-table rvl-table">
                 <thead>
-                    <tr>
-                        <th style="width:130px;">Order #</th>
-                        <th style="width:120px;">Plate</th>
-                        <th style="width:140px;">VIN / Chassis</th>
-                        <th style="width:90px;">Status</th>
-                        <th>Warehouse</th>
-                        <th style="width:85px; text-align:right;">Action</th>
-                    </tr>
+                    <tr><th>Order</th><th>Plate</th><th>VIN</th><th>Status</th><th>Station</th><th><span class="sr-only">Action</span></th></tr>
                 </thead>
                 <tbody>
                     ${orders.map(o => `
-                        <tr style="cursor:pointer;" onclick="linkOrderToPair(${o.id})" title="Click to link Order #${escapeHtml(o.order_number)}">
-                            <td data-label="Order #"><strong style="color:var(--ug-yellow); font-family:var(--font-mono);">${escapeHtml(o.order_number)}</strong></td>
-                            <td data-label="Plate"><strong style="color:#fff;">${escapeHtml(o.registration_number)}</strong></td>
-                            <td data-label="VIN / Chassis" style="font-family:var(--font-mono); font-size:0.75rem; color:var(--ug-text-muted);">${escapeHtml(o.vin || '—')}</td>
-                            <td data-label="Status"><span class="badge badge-muted">${escapeHtml(o.status || 'Active')}</span></td>
-                            <td data-label="Warehouse" style="font-size:0.78rem; color:var(--ug-text-dim);">${escapeHtml(o.warehouse_name || '—')}</td>
-                            <td data-label="Action" style="text-align:right;">
-                                <button class="btn btn-primary" style="padding:3px 10px; font-size:0.75rem; font-weight:800;" onclick="event.stopPropagation(); linkOrderToPair(${o.id})">
-                                    Link ➜
-                                </button>
+                        <tr class="rvl-row" onclick="linkOrderToPair(${o.id})" title="Link order ${escapeHtml(o.order_number)}">
+                            <td data-label="Order"><strong>${escapeHtml(o.order_number)}</strong></td>
+                            <td data-label="Plate">${rvPlateChip({ registration_number_detected: o.registration_number, order: o })}</td>
+                            <td data-label="VIN" class="tnum">${escapeHtml(o.vin || '—')}</td>
+                            <td data-label="Status">${escapeHtml(o.status || 'Active')}</td>
+                            <td data-label="Station">${escapeHtml(o.warehouse_name || '—')}</td>
+                            <td data-label="Action" class="rvl-act">
+                                <button type="button" class="c-btn sm" onclick="event.stopPropagation(); linkOrderToPair(${o.id})">Link</button>
                             </td>
                         </tr>
                     `).join("")}
                 </tbody>
             </table>
+            </div>
         `;
     } catch (err) {
         console.warn("Linker search error:", err);
@@ -1001,7 +1008,7 @@ async function linkOrderToPair(orderId, confirmSibling = false) {
             }
         } else if (data.requires_confirmation) {
             const warningMsg = data.error || "A sibling collision was detected. Do you want to proceed and link this order anyway?";
-            if (confirm(`⚠️ Warning: ${warningMsg}\n\nProceed with linking?`)) {
+            if (confirm(`${warningMsg}\n\nLink it anyway?`)) {
                 await linkOrderToPair(orderId, true);
             }
         } else {
@@ -1056,7 +1063,7 @@ async function confirmDeletePair() {
     const origText = btn ? btn.innerHTML : "Delete";
     if (btn) {
         btn.disabled = true;
-        btn.innerHTML = `<span>⏳ Deleting...</span>`;
+        btn.innerHTML = `<span>Deleting…</span>`;
     }
 
     try {
@@ -1086,8 +1093,9 @@ async function confirmDeletePair() {
             } else {
                 selectedPairId = null;
                 selectedPairDetail = null;
-                const emptyMsg = document.getElementById("queue-empty-selection");
-                const inspector = document.getElementById("queue-pair-inspector");
+                const emptyMsg = document.getElementById("queue-studio-empty");
+                const inspector = document.getElementById("queue-studio-content");
+                closeQueueMobileInspector();
                 if (emptyMsg) emptyMsg.style.display = "flex";
                 if (inspector) inspector.style.display = "none";
             }
@@ -1139,9 +1147,9 @@ function openReplaceImageModal(side) {
         activeTab: "upload",
     };
 
-    const targetDesc = `${sideLower.toUpperCase()} Photo • Pair #${selectedPairId} (${selectedPairDetail.registration_number_detected || "No Plate"})`;
+    const targetDesc = `${sideLower === "rear" ? "Rear" : "Front"} photo of ${rvPlateText(selectedPairDetail.registration_number_detected) || "pair " + selectedPairId}`;
     setText("replace-target-desc", targetDesc);
-    setText("replace-image-modal-title", `Replace ${sideLower.toUpperCase()} Evidence Photo`);
+    setText("replace-image-modal-title", `Replace the ${sideLower === "rear" ? "rear" : "front"} photo`);
     const batchBadge = document.getElementById("replace-target-batch-badge");
     if (batchBadge) {
         batchBadge.innerText = batchId ? `Batch: ${batchId}` : "No Batch Scope";
@@ -1205,13 +1213,13 @@ function switchReplaceModalTab(tabName) {
 
     if (uploadBtn) {
         uploadBtn.classList.toggle("active", isUpload);
-        uploadBtn.style.borderBottomColor = isUpload ? "var(--ug-yellow)" : "transparent";
-        uploadBtn.style.color = isUpload ? "#ffffff" : "rgba(255, 255, 255, 0.7)";
+        uploadBtn.style.borderBottomColor = isUpload ? "currentColor" : "transparent";
+        uploadBtn.style.fontWeight = isUpload ? "650" : "";
     }
     if (batchBtn) {
         batchBtn.classList.toggle("active", !isUpload);
-        batchBtn.style.borderBottomColor = !isUpload ? "var(--ug-yellow)" : "transparent";
-        batchBtn.style.color = !isUpload ? "#ffffff" : "rgba(255, 255, 255, 0.7)";
+        batchBtn.style.borderBottomColor = !isUpload ? "currentColor" : "transparent";
+        batchBtn.style.fontWeight = !isUpload ? "650" : "";
     }
     if (uploadPane) uploadPane.style.display = isUpload ? "flex" : "none";
     if (batchPane) batchPane.style.display = !isUpload ? "flex" : "none";
@@ -1286,21 +1294,12 @@ async function loadBatchCandidates() {
                 const isSelected = activeReplaceContext.selectedCandidateId === c.id;
                 const imgSrc = escapeHtml(c.preview_url || c.url || c.thumb_url || "");
                 return `
-                    <div class="candidate-tile ${isSelected ? 'selected' : ''}" onclick="selectBatchCandidate('${escapeHtml(c.id)}')" id="cand-tile-${escapeHtml(c.id)}">
-                        <div style="height:165px; background:#070a10; display:flex; align-items:center; justify-content:center; overflow:hidden;">
-                            <img src="${imgSrc}" alt="Candidate" loading="lazy" style="width:100%; height:100%; object-fit:contain; image-rendering:-webkit-optimize-contrast;">
-                        </div>
-                        <div style="padding:6px 8px; font-size:0.72rem; display:flex; flex-direction:column; gap:3px;">
-                            <div style="display:flex; justify-content:space-between; align-items:center;">
-                                <span class="badge ${c.orientation === 'REAR' ? 'badge-yellow' : 'badge-green'}" style="font-size:0.64rem; padding:1px 5px; color:#ffffff !important; font-weight:800;">${escapeHtml(c.orientation || 'PHOTO')}</span>
-                                <span style="color:rgba(255,255,255,0.75); font-size:0.65rem;">${escapeHtml(c.captured_at || '')}</span>
-                            </div>
-                            <div style="font-weight:800; font-family:var(--font-mono); color:#ffffff !important; font-size:0.82rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                                ${escapeHtml(c.detected_plate || 'Unread Plate')}
-                            </div>
-                            <div style="font-size:0.68rem; font-weight:700; color:${c.is_assigned ? '#f59e0b' : '#34d399'};">
-                                ${c.is_assigned ? `Pair #${c.current_pair_id || 'Assigned'}` : '● Unassigned'}
-                            </div>
+                    <div class="candidate-tile rvc-tile ${isSelected ? 'selected' : ''}" onclick="selectBatchCandidate('${escapeHtml(c.id)}')" id="cand-tile-${escapeHtml(c.id)}">
+                        <div class="rvc-img"><img src="${imgSrc}" alt="${escapeHtml((c.orientation || 'photo').toLowerCase())} photo" loading="lazy"></div>
+                        <div class="rvc-body">
+                            <div class="rvc-line"><strong>${c.orientation === 'REAR' ? 'Rear' : c.orientation === 'FRONT' ? 'Front' : 'Photo'}</strong><span class="rvc-muted">${escapeHtml(c.captured_at || '')}</span></div>
+                            <div class="rvc-plate">${escapeHtml(c.detected_plate ? rvPlateText(c.detected_plate) : 'Plate not read')}</div>
+                            <div class="rvc-muted">${c.is_assigned ? `In pair ${escapeHtml(String(c.current_pair_id || ''))}` : 'Not in a pair'}</div>
                         </div>
                     </div>
                 `;
@@ -1323,12 +1322,12 @@ async function loadBatchCandidates() {
 function selectBatchCandidate(candidateId) {
     activeReplaceContext.selectedCandidateId = candidateId;
     document.querySelectorAll(".candidate-tile").forEach(el => {
-        el.style.borderColor = "var(--ug-border)";
+        el.style.borderColor = "";
         el.classList.remove("selected");
     });
     const selectedEl = document.getElementById(`cand-tile-${candidateId}`);
     if (selectedEl) {
-        selectedEl.style.borderColor = "var(--ug-yellow)";
+        selectedEl.style.borderColor = "";
         selectedEl.classList.add("selected");
     }
     updateReplaceSubmitButtonState();
@@ -1369,7 +1368,7 @@ async function submitReplaceImage() {
 
     if (btn) {
         btn.disabled = true;
-        btn.innerHTML = "⏳ Replacing...";
+        btn.innerHTML = "Replacing…";
     }
 
     try {

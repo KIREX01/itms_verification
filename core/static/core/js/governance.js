@@ -219,27 +219,46 @@ async function fetchFlags(params = {}) {
     return data;
 }
 
+function flagPlateChip(plate) {
+    const s = String(plate || "").toUpperCase().trim();
+    const m = /^([A-Z]{3})\s?(\d{3}[A-Z]?)$/.exec(s);
+    return `<span class="plate">${escapeHtml(m ? `${m[1]} ${m[2]}` : s)}</span>`;
+}
+
+function flagWhen(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
 function flagRowHtml(f, canResolve) {
-    const suggestion = f.suggested_plate
-        ? `<div class="gov-flag-suggest">Suggested plate: <strong>${escapeHtml(f.suggested_plate)}</strong></div>` : "";
-    const note = f.note ? `<div class="gov-flag-note">${escapeHtml(f.note)}</div>` : "";
-    const target = f.target_type === "PAIR" ? "Pair" : f.target_type === "ORDER"
-        ? `Order ${escapeHtml(f.order_number || "")}` : `Kit ${escapeHtml(f.kit_code || "")}`;
+    const isOpen = f.status === "OPEN";
+    const target = f.target_type === "PAIR" ? "" : f.target_type === "ORDER"
+        ? ` on order ${escapeHtml(f.order_number || "")}` : ` on kit ${escapeHtml(f.kit_code || "")}`;
+    const reason = escapeHtml((f.reason || "").replace(/^./, c => c.toLowerCase()));
+    const suggestion = f.suggested_plate ? `, should be ${flagPlateChip(f.suggested_plate)}` : "";
+    const note = f.note ? `<span class="gov-flag-note">"${escapeHtml(f.note)}"</span>` : "";
+    const when = flagWhen(f.raised_at);
     let actions = "";
-    if (f.status === "OPEN" && canResolve) {
+    if (isOpen && canResolve) {
         actions = `<div class="gov-flag-actions">
             ${f.suggested_plate && f.target_type === "PAIR"
-                ? `<button class="btn btn-primary btn-sm" onclick="resolveFlag(${f.id}, 'apply')">Apply ${escapeHtml(f.suggested_plate)}</button>` : ""}
-            <button class="btn btn-secondary btn-sm" onclick="resolveFlag(${f.id}, 'resolve')">Mark resolved</button>
-            <button class="btn btn-secondary btn-sm" onclick="resolveFlag(${f.id}, 'reject')">Reject</button>
+                ? `<button type="button" class="c-btn primary sm" onclick="resolveFlag(${f.id}, 'apply')" title="Change the plate to ${escapeHtml(f.suggested_plate)}">Apply</button>` : ""}
+            <button type="button" class="c-btn sm" onclick="resolveFlag(${f.id}, 'reject')">Reject</button>
+            <button type="button" class="c-btn sm" onclick="resolveFlag(${f.id}, 'resolve')">Mark resolved</button>
         </div>`;
-    } else if (f.status !== "OPEN") {
-        actions = `<div class="gov-flag-closed">${escapeHtml(f.status.toLowerCase())} by ${escapeHtml(f.resolved_by || "-")}</div>`;
     }
-    return `<div class="gov-flag ${f.status === "OPEN" ? "is-open" : ""}">
-        <div class="gov-flag-head"><span>🚩 #${f.id} · ${escapeHtml(f.reason)}</span><span>${target}</span></div>
-        ${suggestion}${note}
-        <div class="gov-flag-meta">Raised by ${escapeHtml(f.raised_by || "-")}</div>
+    const closed = !isOpen
+        ? `<span class="gov-flag-closed">${escapeHtml(f.status === "APPLIED" ? "Applied" : f.status === "REJECTED" ? "Rejected" : "Resolved")} by ${escapeHtml(f.resolved_by || "-")}${f.resolution_note ? `: ${escapeHtml(f.resolution_note)}` : ""}</span>` : "";
+    return `<div class="gov-flag ${isOpen ? "is-open" : ""}" role="note">
+        ${icon("flag")}
+        <div class="gov-flag-body">
+            <span><strong>Flag from ${escapeHtml(f.raised_by || "the inspector")} (inspector)${target}:</strong> ${reason}${suggestion}</span>
+            ${note}
+            <span class="gov-flag-meta">Flag ${f.id}${when ? `, ${escapeHtml(when)}` : ""}</span>
+            ${closed}
+        </div>
         ${actions}
     </div>`;
 }
@@ -258,9 +277,15 @@ async function loadPairFlags(pairId) {
             flags = flags.concat(orderFlags.flags || []);
         }
         const open = flags.filter(f => f.status === "OPEN");
+        const closedFlags = flags.filter(f => f.status !== "OPEN");
         panel.innerHTML = flags.length
-            ? `<div class="gov-flags-title">${open.length ? `⛔ ${open.length} open flag(s): submission blocked` : "Flag history"}</div>`
-              + flags.map(f => flagRowHtml(f, pairFlags.can_resolve)).join("")
+            ? (open.length
+                ? `<div class="gov-flags-title bad">${open.length === 1 ? "An open flag holds" : `${open.length} open flags hold`} this pair back from ITMS until the team leader answers.</div>`
+                  + open.map(f => flagRowHtml(f, pairFlags.can_resolve)).join("")
+                : "")
+              + (closedFlags.length
+                ? `<details class="gov-flags-history"><summary>Earlier flags (${closedFlags.length})</summary>${closedFlags.map(f => flagRowHtml(f, pairFlags.can_resolve)).join("")}</details>`
+                : "")
             : "";
     } catch (err) {
         panel.innerHTML = "";
@@ -324,7 +349,7 @@ async function resolveFlag(flagId, outcome) {
     });
     const data = await res.json();
     if (!data.success) { showToast(data.error || "Could not update flag.", "error"); return; }
-    showToast(`Flag #${flagId} ${data.flag.status.toLowerCase()}.`, "success");
+    showToast(`Flag ${flagId} ${data.flag.status.toLowerCase()}.`, "success");
     const pairId = (typeof selectedPairId !== "undefined") ? selectedPairId : null;
     if (pairId) {
         if (typeof selectPair === "function" && outcome === "apply") selectPair(pairId);

@@ -1,355 +1,198 @@
-<!-- TAB 4: REVIEW QUEUE & OPERATOR DECISION STUDIO -->
-<div class="tab-pane" id="pane-queue">
-    <!-- High-Contrast Queue Filter Overrides -->
-    <style>
-        .queue-filter-pills {
-            display: flex !important;
-            gap: 4px !important;
-            background-color: var(--ug-black-card, #0c1017) !important;
-            padding: 4px !important;
-            border-radius: var(--radius-md, 6px) !important;
-            border: 1px solid rgba(255, 255, 255, 0.08) !important;
-        }
-        .queue-filter-pill {
-            flex: 1 !important;
-            text-align: center !important;
-            padding: 6px 4px !important;
-            font-size: 0.75rem !important;
-            font-weight: 700 !important;
-            color: rgba(255, 255, 255, 0.75) !important;
-            background: transparent !important;
-            background-color: transparent !important;
-            border: 1px solid transparent !important;
-            border-radius: var(--radius-sm, 4px) !important;
-            cursor: pointer !important;
-            min-height: 32px !important;
-            display: inline-flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            transition: all 0.15s ease !important;
-            text-decoration: none !important;
-        }
-        .queue-filter-pill:hover {
-            color: #ffffff !important;
-            background-color: rgba(255, 255, 255, 0.1) !important;
-            border-color: rgba(255, 255, 255, 0.18) !important;
-        }
-        .queue-filter-pill.active {
-            background-color: #1e293b !important;
-            border: 1px solid var(--ug-yellow, #fcdc04) !important;
-            color: #ffffff !important;
-            font-weight: 800 !important;
-            box-shadow: 0 0 8px rgba(252, 220, 4, 0.25) !important;
-        }
-        .queue-filter-pill .pill-count {
-            display: inline-block;
-            margin-left: 3px;
-            font-size: 0.68rem;
-            opacity: 0.85;
-            font-weight: 700;
-        }
-        .queue-filter-pill.active .pill-count {
-            color: var(--ug-yellow, #fcdc04);
-            opacity: 1;
-        }
-    </style>
-
-    <div class="queue-workspace-split">
-        <!-- Left Column: Work Queue Pane -->
-        <div class="queue-column-pane">
-            <div class="queue-controls-top">
-                <!-- Status Filter Pills (Subnavigation for Quick Access) -->
-                <div class="queue-subnav-strip">
-                    <span class="view-only-chip gov-hidden" data-cap-missing="queue.edit queue.approve"><span class="ico ico-view" aria-hidden="true"></span> View only</span>
-                    <div class="queue-filter-pills" role="tablist">
-                        <button type="button" class="queue-filter-pill active" data-filter="ALL" onclick="setWorkQueueFilter('ALL')" title="All items in queue">
-                            All <span class="pill-count" id="qcount-all"></span>
-                        </button>
-                        <button type="button" class="queue-filter-pill" data-filter="PENDING" onclick="setWorkQueueFilter('PENDING')" title="Ready for review">
-                            Review <span class="pill-count" id="qcount-review"></span>
-                        </button>
-                        <button type="button" class="queue-filter-pill" data-filter="APPROVED" onclick="setWorkQueueFilter('APPROVED')" title="Approved &amp; ready to submit">
-                            Approved <span class="pill-count" id="qcount-approved"></span>
-                        </button>
-                        <button type="button" class="queue-filter-pill" data-filter="ISSUES" onclick="setWorkQueueFilter('ISSUES')" title="Needs operator attention">
-                            <span class="ico ico-alert" aria-hidden="true"></span> Issues <span class="pill-count" id="qcount-issues"></span>
-                        </button>
-                        <button type="button" class="queue-filter-pill" data-filter="SUBMITTED" onclick="setWorkQueueFilter('SUBMITTED')" title="Successfully submitted">
-                            Done <span class="pill-count" id="qcount-done"></span>
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Centralized Search & Scope Toolbar -->
-                <div class="queue-central-toolbar">
-                    <div class="queue-search-wrap">
-                        <span class="queue-search-icon"><span class="ico ico-search" aria-hidden="true"></span></span>
-                        <input type="text" class="queue-search-input" id="queue-search-input" placeholder="Search Plate, Order, VIN... (Esc)" oninput="onQueueSearchInput(this.value)">
-                        <button type="button" class="queue-search-clear" id="queue-search-clear" onclick="clearQueueSearch()" title="Clear search" style="display:none;" aria-label="Clear Search">✕</button>
-                    </div>
-                    <select class="queue-scope-select" id="queue-batch-select" onchange="onQueueScopeSelectChanged(this.value)" title="Filter work queue by batch">
-                        <optgroup label="Shift Batches">
-                            <option value="ACTIVE" selected>⚡ Active Batch</option>
-                            <option value="ALL">📁 All Shift Batches</option>
-                        </optgroup>
-                        <optgroup label="Individual Batches" id="queue-batch-options">
-                        </optgroup>
-                    </select>
-                    <div class="queue-toolbar-actions">
-                        <button type="button" class="queue-action-btn-sm" onclick="fetchPairs()" title="Refresh Queue (Hotkey: R)" aria-label="Refresh Queue">
-                            🔄
-                        </button>
-                        <button type="button" class="queue-action-btn-sm" onclick="exportQueueCSV()" title="Export Queue to CSV" aria-label="Export CSV">
-                            📥
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Live Pipeline Indicator & Batch Action -->
-                <div class="queue-submit-bar">
-                    <div id="queue-processing-indicator" style="display:none; align-items:center; gap:5px; background:rgba(252,220,4,0.12); border:1px solid rgba(252,220,4,0.3); padding:3px 8px; border-radius:12px;">
-                        <span class="live-pulse-dot" style="display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--ug-yellow); animation:pulse 1.5s infinite;"></span>
-                        <span id="queue-processing-text" style="font-size:0.7rem; color:var(--ug-yellow); font-weight:700;">Vision Active</span>
-                    </div>
-                    <span style="font-size:0.72rem; color:var(--ug-text-muted);" id="queue-approved-count-text">
-                        0 ready to submit
-                    </span>
-                    <button class="btn btn-primary queue-submit-btn-sm" id="btn-queue-batch-submit" data-cap="itms.submit" onclick="triggerBatchSubmit('ALL')" title="Submit all approved pairs across all shift batches to ITMS (Hotkey: B)">
-                        🚀 Submit Approved (0) <span class="hotkey">B</span>
-                    </button>
-                </div>
+{% load close_ui %}
+<!-- TAB 4: REVIEW (front and rear photo pairs: check, fix, approve, submit) -->
+<div class="tab-pane c-page" id="pane-queue">
+    <div class="rv-wrap">
+        <header class="c-page-head rv-head">
+            <div>
+                <h1>Review</h1>
+                <p class="tnum" id="queue-approved-count-text">0 approved, ready to submit</p>
             </div>
-
-            <div class="queue-cards-list" id="queue-cards-container">
-                <div style="text-align:center; padding:30px; color:var(--ug-text-dim);">
-                    Loading work queue...
-                </div>
+            <div class="c-actions rv-head-actions">
+                <span class="rv-live" id="queue-processing-indicator" style="display:none;">
+                    <span class="rv-live-dot" aria-hidden="true"></span>
+                    <span id="queue-processing-text">Reading plates</span>
+                </span>
+                <span class="rv-viewonly gov-hidden" data-cap-missing="queue.edit queue.approve">{% icon "view" %} View only</span>
+                <button type="button" class="c-btn icon" onclick="fetchPairs()" title="Refresh (R)" aria-label="Refresh">
+                    {% icon "refresh" %}
+                </button>
+                <button type="button" class="c-btn" onclick="exportQueueCSV()" title="Download the pairs as a CSV file">
+                    {% icon "download" %} Export CSV
+                </button>
+                <button type="button" class="c-btn primary" id="btn-queue-batch-submit" data-cap="itms.submit" onclick="triggerBatchSubmit('ALL')" title="Send every approved pair of this working day to ITMS (B)">
+                    Submit 0 approved <kbd>B</kbd>
+                </button>
             </div>
+        </header>
+
+        <div class="rv-toolbar">
+            <div class="c-seg rv-filters" role="tablist" aria-label="Show">
+                <button type="button" role="tab" class="queue-filter-pill active" data-filter="ALL" onclick="setWorkQueueFilter('ALL')">
+                    All <span class="rv-count tnum" id="qcount-all"></span>
+                </button>
+                <button type="button" role="tab" class="queue-filter-pill" data-filter="PENDING" onclick="setWorkQueueFilter('PENDING')">
+                    To review <span class="rv-count tnum" id="qcount-review"></span>
+                </button>
+                <button type="button" role="tab" class="queue-filter-pill" data-filter="APPROVED" onclick="setWorkQueueFilter('APPROVED')">
+                    Approved <span class="rv-count tnum" id="qcount-approved"></span>
+                </button>
+                <button type="button" role="tab" class="queue-filter-pill" data-filter="ISSUES" onclick="setWorkQueueFilter('ISSUES')">
+                    Need attention <span class="rv-count tnum" id="qcount-issues"></span>
+                </button>
+                <button type="button" role="tab" class="queue-filter-pill" data-filter="SUBMITTED" onclick="setWorkQueueFilter('SUBMITTED')">
+                    Done <span class="rv-count tnum" id="qcount-done"></span>
+                </button>
+            </div>
+            <label class="c-search rv-search">
+                {% icon "search" %}
+                <span class="sr-only">Search pairs</span>
+                <input type="text" id="queue-search-input" placeholder="Search plate, order or batch" autocomplete="off" oninput="onQueueSearchInput(this.value)">
+                <button type="button" class="c-btn ghost icon sm" id="queue-search-clear" onclick="clearQueueSearch()" style="display:none;" aria-label="Clear search" title="Clear search (Esc)">
+                    {% icon "no" %}
+                </button>
+            </label>
+            <label class="rv-scope">
+                <span class="sr-only">Which pairs</span>
+                <select class="c-select" id="queue-batch-select" onchange="onQueueScopeSelectChanged(this.value)">
+                    <optgroup label="This working day">
+                        <option value="ACTIVE" selected>Latest batch</option>
+                        <option value="ALL">All batches</option>
+                    </optgroup>
+                    <optgroup label="One batch" id="queue-batch-options"></optgroup>
+                </select>
+            </label>
         </div>
 
-        <!-- Right Column: Inspection & Action Studio -->
-        <div class="inspection-studio-pane" id="queue-inspection-pane">
-            <div class="studio-empty-state" id="queue-studio-empty">
-                <span class="hide-mobile" style="font-size:3rem;"><span class="ico ico-search" aria-hidden="true"></span></span>
-                <h3 style="color:#fff; font-size:1.1rem; font-weight:800;">No vehicle pair selected</h3>
-                <p style="font-size:0.85rem; max-width:380px;">Select a pair from the queue on the left to inspect evidence photos, match plates, and submit.</p>
-            </div>
+        <div class="rv-split">
+            <!-- Pair list -->
+            <section class="rv-list c-panel" aria-label="Pairs">
+                <div class="rv-cards" id="queue-cards-container" role="list">
+                    <p class="rv-empty-note muted">Loading pairs…</p>
+                </div>
+            </section>
 
-            <!-- Active Inspection Detail Container -->
-            <div id="queue-studio-content" style="display:none; flex-direction:column; gap:14px;">
-                <!-- Conflict / Unlinked Order Warning Banner -->
-                <div id="qdetail-conflict-banner" style="display:none; background:rgba(239,68,68,0.15); border:1px solid #ef4444; border-radius:var(--radius-md); padding:10px 14px; margin-bottom:8px; align-items:center; justify-content:space-between; gap:12px;">
-                    <div style="display:flex; align-items:center; gap:10px;">
-                        <span style="font-size:1.3rem;"><span class="ico ico-alert" aria-hidden="true"></span></span>
-                        <div>
-                            <div style="font-size:0.85rem; font-weight:800; color:#ef4444;" id="qdetail-conflict-title">Order Unassigned / Missing</div>
-                            <div style="font-size:0.75rem; color:#e2e8f0;" id="qdetail-conflict-msg">This pair lacks a linked ITMS order. All new upload batches start in Conflict until linked to an active unassigned order.</div>
-                        </div>
-                    </div>
-                    <button class="btn btn-primary" onclick="openLinkOrderModal()" style="background:#ef4444; border-color:#dc2626; color:#fff; padding:6px 14px; font-size:0.78rem; font-weight:800; white-space:nowrap;">
-                        🔗 Link Order
-                    </button>
+            <!-- Pair detail (on phones it opens over the list) -->
+            <section class="rv-detail c-panel" id="queue-inspection-pane" aria-label="Pair">
+                <div class="rv-pick" id="queue-studio-empty">
+                    {% icon "review" "ico-lg" %}
+                    <h2>No pair selected</h2>
+                    <p class="muted">Pick a pair on the left to see both photos, check the plate and approve it.</p>
                 </div>
 
-                <!-- Header Banner -->
-                <div class="detail-banner-card">
-                    <div style="display:flex; align-items:center; justify-content:space-between; width:100%;">
-                        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                            <span class="detail-plate-hero-text" id="qdetail-plate">---</span>
-                            <span class="badge badge-yellow" id="qdetail-status">PENDING</span>
-                            <span class="badge badge-muted" id="qdetail-batch-badge" style="font-size:0.72rem;">Batch: —</span>
-                            <span id="qdetail-delta" style="font-size:0.8rem; color:var(--ug-text-muted);">Δt: --</span>
-                        </div>
-                        <button class="btn btn-secondary mobile-only-btn" onclick="closeQueueMobileInspector()" style="display:none; padding:4px 12px; font-size:0.8rem; border-color:var(--ug-yellow); color:var(--ug-yellow);">◀ Back</button>
+                <div class="rv-pair" id="queue-studio-content" style="display:none;">
+                    <!-- Phone top bar -->
+                    <div class="rv-phonebar">
+                        <button type="button" class="c-btn ghost icon" onclick="closeQueueMobileInspector()" aria-label="Back to the list">
+                            {% icon "chevron-left" %}
+                        </button>
+                        <span class="rv-phonebar-title">Review</span>
+                        <span class="muted tnum rv-pos-text" id="qdetail-pos-phone"></span>
                     </div>
-                    <div style="text-align:right; display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
-                        <div style="font-size:0.7rem; color:var(--ug-text-dim); text-transform:uppercase;">Matched Installation Order</div>
-                        <div style="display:flex; align-items:center; gap:8px;">
-                            <span style="font-family:var(--font-mono); font-size:0.95rem; font-weight:800; color:#fff;" id="qdetail-order-no">No matched order</span>
-                            <button class="btn btn-secondary" id="btn-quick-link-order" onclick="openLinkOrderModal()" style="padding:3px 8px; font-size:0.72rem;" title="Link or change ITMS order">
-                                🔗 Link Order
-                            </button>
-                            <button class="btn btn-danger" id="btn-quick-unlink-order" onclick="unlinkOrderFromSelectedPair()" style="padding:3px 8px; font-size:0.72rem; display:none;" title="Unlink current order">
-                                ✕ Unlink
-                            </button>
-                        </div>
-                    </div>
-                </div>
 
-                <!-- Order & Telematics Hardware Specification Card -->
-                <div class="hardware-telematics-card" id="queue-hardware-card" style="display:none; background:#0f1523; border:1px solid rgba(255,255,255,0.14); border-radius:var(--radius-md); padding:14px 16px; margin-bottom:12px; box-shadow:0 4px 12px rgba(0,0,0,0.3);">
-                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px;">
-                        <!-- Col 1: Order Details -->
-                        <div style="border-right:1px solid rgba(255,255,255,0.08); padding-right:12px;">
-                            <div style="font-size:0.72rem; font-weight:800; text-transform:uppercase; color:var(--ug-yellow); margin-bottom:8px; display:flex; align-items:center; gap:6px;">
-                                <span>📋 Order Details</span>
+                    <div class="rv-scroll">
+                        <!-- Plate and status -->
+                        <div class="rv-pair-head">
+                            <h2 class="plate lg" id="qdetail-plate">---</h2>
+                            <div class="rv-pair-sum">
+                                <span class="rv-status" id="qdetail-status">Ready to approve</span>
+                                <span class="rv-order-line">
+                                    <span id="qdetail-order-no">No order linked</span>
+                                    <button type="button" class="rv-link" id="btn-quick-link-order" onclick="openLinkOrderModal()" title="Link or change the ITMS order (L)">Link order</button>
+                                    <button type="button" class="rv-link" id="btn-quick-unlink-order" onclick="unlinkOrderFromSelectedPair()" style="display:none;" title="Remove the link to this order">Unlink</button>
+                                </span>
                             </div>
-                            <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-size:0.78rem;">
-                                <span style="color:var(--ug-text-dim);">Service Type:</span>
-                                <span id="hw-service-type" style="font-weight:700; color:#fff;">First Time Registration</span>
-                            </div>
-                            <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-size:0.78rem;">
-                                <span style="color:var(--ug-text-dim);">VIN / Chassis:</span>
-                                <span id="hw-vin" style="font-family:var(--font-mono); font-weight:700; color:#fff;">—</span>
-                            </div>
-                            <div style="display:flex; justify-content:space-between; font-size:0.78rem;">
-                                <span style="color:var(--ug-text-dim);">Old Plate No:</span>
-                                <span id="hw-old-plate" style="font-weight:700; color:#fff;">—</span>
+                            <div class="rv-pair-meta">
+                                <span class="muted tnum rv-pos-text" id="qdetail-pos"></span>
+                                <span class="muted" id="qdetail-batch-badge"></span>
                             </div>
                         </div>
 
-                        <!-- Col 2: Plate Details -->
-                        <div style="border-right:1px solid rgba(255,255,255,0.08); padding-right:12px;">
-                            <div style="font-size:0.72rem; font-weight:800; text-transform:uppercase; color:var(--ug-yellow); margin-bottom:8px; display:flex; align-items:center; gap:6px;">
-                                <span>🏷️ Plate Details</span>
+                        <!-- No order / conflict: a problem to fix -->
+                        <div class="rv-alert" id="qdetail-conflict-banner" role="alert" style="display:none;">
+                            {% icon "alert" %}
+                            <div class="rv-alert-text">
+                                <strong id="qdetail-conflict-title">No order linked</strong>
+                                <span id="qdetail-conflict-msg">Link this pair to its ITMS order before you approve it.</span>
                             </div>
-                            <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-size:0.78rem;">
-                                <span style="color:var(--ug-text-dim);">Registration No:</span>
-                                <span id="hw-reg-num" style="font-family:var(--font-mono); font-weight:800; color:var(--ug-yellow);">—</span>
-                            </div>
-                            <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-size:0.78rem;">
-                                <span style="color:var(--ug-text-dim);">Front Plate:</span>
-                                <span id="hw-front-plate" style="font-family:var(--font-mono); font-weight:700; color:#fff;">—</span>
-                            </div>
-                            <div style="display:flex; justify-content:space-between; font-size:0.78rem;">
-                                <span style="color:var(--ug-text-dim);">Rear Plate:</span>
-                                <span id="hw-rear-plate" style="font-family:var(--font-mono); font-weight:700; color:#fff;">—</span>
-                            </div>
+                            <button type="button" class="c-btn sm" onclick="openLinkOrderModal()">{% icon "link" %} Link order</button>
                         </div>
 
-                        <!-- Col 3: Tracker Details -->
-                        <div>
-                            <div style="font-size:0.72rem; font-weight:800; text-transform:uppercase; color:var(--ug-yellow); margin-bottom:8px; display:flex; align-items:center; gap:6px;">
-                                <span>📡 Tracker Details</span>
-                            </div>
-                            <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-size:0.78rem;">
-                                <span style="color:var(--ug-text-dim);">GPS Tracker:</span>
-                                <span id="hw-gps-tracker" style="font-family:var(--font-mono); font-weight:700; color:#fff;">—</span>
-                            </div>
-                            <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-size:0.78rem;">
-                                <span style="color:var(--ug-text-dim);">Front Beacon:</span>
-                                <span id="hw-front-beacon" style="font-family:var(--font-mono); font-weight:700; color:#fff;">—</span>
-                            </div>
-                            <div style="display:flex; justify-content:space-between; font-size:0.78rem;">
-                                <span style="color:var(--ug-text-dim);">Rear Beacon:</span>
-                                <span id="hw-rear-beacon" style="font-family:var(--font-mono); font-weight:700; color:#fff;">—</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                        <!-- Quality flags on this pair or its order (inspector raises, team leader answers) -->
+                        <div id="queue-flags-panel" class="gov-flags-panel rv-flags"></div>
 
-                <!-- Side-by-Side Photographic Evidence Grid -->
-                <div class="evidence-side-by-side">
-                    <!-- Front Vehicle Photo Card -->
-                    <div class="evidence-box">
-                        <div class="evidence-box-header">
-                            <span class="evidence-box-title">🚘 Front Angle Photo</span>
-                            <div style="display:flex; align-items:center; gap:8px;">
-                                <span id="qfront-timestamp" style="color:var(--ug-text-dim); font-size:0.75rem;">--:--:--</span>
-                                <button type="button" class="btn btn-secondary btn-sm btn-replace-photo" onclick="openReplaceImageModal('front')" title="Replace front photo">
-                                    🔁 Replace
+                        <!-- Photos -->
+                        <div class="rv-photos">
+                            <figure class="rv-photo">
+                                <button type="button" class="rv-photo-view" onclick="openLightbox(document.getElementById('qimg-front').dataset.fullUrl || document.getElementById('qimg-front').src)" aria-label="Enlarge front photo">
+                                    <img id="qimg-front" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Front of the vehicle" onerror="window.handlePhotoError('front')">
+                                    <span class="rv-photo-missing" id="qfront-placeholder">{% icon "camera" "ico-lg" %} No front photo</span>
                                 </button>
-                            </div>
-                        </div>
-                        <div class="evidence-viewport">
-                            <button type="button" class="evidence-viewport-btn" onclick="openLightbox(document.getElementById('qimg-front').dataset.fullUrl || document.getElementById('qimg-front').src)" aria-label="Enlarge front vehicle photo" style="background:none; border:none; padding:0; cursor:pointer; width:100%; height:100%; display:flex; align-items:center; justify-content:center;">
-                                <img id="qimg-front" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Front vehicle" onerror="window.handlePhotoError('front')">
-                            </button>
-                            <div class="viewport-placeholder" id="qfront-placeholder">📷 No front angle photo</div>
-                            
-                        </div>
-                        <div class="evidence-crop-bar">
-                            <div>Detected: <span class="crop-ocr-text" id="qfront-ocr-text">---</span></div>
-                            <div style="font-size:0.75rem; color:var(--ug-text-muted);">Confidence: <span id="qfront-ocr-conf">--%</span></div>
-                        </div>
-                    </div>
-
-                    <!-- Rear Vehicle Photo Card -->
-                    <div class="evidence-box">
-                        <div class="evidence-box-header">
-                            <span class="evidence-box-title">🏍️ Rear Angle Photo</span>
-                            <div style="display:flex; align-items:center; gap:8px;">
-                                <span id="qrear-timestamp" style="color:var(--ug-text-dim); font-size:0.75rem;">--:--:--</span>
-                                <button type="button" class="btn btn-secondary btn-sm btn-replace-photo" onclick="openReplaceImageModal('rear')" title="Replace rear photo">
-                                    🔁 Replace
+                                <figcaption>
+                                    <span><strong>Front</strong> <span class="rv-cap-missing bad">missing</span> <span class="muted tnum rv-cap-detail"><span id="qfront-timestamp">--:--:--</span>, read <span id="qfront-ocr-text">---</span>, <span id="qfront-ocr-conf">--%</span> sure</span></span>
+                                    <button type="button" class="rv-link" onclick="openReplaceImageModal('front')" title="Replace the front photo">Replace</button>
+                                </figcaption>
+                            </figure>
+                            <figure class="rv-photo">
+                                <button type="button" class="rv-photo-view" onclick="openLightbox(document.getElementById('qimg-rear').dataset.fullUrl || document.getElementById('qimg-rear').src)" aria-label="Enlarge rear photo">
+                                    <img id="qimg-rear" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Rear of the vehicle" onerror="window.handlePhotoError('rear')">
+                                    <span class="rv-photo-missing" id="qrear-placeholder">{% icon "camera" "ico-lg" %} No rear photo</span>
                                 </button>
-                            </div>
+                                <figcaption>
+                                    <span><strong>Rear</strong> <span class="rv-cap-missing bad">missing</span> <span class="muted tnum rv-cap-detail"><span id="qrear-timestamp">--:--:--</span>, read <span id="qrear-ocr-text">---</span>, <span id="qrear-ocr-conf">--%</span> sure</span></span>
+                                    <button type="button" class="rv-link" onclick="openReplaceImageModal('rear')" title="Replace the rear photo">Replace</button>
+                                </figcaption>
+                            </figure>
                         </div>
-                        <div class="evidence-viewport">
-                            <button type="button" class="evidence-viewport-btn" onclick="openLightbox(document.getElementById('qimg-rear').dataset.fullUrl || document.getElementById('qimg-rear').src)" aria-label="Enlarge rear vehicle photo" style="background:none; border:none; padding:0; cursor:pointer; width:100%; height:100%; display:flex; align-items:center; justify-content:center;">
-                                <img id="qimg-rear" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Rear vehicle" onerror="window.handlePhotoError('rear')">
-                            </button>
-                            <div class="viewport-placeholder" id="qrear-placeholder">📷 No rear angle photo</div>
-                            
-                        </div>
-                        <div class="evidence-crop-bar">
-                            <div>Detected: <span class="crop-ocr-text" id="qrear-ocr-text">---</span></div>
-                            <div style="font-size:0.75rem; color:var(--ug-text-muted);">Confidence: <span id="qrear-ocr-conf">--%</span></div>
-                        </div>
+
+                        <!-- Facts -->
+                        <dl class="rv-facts tnum" id="queue-hardware-card">
+                            <div><dt>Plate read</dt><dd id="qcomp-detected">---</dd></div>
+                            <div><dt>Plate on order</dt><dd id="qcomp-order-plate">---</dd></div>
+                            <div><dt>Match</dt><dd id="qcomp-score">---</dd></div>
+                            <div><dt>Registration number</dt><dd id="hw-reg-num">—</dd></div>
+                            <div><dt>Service</dt><dd id="hw-service-type">—</dd></div>
+                            <div><dt>Old plate</dt><dd id="hw-old-plate">—</dd></div>
+                            <div><dt>VIN</dt><dd id="hw-vin">—</dd></div>
+                            <div><dt>GPS tracker</dt><dd id="hw-gps-tracker">—</dd></div>
+                            <div><dt>Front plate serial</dt><dd id="hw-front-plate">—</dd></div>
+                            <div><dt>Rear plate serial</dt><dd id="hw-rear-plate">—</dd></div>
+                            <div><dt>Front beacon</dt><dd id="hw-front-beacon">—</dd></div>
+                            <div><dt>Rear beacon</dt><dd id="hw-rear-beacon">—</dd></div>
+                            <div><dt>Officer</dt><dd id="qcomp-officer">—</dd></div>
+                            <div><dt>Station</dt><dd id="qcomp-warehouse">—</dd></div>
+                            <div><dt>Photos</dt><dd id="qcomp-complete">—</dd></div>
+                            <div><dt>Time between photos</dt><dd id="qdetail-delta">—</dd></div>
+                            <div><dt>Batch</dt><dd id="qcomp-batch">—</dd></div>
+                        </dl>
+                    </div>
+
+                    <!-- Actions (sticky at the bottom on phones) -->
+                    <div class="rv-actions" id="mobile-decision-grid">
+                        <button type="button" class="c-btn primary rv-act rv-act-main" id="btn-action-approve" data-cap="queue.approve" onclick="executePairAction('approve')" title="Approve this pair and go to the next one (A)">
+                            {% icon "yes" %} <span class="rv-act-label">Approve</span> <kbd>A</kbd>
+                        </button>
+                        <button type="button" class="c-btn rv-act" data-cap="queue.edit" onclick="executePairAction('swap')" title="Swap the front and rear photos (S)">
+                            {% icon "swap" %} <span class="rv-act-label">Swap front and rear</span> <kbd>S</kbd>
+                        </button>
+                        <button type="button" class="c-btn rv-act" data-cap="queue.edit" onclick="openEditPlateModal()" title="Correct the plate number (E)">
+                            {% icon "edit" %} <span class="rv-act-label">Edit plate</span> <kbd>E</kbd>
+                        </button>
+                        <button type="button" class="c-btn rv-act" data-cap="queue.edit" onclick="openLinkOrderModal()" title="Link or change the ITMS order (L)">
+                            {% icon "link" %} <span class="rv-act-label">Link order</span> <kbd>L</kbd>
+                        </button>
+                        <button type="button" class="c-btn rv-act rv-act-submit" id="btn-submit-action" data-cap="itms.submit" onclick="executePairAction('submit')" title="Send this one pair to ITMS now (Enter)">
+                            {% icon "send" %} <span class="rv-act-label">Submit this pair</span> <kbd>Enter</kbd>
+                        </button>
+                        <span class="rv-act-gap" aria-hidden="true"></span>
+                        <button type="button" class="c-btn rv-act rv-act-flag" id="btn-action-flag" data-cap="flag.raise" onclick="openFlagForSelectedPair()" title="Flag a problem with this pair, its order or kit. It stays out of the next submit until the team leader answers.">
+                            {% icon "flag" %} <span class="rv-act-label">Flag a problem</span>
+                        </button>
+                        <button type="button" class="c-btn ghost danger rv-act" id="btn-action-delete" data-cap="pair.delete" onclick="openDeletePairModal()" title="Delete this pair and its photos">
+                            {% icon "delete" %} <span class="rv-act-label">Delete pair</span>
+                        </button>
                     </div>
                 </div>
-
-                <!-- Comparison Grid Card -->
-                <div class="comparison-grid-card">
-                    <div class="comp-box-item">
-                        <span class="comp-box-label">Detected Plate</span>
-                        <span class="comp-box-val" id="qcomp-detected" style="color:var(--ug-yellow);">---</span>
-                    </div>
-                    <div class="comp-box-item">
-                        <span class="comp-box-label">Registry Order Plate</span>
-                        <span class="comp-box-val" id="qcomp-order-plate">---</span>
-                    </div>
-                    <div class="comp-box-item">
-                        <span class="comp-box-label">Match Score & Strategy</span>
-                        <span class="comp-box-val" id="qcomp-score" style="color:var(--ug-green);">---</span>
-                    </div>
-                    <div class="comp-box-item">
-                        <span class="comp-box-label">Vehicle VIN / Chassis</span>
-                        <span class="comp-box-val" id="qcomp-vin">---</span>
-                    </div>
-                    <div class="comp-box-item">
-                        <span class="comp-box-label">Warehouse Station</span>
-                        <span class="comp-box-val" id="qcomp-warehouse">---</span>
-                    </div>
-                    <div class="comp-box-item">
-                        <span class="comp-box-label">Installation Officer</span>
-                        <span class="comp-box-val" id="qcomp-officer">---</span>
-                    </div>
-                    <div class="comp-box-item">
-                        <span class="comp-box-label">Photo Ratio</span>
-                        <span class="comp-box-val" id="qcomp-complete">1:1 Symmetric</span>
-                    </div>
-                    <div class="comp-box-item">
-                        <span class="comp-box-label">Ingestion Batch</span>
-                        <span class="comp-box-val" id="qcomp-batch" style="font-size:0.82rem; color:var(--ug-yellow);">---</span>
-                    </div>
-                </div>
-
-                <!-- Quality flags on this pair / its order (QI raises, TL resolves) -->
-                <div id="queue-flags-panel" class="gov-flags-panel"></div>
-
-                <!-- Operator Decision Bar (TUI Bindings) -->
-                <div class="operator-decision-bar" id="mobile-decision-grid">
-                    <button class="btn-decision btn-success" id="btn-action-approve" data-cap="queue.approve" onclick="executePairAction('approve')" title="Approve pair and advance to next item (Hotkey: A)">
-                        ✓ Approve <span class="hotkey hide-mobile">A</span>
-                    </button>
-                    <button class="btn-decision btn-gold" data-cap="queue.edit" onclick="executePairAction('swap')" title="Swap front and rear photos (Hotkey: S)">
-                        ⇄ Swap <span class="hotkey hide-mobile">S</span>
-                    </button>
-                    <button class="btn-decision btn-secondary" data-cap="queue.edit" onclick="openEditPlateModal()" title="Edit plate, change verification status, or link ITMS order (Hotkeys: E or L)">
-                        <span class="ico ico-edit" aria-hidden="true"></span> Edit Plate <span class="hotkey hide-mobile">E / L</span>
-                    </button>
-                    <button class="btn-decision btn-danger" id="btn-action-delete" data-cap="pair.delete" onclick="openDeletePairModal()" title="Delete pair and purge evidence files">
-                        <span class="ico ico-delete" aria-hidden="true"></span> Delete Pair
-                    </button>
-                    <button class="btn-decision btn-warning" id="btn-action-flag" data-cap="flag.raise" onclick="openFlagForSelectedPair()" title="Flag a problem with this pair, its order or kit (blocks submission until the Team Leader resolves it)">
-                        🚩 Flag
-                    </button>
-                    <button class="btn-decision btn-primary" id="btn-submit-action" data-cap="itms.submit" onclick="executePairAction('submit')" title="Submit verified motorcycle pair to ITMS (Hotkey: Enter)">
-                        🚀 Submit <span class="hotkey hide-mobile">Enter</span>
-                    </button>
-                </div>
-            </div>
+            </section>
         </div>
     </div>
 </div>

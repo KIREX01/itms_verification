@@ -1,1 +1,195 @@
 /* Redesign: review screen. Uses tokens and components from close.css. */
+
+/* ---------- Page frame: header + toolbar on top, list and pair each scroll on their own ---------- */
+#pane-queue.c-page { overflow: hidden !important; padding-bottom: 20px; }
+#pane-queue .rv-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; }
+#pane-queue .rv-head p { margin: 4px 0 0; color: var(--c-muted); }
+#pane-queue .rv-head-actions { align-items: center; }
+#pane-queue .rv-live { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--c-ink); padding: 0 6px; }
+#pane-queue .rv-live-dot { width: 8px; height: 8px; border-radius: 4px; background: var(--c-ink); animation: rv-pulse 1.4s ease-in-out infinite; }
+@keyframes rv-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { #pane-queue .rv-live-dot { animation: none; } }
+#pane-queue .rv-viewonly { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--c-muted); padding: 0 6px; }
+#pane-queue .rv-viewonly.gov-hidden { display: none !important; }
+
+/* ---------- Toolbar ---------- */
+#pane-queue .rv-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+#pane-queue .rv-search { flex: 1 1 240px; min-width: 0; }
+#pane-queue .rv-search .ico { color: var(--c-muted); }
+#pane-queue .rv-search .c-btn.icon.sm { min-height: 32px; width: 32px; }
+#pane-queue .rv-scope .c-select { min-height: 42px; max-width: 320px; }
+
+/* Filter tabs: beat the old tab_queue.css pill styles */
+#pane-queue .rv-filters { flex-wrap: wrap; background: var(--c-sunken); border: none; }
+#pane-queue .rv-filters .queue-filter-pill { flex: none; min-height: 36px; padding: 0 12px; font-size: 14px; font-weight: 400;
+    color: var(--c-ink) !important; background: transparent !important; border: none !important; border-radius: 7px;
+    box-shadow: none !important; display: inline-flex; gap: 6px; align-items: center; }
+#pane-queue .rv-filters .queue-filter-pill:hover { background: rgba(255, 255, 255, 0.55) !important; }
+#pane-queue .rv-filters .queue-filter-pill.active { background: var(--c-surface) !important; font-weight: 650; }
+#pane-queue .rv-count { color: var(--c-muted); font-weight: 400; }
+
+/* ---------- Two columns ---------- */
+#pane-queue .rv-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+#pane-queue .rv-list { min-height: 0; overflow-y: auto; overflow-x: hidden; }
+#pane-queue .rv-detail { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+
+/* Pair list rows */
+#pane-queue .rv-cards { display: flex; flex-direction: column; }
+#pane-queue .rv-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; box-sizing: border-box;
+    border: none; border-bottom: 1px solid var(--c-line-soft); background: var(--c-surface); color: var(--c-ink);
+    font: inherit; text-align: left; cursor: pointer; }
+#pane-queue .rv-row:hover { background: var(--c-ground); }
+#pane-queue .rv-row.selected { background: var(--c-ground); box-shadow: inset 3px 0 0 var(--c-ink); }
+#pane-queue .rv-row .plate { flex: none; min-width: 92px; text-align: center; font-size: 16px; box-sizing: border-box; }
+#pane-queue .rv-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+#pane-queue .rv-row-status { font-size: 14px; font-weight: 600; }
+#pane-queue .rv-row-status.bad { color: var(--c-bad); }
+#pane-queue .rv-row-sub { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pane-queue .rv-row-flag { flex: none; color: var(--c-bad); }
+#pane-queue .rv-empty, #pane-queue .rv-empty-note { padding: 28px 18px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+#pane-queue .rv-empty h3 { margin: 0; font-size: 16px; font-weight: 650; }
+#pane-queue .rv-empty p { margin: 0; font-size: 14px; max-width: 260px; }
+
+/* Nothing selected */
+#pane-queue .rv-pick { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 48px 24px; text-align: center; color: var(--c-ink); }
+#pane-queue .rv-pick h2 { margin: 0; font-size: 18px; font-weight: 650; }
+#pane-queue .rv-pick p { margin: 0; max-width: 360px; }
+#pane-queue .rv-pick .ico { color: var(--c-muted); width: 28px; height: 28px; }
+
+/* ---------- Pair view ---------- */
+#pane-queue .rv-pair { flex: 1; min-height: 0; flex-direction: column; }
+#pane-queue .rv-phonebar { display: none; }
+#pane-queue .rv-scroll { flex: 1; display: flex; flex-direction: column; gap: 16px; padding-bottom: 8px; }
+
+#pane-queue .rv-pair-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 18px 22px; border-bottom: 1px solid var(--c-line); }
+#pane-queue .rv-pair-head h2.plate { margin: 0; font-size: 40px; }
+#pane-queue .rv-pair-sum { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 2px; }
+#pane-queue .rv-status { font-weight: 650; }
+#pane-queue .rv-status.bad { color: var(--c-bad); }
+#pane-queue .rv-order-line { font-size: 14px; color: var(--c-muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+#pane-queue .rv-pair-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 14px; text-align: right; }
+#pane-queue .rv-link { border: none; background: none; padding: 0; font: inherit; font-size: 14px; color: var(--c-ink); text-decoration: underline; cursor: pointer; }
+#pane-queue .rv-link:hover { color: var(--c-muted); }
+#pane-queue .rv-link.gov-hidden { display: none !important; }
+
+/* Problem alert (no order / conflict) */
+#pane-queue .rv-alert { margin: 0 22px; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--c-bad); background: var(--c-surface);
+    color: var(--c-bad); align-items: center; flex-wrap: wrap; gap: 10px 14px; }
+#pane-queue .rv-alert > .ico { width: 20px; height: 20px; }
+#pane-queue .rv-alert-text { flex: 1; min-width: 220px; display: flex; flex-direction: column; font-size: 14px; }
+#pane-queue .rv-alert-text span { color: var(--c-ink); }
+
+/* Quality flags (HTML built in governance.js) */
+#pane-queue .rv-flags { margin: 0 22px; gap: 10px; }
+#pane-queue .rv-flags:empty { display: none; }
+#pane-queue .gov-flags-title { font-size: 14px; font-weight: 600; color: var(--c-bad); }
+#pane-queue .gov-flag { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; border-radius: 10px;
+    border: 1px solid var(--c-line); background: var(--c-surface); color: var(--c-ink); font-size: 15px; }
+#pane-queue .gov-flag.is-open { border-color: var(--c-ink); background: var(--c-ground); }
+#pane-queue .gov-flag > .ico { width: 20px; height: 20px; align-self: flex-start; margin-top: 2px; }
+#pane-queue .gov-flag-body { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 2px; }
+#pane-queue .gov-flag-body .plate { font-size: 15px; padding: 0 6px; }
+#pane-queue .gov-flag-note { color: var(--c-ink); font-size: 14px; white-space: pre-wrap; margin: 0; }
+#pane-queue .gov-flag-meta, #pane-queue .gov-flag-closed { margin: 0; font-size: 13px; color: var(--c-muted); }
+#pane-queue .gov-flag-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+#pane-queue .gov-flags-history summary { cursor: pointer; font-size: 14px; color: var(--c-muted); min-height: 32px; display: flex; align-items: center; }
+#pane-queue .gov-flags-history .gov-flag { margin-top: 8px; }
+
+/* Photos */
+#pane-queue .rv-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; padding: 0 22px; }
+#pane-queue .rv-photo { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+#pane-queue .rv-photo-view { position: relative; aspect-ratio: 16 / 10; width: 100%; padding: 0; border: none; border-radius: var(--r-md); overflow: hidden;
+    background: var(--c-sunken); display: flex; align-items: center; justify-content: center; cursor: zoom-in; }
+#pane-queue .rv-photo-view img { width: 100%; height: 100%; object-fit: contain; }
+#pane-queue .rv-photo-view.is-missing { cursor: default; background: var(--c-surface); border: 2px dashed var(--c-bad); box-sizing: border-box; }
+#pane-queue .rv-photo-missing { display: none; flex-direction: column; align-items: center; gap: 8px; color: var(--c-bad); font-weight: 600; font-size: 14px; }
+#pane-queue .rv-photo figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; }
+
+/* Facts */
+#pane-queue .rv-facts { margin: 0 22px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); column-gap: 32px; font-size: 14px; }
+#pane-queue .rv-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--c-line-soft); min-width: 0; }
+#pane-queue .rv-facts dt { color: var(--c-muted); white-space: nowrap; }
+#pane-queue .rv-facts dd { margin: 0; text-align: right; font-weight: 500; overflow-wrap: anywhere; }
+#pane-queue .rv-facts dd.bad { color: var(--c-bad); }
+
+/* Actions */
+#pane-queue .rv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--c-line);
+    background: var(--c-surface); position: sticky; bottom: 0; border-radius: 0 0 var(--r-lg) var(--r-lg); }
+#pane-queue .rv-act-gap { flex: 1; }
+#pane-queue .rv-actions .gov-hidden { display: none !important; }
+
+/* ---------- Phones: list first, the pair opens over it with sticky actions ---------- */
+@media (max-width: 900px) {
+    #pane-queue.c-page { overflow-y: auto !important; padding-bottom: 24px; }
+    #pane-queue .rv-wrap { flex: none; gap: 12px; }
+    #pane-queue .rv-head h1 { font-size: 26px; }
+    #pane-queue .rv-head-actions { width: 100%; }
+    #pane-queue .rv-head-actions .c-btn.primary { flex: 1; }
+    #pane-queue .rv-filters { width: 100%; box-sizing: border-box; }
+    #pane-queue .rv-filters .queue-filter-pill { flex: 1 1 auto; min-height: 44px; padding: 0 10px; justify-content: center; }
+    #pane-queue .rv-search, #pane-queue .rv-scope, #pane-queue .rv-scope .c-select { flex: 1 1 100%; width: 100%; max-width: none; min-height: 44px; }
+    #pane-queue .rv-split { display: block; }
+    #pane-queue .rv-list { overflow: visible; }
+    #pane-queue .rv-row { min-height: 64px; }
+
+    #pane-queue .rv-detail { display: none; position: fixed; inset: 0; z-index: 1000; border: none; border-radius: 0; background: var(--c-ground); overflow: hidden; }
+    #pane-queue .rv-detail.mobile-show { display: flex; }
+    #pane-queue .rv-detail .rv-pick { display: none !important; }
+    #pane-queue .rv-pair { height: 100%; }
+    #pane-queue .rv-phonebar { display: flex; flex: none; align-items: center; gap: 4px; padding: 6px 12px 6px 4px; background: var(--c-surface); border-bottom: 1px solid var(--c-line); }
+    #pane-queue .rv-phonebar-title { flex: 1; font-size: 18px; font-weight: 700; }
+    #pane-queue .rv-scroll { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 16px; gap: 14px; }
+    #pane-queue .rv-pair-head { padding: 0; border: none; gap: 10px 14px; }
+    #pane-queue .rv-pair-head h2.plate { font-size: 34px; }
+    #pane-queue .rv-pair-sum { min-width: 0; flex: 1 1 160px; }
+    #pane-queue .rv-pair-meta { flex-basis: 100%; align-items: flex-start; text-align: left; }
+    #pane-queue #qdetail-pos { display: none; }
+    #pane-queue .rv-alert, #pane-queue .rv-flags, #pane-queue .rv-photos, #pane-queue .rv-facts { margin: 0; padding: 0; }
+    #pane-queue .rv-alert { padding: 12px 14px; }
+    #pane-queue .gov-flag-body { min-width: 0; flex-basis: 100%; }
+    #pane-queue .rv-photos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    #pane-queue .rv-photo-view { aspect-ratio: 3 / 4; }
+    #pane-queue .rv-photo figcaption { flex-direction: column; gap: 2px; font-size: 13px; }
+    #pane-queue .rv-photo figcaption .rv-link { min-height: 32px; text-align: left; }
+    #pane-queue .rv-facts { grid-template-columns: 1fr; background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-lg); }
+    #pane-queue .rv-facts > div { padding: 10px 14px; }
+
+    /* Sticky bar: Approve + Submit on top, icon buttons below */
+    #pane-queue .rv-actions { flex: none; position: static; border-radius: 0; padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px)); gap: 8px; }
+    #pane-queue .rv-actions kbd, #pane-queue .rv-act-gap { display: none; }
+    #pane-queue .rv-act { min-height: 48px; border-radius: 10px; }
+    #pane-queue .rv-act-main, #pane-queue .rv-act-submit { flex: 1 1 40%; font-size: 16px; }
+    #pane-queue .rv-act:not(.rv-act-main):not(.rv-act-submit) { flex: 1 1 44px; padding: 0; }
+    #pane-queue .rv-act:not(.rv-act-main):not(.rv-act-submit) .rv-act-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    /* Roles without Approve (inspector, supervisor): show the words on the buttons left */
+    #pane-queue .rv-actions:not(:has(#btn-action-approve:not(.gov-hidden))) .rv-act .rv-act-label { position: static; width: auto; height: auto; clip: auto; }
+    #pane-queue .rv-actions:not(:has(#btn-action-approve:not(.gov-hidden))) .rv-act { flex: 1 1 auto; padding: 0 16px; }
+}
+
+/* ---------- Bits drawn into dialogs by tab_queue.js ---------- */
+.rvl-note { margin: 0; padding: 8px 12px; font-size: 14px; }
+.rvl-empty { padding: 24px 16px; display: flex; flex-direction: column; gap: 4px; text-align: center; font-size: 14px; }
+.rvl-row { cursor: pointer; }
+.rvl-act { text-align: right; }
+.rvc-tile { background: var(--c-surface); color: var(--c-ink); }
+.rvc-img { height: 150px; background: var(--c-sunken); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.rvc-img img { width: 100%; height: 100%; object-fit: contain; }
+.rvc-body { padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.rvc-line { display: flex; justify-content: space-between; gap: 6px; }
+.rvc-plate { font-weight: 800; font-stretch: 72%; letter-spacing: 0.05em; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rvc-muted { color: var(--c-muted); }
+
+/* ---------- Beat the old global input/select theme inside Review ---------- */
+#pane-queue .rv-search input { background: transparent !important; color: var(--c-ink) !important; border: none !important; box-shadow: none !important;
+    padding: 0 !important; min-height: 40px; font: inherit; font-size: 15px; outline: none; }
+#pane-queue .rv-search input::placeholder, #pane-queue #queue-search-input::placeholder { color: var(--c-muted) !important; opacity: 1; }
+#pane-queue .rv-search:focus-within { border-color: var(--c-ink); }
+#pane-queue .rv-scope .c-select { background-color: var(--c-surface) !important; color: var(--c-ink) !important; border: 1px solid var(--c-line) !important;
+    box-shadow: none !important; font: inherit; font-size: 15px; color-scheme: light; }
+#pane-queue .rv-scope .c-select option, #pane-queue .rv-scope .c-select optgroup { background: var(--c-surface); color: var(--c-ink); }
+#pane-queue .rv-pair-meta { flex-basis: 100%; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; text-align: left; }
+
+@media (max-width: 900px) { #pane-queue .gov-flag > .ico { display: none; } }
+#pane-queue .rv-cap-missing { display: none; font-weight: 600; }
+#pane-queue .rv-photo.is-missing .rv-cap-missing { display: inline; }
+#pane-queue .rv-photo.is-missing .rv-cap-detail { display: none; }

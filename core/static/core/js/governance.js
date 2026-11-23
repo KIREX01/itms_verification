@@ -395,25 +395,25 @@ async function loadAccountCard() {
         const bonds = p.summary.bonds || {};
         const roleRows = Object.keys(bonds).length
             ? Object.entries(bonds).map(([b, roles]) =>
-                `<span class="badge badge-muted" style="margin:2px;">${escapeHtml(roles.map(r => ROLE_LABELS[r] || r).join(", "))} @ ${escapeHtml(b)}</span>`).join(" ")
-            : `<span style="color:var(--ug-text-dim);">No active role yet.</span>`;
+                `<span class="set-role-item">${escapeHtml(roles.map(r => ROLE_LABELS[r] || r).join(", "))} @ ${escapeHtml(b)}</span>`).join("")
+            : `<span class="muted">No active role yet.</span>`;
         let company;
         if (p.company_email && p.company_email_status === "VERIFIED") {
-            company = `<span style="color:#86efac;">✓ ${escapeHtml(p.company_email)}</span>`;
+            company = `<span class="set-good">${icon("yes")} ${escapeHtml(p.company_email)}</span>`;
         } else if (p.company_email) {
-            company = `${escapeHtml(p.company_email)} <span style="color:#fcd34d;">(${escapeHtml(p.company_email_status.toLowerCase())})</span>`;
+            company = `${escapeHtml(p.company_email)} <span class="bad">(${escapeHtml(p.company_email_status.toLowerCase())})</span>`;
         } else {
             const domains = (p.company_domains || []).map(d => "@" + d).join(", ");
-            company = `<span style="color:#fcd34d;">Not attached.</span> Team Leaders: connect ITMS with your ${escapeHtml(domains)} email to attach it. Others: ask the administrator.`;
+            company = `<span class="bad">Not attached.</span> Team Leaders: connect ITMS with your ${escapeHtml(domains)} email to attach it. Others: ask the administrator.`;
             if (p.grace_until) company += ` <strong>Deadline: ${escapeHtml(p.grace_until.slice(0, 10))}</strong>`;
         }
-        const warnings = (p.warnings || []).map(w => `<div style="color:#fcd34d; margin-top:4px;">⚠️ ${escapeHtml(w)}</div>`).join("");
+        const warnings = (p.warnings || []).map(w => `<div class="set-warn bad">${icon("alert")} <span>${escapeHtml(w)}</span></div>`).join("");
         body.innerHTML = `
-            <div style="display:grid; grid-template-columns:max-content 1fr; gap:6px 14px;">
-                <span style="color:var(--ug-text-dim);">Signed in as</span><span>${escapeHtml(p.username)} · ${escapeHtml(p.email || "")}</span>
-                <span style="color:var(--ug-text-dim);">Roles</span><span>${roleRows}</span>
-                <span style="color:var(--ug-text-dim);">Company email</span><span>${company}</span>
-            </div>${warnings}`;
+            <dl class="set-account-grid">
+                <dt>Signed in as</dt><dd>${escapeHtml(p.username)}${p.email ? ` · ${escapeHtml(p.email)}` : ""}</dd>
+                <dt>Roles</dt><dd>${roleRows}</dd>
+                <dt>Company email</dt><dd>${company}</dd>
+            </dl>${warnings}`;
         if (hasCap("team.invite")) loadTeam();
     } catch (err) {
         body.textContent = "";
@@ -426,10 +426,10 @@ async function loadTeam() {
     if (!t.success) return;
     document.getElementById("gov-team-bond").textContent = t.bond || "—";
     document.getElementById("gov-team-members").innerHTML = (t.members || []).map(m =>
-        `<span class="badge badge-muted" style="margin:2px;">${escapeHtml(m.name)} · ${escapeHtml(m.role)}</span>`).join(" ") || "Nobody yet.";
+        `<div class="set-member-row"><strong>${escapeHtml(m.name)}</strong><span class="muted">${escapeHtml(m.role)}</span></div>`).join("") || `<div class="set-member-row muted">Nobody yet.</div>`;
     document.getElementById("gov-team-invites").innerHTML = (t.invites || []).length
-        ? "<div style='font-weight:700;'>Your invites</div>" + t.invites.map(i =>
-            `<div>${escapeHtml(i.name)} (${escapeHtml(i.email)}) · ${escapeHtml(i.role)} · <em>${escapeHtml(i.status)}</em></div>`).join("")
+        ? "<div>Your invites</div>" + t.invites.map(i =>
+            `<div class="set-invite-row"><span>${escapeHtml(i.name)} (${escapeHtml(i.email)}) · ${escapeHtml(i.role)}</span><span class="muted">${escapeHtml(i.status)}</span></div>`).join("")
         : "";
 }
 

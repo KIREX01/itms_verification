@@ -1,199 +1,160 @@
-<!-- TAB 7: ESSENTIAL OPERATOR SETTINGS -->
-<div class="tab-pane" id="pane-settings">
-    <div class="settings-scroll-container">
-
-        <!-- 0. My account, roles & team (governance) -->
-        <div class="settings-card" id="gov-account-card">
-            <div class="settings-card-header">
-                <div class="settings-card-title"><span>👤 My Account &amp; Roles</span></div>
-            </div>
-            <div id="gov-account-body" style="padding:4px 2px; font-size:0.85rem;">Loading…</div>
-            <div id="gov-team-section" class="gov-hidden" data-cap="team.invite" style="margin-top:14px; border-top:1px solid var(--ug-border); padding-top:12px;">
-                <div style="font-weight:800; margin-bottom:8px;">👥 My team at <span id="gov-team-bond">—</span></div>
-                <div id="gov-team-members" style="font-size:0.82rem; margin-bottom:10px;"></div>
-                <div style="font-weight:700; margin:6px 0;">Invite someone (the administrator approves)</div>
-                <form id="gov-invite-form" onsubmit="submitTeamInvite(event)" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:8px; align-items:end;">
-                    <input class="form-control" name="full_name" placeholder="Full name" required>
-                    <input class="form-control" name="email" type="email" placeholder="Email they'll sign in with" required>
-                    <select class="form-control" name="role" id="gov-invite-role" required onchange="toggleInviteCompanyEmail()">
-                        <option value="HELPER">Helper</option>
-                        <option value="QUALITY_INSPECTOR">Quality Inspector</option>
-                    </select>
-                    <input class="form-control" name="company_email" id="gov-invite-company" type="email" placeholder="Company email (QI)">
-                    <button class="btn btn-primary" type="submit">Send invite</button>
-                </form>
-                <div id="gov-team-invites" style="font-size:0.8rem; margin-top:10px;"></div>
-            </div>
+{% load close_ui %}
+<!-- TAB 7: TEAM AND SETTINGS -->
+<div class="tab-pane c-page" id="pane-settings">
+    <div class="c-page-inner">
+        <div class="c-page-head">
+            <h1>Team and settings</h1>
         </div>
 
-        <!-- 1. Facility & Operating Bonded Warehouse -->
-        <div class="settings-card" data-cap="itms.connect">
-            <div class="settings-card-header">
-                <div class="settings-card-title">
-                    <span>🏢 Operating Facility &amp; Bonded Warehouse</span>
-                </div>
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <button class="btn btn-secondary" onclick="syncBondsFromITMS()" id="btn-sync-bonds" style="padding:4px 10px; font-size:0.75rem;" title="Fetch bonded facilities from ITMS">
-                        🔄 Sync from ITMS
-                    </button>
-                    <span class="badge badge-yellow" id="settings-bond-badge">
-                        ● Active: {{ active_bond.code|default:"AGM" }}
-                    </span>
-                </div>
-            </div>
+        <div class="set-grid">
 
-            <div class="settings-row">
-                <div class="settings-label-group">
-                    <span class="settings-label-title">Active Bond Facility</span>
-                    <span class="settings-label-desc">Warehouse facility for scoping plate verification, active orders, and shift stock reconciliation.</span>
+            <!-- Team: members, invites (team.invite) -->
+            <section class="c-panel set-team gov-hidden" id="gov-team-section" data-cap="team.invite" aria-labelledby="set-team-h">
+                <div class="c-panel-head">
+                    <h2 id="set-team-h">My team at <span id="gov-team-bond">—</span></h2>
                 </div>
-                <div style="min-width: 220px;">
-                    <select id="settings-bond-select" class="form-control" onchange="changeActiveBond(this)"
-                            style="padding: 6px 12px; background-color: var(--ug-black-surface); border: 1px solid var(--ug-border); color: #fff; border-radius: var(--radius-md); font-size: 0.85rem; width: 100%;">
-                        {% for b in available_bonds %}
-                        <option value="{{ b.code }}" {% if b.code == active_bond.code %}selected{% endif %}>
-                            {{ b.code }} - {{ b.name }}
-                        </option>
-                        {% endfor %}
-                    </select>
-                </div>
-            </div>
+                <div id="gov-team-members" class="set-members"></div>
 
-            <div class="settings-row">
-                <div class="settings-label-group">
-                    <span class="settings-label-title">Strict Bond Scoping</span>
-                    <span class="settings-label-desc">Isolate order sync and morning kit allocations strictly to the active bond facility.</span>
+                <form id="gov-invite-form" class="set-form" onsubmit="submitTeamInvite(event)">
+                    <h3>Invite someone to the team</h3>
+                    <div class="set-form-row">
+                        <label class="c-field">Full name
+                            <input class="c-input" name="full_name" placeholder="Full name" autocomplete="off" required>
+                        </label>
+                        <label class="c-field">Email
+                            <input class="c-input" name="email" type="email" placeholder="Email they'll sign in with" autocomplete="off" required>
+                        </label>
+                    </div>
+                    <div class="set-form-row">
+                        <label class="c-field">Role
+                            <select class="c-select" name="role" id="gov-invite-role" required onchange="toggleInviteCompanyEmail()">
+                                <option value="HELPER">Helper</option>
+                                <option value="QUALITY_INSPECTOR">Quality inspector</option>
+                            </select>
+                        </label>
+                        <label class="c-field set-company-field">Company email
+                            <input class="c-input" name="company_email" id="gov-invite-company" type="email" placeholder="name@itms-ug.com">
+                        </label>
+                    </div>
+                    <div class="set-form-foot">
+                        <button class="c-btn primary" type="submit">{% icon "send" %}Send invite</button>
+                        <p class="muted">The administrator approves every invite. Quality inspectors need a company email.</p>
+                    </div>
+                </form>
+                <div id="gov-team-invites" class="set-invites"></div>
+
+                <!-- Time-bound email access code -->
+                <div class="set-form set-timebound" id="settings-security-card">
+                    <h3>Send a time-limited access code</h3>
+                    <p class="muted">Emails a 6-digit activation code that works only for the time you choose. Device, MAC and IP rules and renewals are managed in the terminal app (TUI).</p>
+                    <div class="set-form-row">
+                        <label class="c-field">Email
+                            <input class="c-input" type="email" id="security-preapprove-email" placeholder="operator@info.kirex.online" autocomplete="off">
+                        </label>
+                        <label class="c-field">Access for
+                            <select class="c-select" id="security-invite-duration">
+                                <option value="12">12 hours (one shift)</option>
+                                <option value="24" selected>24 hours (one day)</option>
+                                <option value="72">3 days</option>
+                                <option value="168">7 days</option>
+                                <option value="720">30 days</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="set-form-foot">
+                        <button class="c-btn" type="button" id="btn-send-email-invite" onclick="sendTimeBoundEmailInvite()">{% icon "mail" %}Send access code</button>
+                    </div>
+                    <div id="security-preapprove-result" class="set-result" aria-live="polite"></div>
                 </div>
-                <label class="switch">
+            </section>
+
+            <!-- My account and roles (everyone) -->
+            <section class="c-panel set-card" id="gov-account-card" aria-labelledby="set-acct-h">
+                <h2 id="set-acct-h">My account</h2>
+                <div id="gov-account-body" class="set-account">Loading…</div>
+            </section>
+
+            <!-- Bond -->
+            <section class="c-panel set-card" data-cap="itms.connect" aria-labelledby="set-bond-h">
+                <div class="set-card-head">
+                    <h2 id="set-bond-h">Bond</h2>
+                    <span class="muted" id="settings-bond-badge">Active: {{ active_bond.code|default:"AGM" }}</span>
+                </div>
+                <div class="set-bond-row">
+                    <label class="c-field">Bond you are working at
+                        <select id="settings-bond-select" class="c-select" onchange="changeActiveBond(this)">
+                            {% for b in available_bonds %}
+                            <option value="{{ b.code }}" {% if b.code == active_bond.code %}selected{% endif %}>{{ b.code }} - {{ b.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <button class="c-btn" type="button" onclick="syncBondsFromITMS()" id="btn-sync-bonds" title="Fetch bonded facilities from ITMS">{% icon "refresh" %}Sync bonds from ITMS</button>
+                </div>
+                <p class="muted set-hint">Orders, kits and stock counts are kept for this bond.</p>
+                <label class="set-check">
                     <input type="checkbox" id="settings-strict-bond-toggle"
                            {% if user_settings.bond_strict_bond_scoping.value %}checked{% endif %}
                            onchange="updateSetting('bond.strict_bond_scoping', this.checked)">
-                    <span class="slider"></span>
+                    <span>
+                        <strong>Keep orders and kits to this bond only</strong>
+                        <span class="muted">Order sync and morning kit allocation ignore other bonds.</span>
+                    </span>
                 </label>
-            </div>
-        </div>
+            </section>
 
-
-        <div class="settings-card" data-cap="itms.connect">
-            <div class="settings-card-header">
-                <div class="settings-card-title">
-                    <span>🛡️ Submission Mode &amp; ITMS Identity</span>
+            <!-- Submitting to ITMS -->
+            <section class="c-panel set-card" data-cap="itms.connect" aria-labelledby="set-sub-h">
+                <div class="set-card-head">
+                    <h2 id="set-sub-h">Submitting to ITMS</h2>
+                    <span class="set-mode {% if dry_run %}is-dry{% else %}is-live{% endif %}" id="settings-dryrun-badge">{% if dry_run %}Dry run: nothing is sent{% else %}Submitting live{% endif %}</span>
                 </div>
-                <span class="badge {% if dry_run %}badge-yellow{% else %}badge-red{% endif %}" id="settings-dryrun-badge">
-                    {% if dry_run %}● Simulation Mode (Safe){% else %}● LIVE ITMS SERVER{% endif %}
-                </span>
-            </div>
-
-            <div class="settings-row">
-                <div class="settings-label-group">
-                    <span class="settings-label-title">Dry-Run Simulation Mode</span>
-                    <span class="settings-label-desc">Validate submissions locally without sending live HTTP writes to stock.itms.ug.</span>
-                </div>
-                <label class="switch">
-                    <input type="checkbox" id="settings-dryrun-toggle" {% if dry_run %}checked{% endif %} onchange="toggleDryRun()">
-                    <span class="slider"></span>
-                </label>
-            </div>
-
-            <div class="settings-row">
-                <div class="settings-label-group">
-                    <span class="settings-label-title">Auto-Submit Step 3 Confirmation</span>
-                    <span class="settings-label-desc">Automatically finalize Step 3 when vehicle evidence photos upload.</span>
-                </div>
-                <label class="switch">
+                <label class="set-check">
                     <input type="checkbox" id="settings-submit-step3-toggle"
                            {% if user_settings.submission_submit_step3.value %}checked{% endif %}
                            onchange="updateSetting('submission.submit_step3', this.checked)">
-                    <span class="slider"></span>
+                    <span>
+                        <strong>Finish ITMS step 3 automatically</strong>
+                        <span class="muted">When the vehicle photos upload, the order is finalised without another click.</span>
+                    </span>
                 </label>
-            </div>
-
-            <div class="settings-row">
-                <div class="settings-label-group">
-                    <span class="settings-label-title">Connected ITMS Operator Account</span>
-                    <span class="settings-label-desc" id="settings-itms-email">Loading identity...</span>
-                </div>
-                <button class="btn btn-primary" onclick="openItmsModal()">
-                    Configure Credentials
-                </button>
-            </div>
-        </div>
-
-        <!-- 4. Time-Bound Email Invitation (Only Security Action in Web UI; Full Firewall/Device Control in TUI) -->
-        <div class="settings-card" id="settings-security-card">
-            <div class="settings-card-header">
-                <div class="settings-card-title">
-                    <span>✉️ Invite Operator (Time-Bound Email Access)</span>
-                </div>
-                <span class="badge badge-yellow">Time-Bound Grant</span>
-            </div>
-
-            <div class="settings-row" style="flex-wrap:wrap; gap:12px;">
-                <div class="settings-label-group" style="flex:1; min-width:220px;">
-                    <span class="settings-label-title">Send Time-Bound Access Invitation</span>
-                    <span class="settings-label-desc">
-                        Emails a 6-digit activation code valid only for the selected duration. Device/MAC/IP firewall rules and expiry renewals are managed in the TUI.
+                <label class="set-check" data-cap="platform.admin">
+                    <input type="checkbox" id="settings-dryrun-toggle" {% if dry_run %}checked{% endif %} onchange="toggleDryRun()">
+                    <span>
+                        <strong>Dry run</strong>
+                        <span class="muted">Check submissions here without sending anything to stock.itms.ug.</span>
                     </span>
+                </label>
+                <p class="muted set-hint gov-hidden" data-cap-missing="platform.admin">Only the administrator can switch dry run on or off.</p>
+                <div class="set-itms">
+                    <div>
+                        <strong>ITMS account</strong>
+                        <span class="muted" id="settings-itms-email">Loading identity...</span>
+                    </div>
+                    <button class="c-btn" type="button" onclick="openItmsModal()">{% icon "lock" %}Configure credentials</button>
                 </div>
-                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                    <input type="email" id="security-preapprove-email" placeholder="operator@info.kirex.online"
-                           style="width:230px; padding:7px 10px; background:var(--ug-black-surface); border:1px solid var(--ug-border); color:#fff; border-radius:var(--radius-md); font-size:0.84rem;">
-                    <select id="security-invite-duration"
-                            style="padding:7px 10px; background:var(--ug-black-surface); border:1px solid var(--ug-border); color:#fff; border-radius:var(--radius-md); font-size:0.84rem;">
-                        <option value="12">12 Hours (1 Shift)</option>
-                        <option value="24" selected>24 Hours (1 Day)</option>
-                        <option value="72">3 Days (72h)</option>
-                        <option value="168">7 Days (1 Week)</option>
-                        <option value="720">30 Days (1 Month)</option>
-                    </select>
-                    <button class="btn btn-primary" id="btn-send-email-invite" onclick="sendTimeBoundEmailInvite()" style="padding:7px 14px; font-size:0.82rem; font-weight:700;">
-                        ✉️ Send Invite
-                    </button>
+            </section>
+
+            <!-- Version and updates (administrator) -->
+            <section class="c-panel set-card" data-cap="platform.admin" aria-labelledby="set-ver-h">
+                <div class="set-card-head">
+                    <h2 id="set-ver-h">Version</h2>
+                    <span class="tnum" id="settings-version-badge">v{{ app_version|default:"1.0.8" }}</span>
+                    <span class="set-status is-good" id="settings-update-badge">Up to date</span>
                 </div>
-            </div>
-            <div id="security-preapprove-result" style="font-size:0.76rem; color:var(--ug-text-muted); padding:2px 0 4px 0;"></div>
+                <p class="muted set-hint" id="settings-update-desc">Running CLOSE Copilot v{{ app_version|default:"1.0.8" }}.</p>
+                <div class="c-actions">
+                    <button class="c-btn" type="button" id="btn-check-updates" onclick="checkForUpdates(true)">{% icon "refresh" %}Check for updates</button>
+                    <button class="c-btn primary" type="button" id="btn-apply-update" onclick="applySystemUpdate()" style="display:none;">{% icon "download" %}Update to <span id="btn-new-version-tag">Latest</span></button>
+                </div>
+                <div id="settings-release-notes-box" class="set-notes" style="display:none;">
+                    <div class="set-notes-head">
+                        <strong id="release-notes-title">Release notes</strong>
+                        <a id="release-notes-link" href="https://github.com/KIREX01/itms_verification/releases" target="_blank" rel="noopener noreferrer">View on GitHub {% icon "external" %}</a>
+                    </div>
+                    <div id="release-notes-content"></div>
+                </div>
+            </section>
+
         </div>
-
-        <!-- 5. System Version & Updates -->
-        <div class="settings-card" data-cap="platform.admin">
-            <div class="settings-card-header">
-                <div class="settings-card-title">
-                    <span>📦 System Version &amp; Updates</span>
-                </div>
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <span class="badge badge-yellow" id="settings-version-badge">v{{ app_version|default:"1.0.8" }}</span>
-                    <span class="badge badge-green" id="settings-update-badge">Up to date</span>
-                </div>
-            </div>
-
-            <div class="settings-row">
-                <div class="settings-label-group">
-                    <span class="settings-label-title">Installed Version</span>
-                    <span class="settings-label-desc" id="settings-update-desc">
-                        Running CLOSE Copilot v{{ app_version|default:"1.0.8" }}.
-                    </span>
-                </div>
-                <div style="display:flex; gap:8px;">
-                    <button class="btn btn-secondary" id="btn-check-updates" onclick="checkForUpdates(true)" style="padding:6px 14px; font-size:0.8rem;">
-                        🔄 Check for Updates
-                    </button>
-                    <button class="btn btn-primary" id="btn-apply-update" onclick="applySystemUpdate()" style="display:none; padding:6px 14px; font-size:0.8rem;">
-                        ⚡ Update to <span id="btn-new-version-tag">Latest</span>
-                    </button>
-                </div>
-            </div>
-
-            <div id="settings-release-notes-box" style="display:none; background-color:var(--ug-black-surface); border:1px solid var(--ug-border); border-radius:var(--radius-md); padding:14px; margin-top:6px;">
-                <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
-                    <strong style="color:var(--ug-yellow); font-size:0.85rem;" id="release-notes-title">Release Notes</strong>
-                    <a id="release-notes-link" href="https://github.com/KIREX01/itms_verification/releases" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem; color:var(--ug-text-muted); text-decoration:underline;">
-                        View on GitHub ↗
-                    </a>
-                </div>
-                <div id="release-notes-content" style="font-family:var(--font-mono); font-size:0.75rem; color:#fff; max-height:160px; overflow-y:auto; line-height:1.4; white-space:pre-wrap;">
-                </div>
-            </div>
-        </div>
-
     </div>
 </div>

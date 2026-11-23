@@ -752,161 +752,138 @@ def generate_maintenance_html(base_dir: Optional[Path] = None, write_files: bool
     <meta http-equiv="refresh" content="{retry_after}">
     <title>{title}</title>
     <style>
+        @font-face {{
+            font-family: "Archivo";
+            font-style: normal;
+            font-weight: 100 900;
+            font-stretch: 62% 125%;
+            font-display: swap;
+            src: url("/static/core/vendor/archivo/archivo-latin.woff2") format("woff2");
+        }}
+        :root {{
+            --c-ground: #F2F3F0;
+            --c-surface: #FFFFFF;
+            --c-sunken: #E6E8E3;
+            --c-ink: #16181B;
+            --c-muted: #5B6067;
+            --c-line: #DADDD6;
+            --c-line-soft: #ECEEE9;
+            --c-plate: #F6C400;
+            --f-sans: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+        }}
         * {{ box-sizing: border-box; }}
         body {{
             margin: 0;
-            padding: 0;
-            background-color: #0b0d10;
-            color: #f1f5f9;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            padding: 40px 16px;
+            background-color: var(--c-ground);
+            color: var(--c-ink);
+            font-family: var(--f-sans);
+            font-size: 15px;
+            line-height: 1.45;
             min-height: 100vh;
+            min-height: 100dvh;
             display: flex;
             flex-direction: column;
             justify-content: center;
             align-items: center;
-            padding: 20px;
         }}
         .maintenance-card {{
-            background: #111620;
-            border: 1px solid #1f2937;
-            border-radius: 16px;
-            max-width: 580px;
+            background: var(--c-surface);
+            border: 1px solid var(--c-line);
+            border-radius: 12px;
+            max-width: 480px;
             width: 100%;
-            padding: 40px 32px;
-            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
-            text-align: center;
-            position: relative;
             overflow: hidden;
         }}
-        .maintenance-card::before {{
-            content: '';
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: 4px;
-            background: linear-gradient(90deg, #eab308, #f59e0b, #eab308);
+        .m-head {{
+            padding: 24px 24px 4px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
         }}
-        .badge {{
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            padding: 6px 14px;
-            background: rgba(234, 179, 8, 0.12);
-            border: 1px solid rgba(234, 179, 8, 0.3);
-            border-radius: 9999px;
-            font-size: 0.75rem;
-            font-weight: 700;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
-            color: #facc15;
-            margin-bottom: 24px;
-        }}
-        .badge-dot {{
-            width: 8px;
-            height: 8px;
-            background-color: #eab308;
-            border-radius: 50%;
-            display: inline-block;
-            box-shadow: 0 0 10px #eab308;
-            animation: pulse 2s infinite ease-in-out;
-        }}
-        @keyframes pulse {{
-            0%, 100% {{ opacity: 1; transform: scale(1); }}
-            50% {{ opacity: 0.4; transform: scale(0.85); }}
-        }}
-        .icon-wrap {{
-            width: 72px;
-            height: 72px;
-            margin: 0 auto 20px;
-            background: rgba(234, 179, 8, 0.1);
-            border-radius: 20px;
+        .m-brand {{
             display: flex;
             align-items: center;
-            justify-content: center;
-            border: 1px solid rgba(234, 179, 8, 0.2);
+            gap: 10px;
+            margin-bottom: 14px;
         }}
-        .icon-wrap svg {{
-            width: 36px;
-            height: 36px;
-            stroke: #facc15;
-            fill: none;
-            stroke-width: 2;
-            stroke-linecap: round;
-            stroke-linejoin: round;
+        .m-mark {{
+            width: 26px;
+            height: 18px;
+            flex: none;
+            background: var(--c-plate);
+            border: 2px solid var(--c-ink);
+            border-radius: 4px;
+        }}
+        .m-name {{
+            font-weight: 800;
+            font-stretch: 115%;
+            font-size: 17px;
+            letter-spacing: 0.01em;
         }}
         h1 {{
-            font-size: 1.5rem;
-            font-weight: 800;
-            color: #ffffff;
-            margin: 0 0 12px 0;
-            letter-spacing: -0.02em;
+            margin: 0;
+            font-size: 24px;
+            font-weight: 760;
+            font-stretch: 108%;
+            line-height: 1.2;
+            color: var(--c-ink);
         }}
         p.subtitle {{
-            font-size: 0.95rem;
-            color: #94a3b8;
-            line-height: 1.6;
-            margin: 0 0 28px 0;
+            margin: 0;
+            color: var(--c-muted);
+            font-size: 15px;
+        }}
+        .m-body {{
+            padding: 18px 24px 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
         }}
         .info-grid {{
             display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 12px;
-            margin-bottom: 28px;
-            text-align: left;
-        }}
-        @media (max-width: 480px) {{
-            .info-grid {{ grid-template-columns: 1fr; }}
-        }}
-        .info-box {{
-            background: #171f2c;
-            border: 1px solid #243044;
-            border-radius: 10px;
+            grid-template-columns: max-content 1fr;
+            gap: 6px 14px;
+            margin: 0;
             padding: 12px 14px;
+            background: var(--c-ground);
+            border: 1px solid var(--c-line);
+            border-radius: 8px;
+            font-size: 14px;
         }}
         .info-label {{
-            font-size: 0.72rem;
-            font-weight: 600;
-            color: #64748b;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            margin-bottom: 4px;
+            color: var(--c-muted);
         }}
         .info-value {{
-            font-size: 0.9rem;
-            font-weight: 700;
-            color: #e2e8f0;
+            font-weight: 600;
+            color: var(--c-ink);
             word-break: break-all;
         }}
         .countdown-container {{
-            background: #171f2c;
-            border: 1px solid #243044;
-            border-radius: 12px;
-            padding: 16px;
-            margin-bottom: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
         }}
         .countdown-text {{
-            font-size: 0.85rem;
-            color: #94a3b8;
-            margin-bottom: 8px;
+            font-size: 14px;
+            color: var(--c-muted);
         }}
         .countdown-number {{
-            font-weight: 800;
-            color: #facc15;
+            font-weight: 700;
+            color: var(--c-ink);
             font-variant-numeric: tabular-nums;
         }}
         .progress-track {{
             width: 100%;
-            height: 6px;
-            background: #0f172a;
-            border-radius: 9999px;
+            height: 4px;
+            background: var(--c-sunken);
+            border-radius: 4px;
             overflow: hidden;
         }}
         .progress-bar {{
             width: 100%;
             height: 100%;
-            background: #eab308;
-            border-radius: 9999px;
+            background: var(--c-ink);
             transition: width 1s linear;
         }}
         .btn-retry {{
@@ -914,77 +891,68 @@ def generate_maintenance_html(base_dir: Optional[Path] = None, write_files: bool
             align-items: center;
             justify-content: center;
             gap: 8px;
-            background: #eab308;
-            color: #0b0d10;
-            font-weight: 700;
-            font-size: 0.9rem;
-            padding: 12px 24px;
-            border-radius: 10px;
-            border: none;
+            min-height: 44px;
+            padding: 0 16px;
+            background: var(--c-ink);
+            color: #FFFFFF;
+            font-family: inherit;
+            font-weight: 600;
+            font-size: 15px;
+            border-radius: 8px;
+            border: 1px solid var(--c-ink);
             cursor: pointer;
             text-decoration: none;
-            transition: all 0.2s ease;
             width: 100%;
         }}
         .btn-retry:hover {{
-            background: #facc15;
-            transform: translateY(-1px);
+            background: #000000;
         }}
         .footer-note {{
-            margin-top: 24px;
-            font-size: 0.75rem;
-            color: #475569;
+            padding: 14px 24px;
+            border-top: 1px solid var(--c-line-soft);
+            font-size: 13px;
+            color: var(--c-muted);
+            font-variant-numeric: tabular-nums;
         }}
     </style>
 </head>
 <body>
-    <div class="maintenance-card">
-        <div class="badge">
-            <span class="badge-dot"></span>
-            System Unavailable &bull; Maintenance
-        </div>
-
-        <div class="icon-wrap">
-            <svg viewBox="0 0 24 24">
-                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
-            </svg>
-        </div>
-
-        <h1>{title}</h1>
-        <p class="subtitle">{message}</p>
-
-        <div class="info-grid">
-            <div class="info-box">
-                <div class="info-label">Estimated Window</div>
-                <div class="info-value">{estimated_duration}</div>
+    <main class="maintenance-card">
+        <div class="m-head">
+            <div class="m-brand">
+                <span class="m-mark" aria-hidden="true"></span>
+                <span class="m-name">CLOSE Copilot</span>
             </div>
-            <div class="info-box">
-                <div class="info-label">Operations Contact</div>
+            <h1>{title}</h1>
+            <p class="subtitle">{message}</p>
+        </div>
+
+        <div class="m-body">
+            <div class="info-grid">
+                <div class="info-label">Estimated time</div>
+                <div class="info-value">{estimated_duration}</div>
+                <div class="info-label">Contact</div>
                 <div class="info-value">{contact_support}</div>
             </div>
-        </div>
 
-        <div class="countdown-container">
-            <div class="countdown-text">
-                Automatic retry in <span id="countdown" class="countdown-number">{retry_after}</span> seconds...
+            <div class="countdown-container">
+                <div class="countdown-text">
+                    Checking again in <span id="countdown" class="countdown-number">{retry_after}</span> seconds…
+                </div>
+                <div class="progress-track">
+                    <div id="progress-bar" class="progress-bar"></div>
+                </div>
             </div>
-            <div class="progress-track">
-                <div id="progress-bar" class="progress-bar"></div>
-            </div>
-        </div>
 
-        <button class="btn-retry" onclick="window.location.reload();">
-            <svg style="width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2.5;" viewBox="0 0 24 24">
-                <polyline points="23 4 23 10 17 10"></polyline>
-                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-            </svg>
-            Check Service Again
-        </button>
+            <button class="btn-retry" type="button" onclick="window.location.reload();">
+                Check again now
+            </button>
+        </div>
 
         <div class="footer-note">
-            CLOSE Copilot &bull; Timestamp: {now_str}
+            CLOSE Copilot · {now_str}
         </div>
-    </div>
+    </main>
 
     <script>
         (function() {{

@@ -1,4 +1,4 @@
-{% load static %}
+{% load static close_ui %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -8,61 +8,50 @@
     <title>Device not authorised - CLOSE Copilot</title>
     <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
     <link rel="apple-touch-icon" href="{% static 'core/logos/apple-touch-icon.png' %}">
-    <link rel="stylesheet" href="{% static 'core/css/uganda_theme.css' %}">
-    <link rel="stylesheet" href="{% static 'core/css/app_layout.css' %}">
-    <link rel="stylesheet" href="{% static 'core/css/auth.css' %}">
-    <style>
-        .hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-        .lead { font-size: 0.95rem; line-height: 1.5; margin: 0 0 14px; text-align: center; }
-        .small { font-size: 0.78rem; color: var(--ug-text-muted); text-align: center; margin: 10px 0 0; line-height: 1.5; }
-        .small a { color: var(--ug-yellow); }
-        .otp { font-size: 1.6rem; letter-spacing: 10px; text-align: center; font-weight: 800; }
-        .devcode { font-family: var(--font-mono, monospace); letter-spacing: 2px; color: var(--ug-text-muted); }
-    </style>
+    {% include "governance/_auth_head.html" %}
 </head>
-<body>
-    <div class="uganda-flag-ribbon"></div>
-    <div class="auth-page-wrapper">
-        <div class="auth-card-box">
+<body class="auth-ui">
+    <main class="a-page">
+        <div class="a-card">
             {% include "governance/_auth_brand.html" with subtitle="Device not authorised" %}
-            <div class="auth-card-body">
-                {% if error %}<div class="alert-banner error"><span>{{ error }}</span></div>{% endif %}
+            <div class="a-body">
+                {% if error %}<div class="a-alert error" role="alert">{% icon "alert" %}<span>{{ error }}</span></div>{% endif %}
 
                 {% if step == "blocked" %}
-                    <p class="lead">This device has been blocked.<br>Contact your administrator.</p>
+                    <p>This device has been blocked.<br>Contact your administrator.</p>
 
                 {% elif step == "waiting" %}
-                    <p class="lead">Waiting for your administrator to approve this device.</p>
-                    <a class="btn btn-secondary" href="/device/" style="justify-content:center; padding:11px;">Check again</a>
+                    <p>Waiting for your administrator to approve this device.</p>
+                    <a class="c-btn a-full" href="/device/">{% icon "refresh" %}Check again</a>
 
                 {% elif step == "code" %}
-                    <p class="lead">We sent a 6-digit access code to <strong>{{ masked_email }}</strong>.</p>
-                    <form method="POST" action="/device/" style="display:flex; flex-direction:column; gap:12px;">
+                    <p>We sent a 6-digit access code to <strong>{{ masked_email }}</strong>.</p>
+                    <form method="POST" action="/device/" class="a-form">
                         {% csrf_token %}
                         <input type="hidden" name="action" value="verify">
-                        <input type="text" name="code" class="otp" maxlength="6" inputmode="numeric" pattern="[0-9]{6}"
-                               autocomplete="one-time-code" required autofocus placeholder="••••••" aria-label="6-digit code">
-                        <button type="submit" class="btn btn-primary" style="justify-content:center; padding:12px; font-weight:800;">Continue</button>
+                        <input type="text" name="code" class="c-input a-otp otp" maxlength="6" inputmode="numeric" pattern="[0-9]{6}"
+                               autocomplete="one-time-code" required autofocus placeholder="------" aria-label="6-digit code">
+                        <button type="submit" class="c-btn primary a-full">Continue</button>
                     </form>
-                    <p class="small">No email? Check spam, or <a href="/device/?step=email">change your details</a>.</p>
+                    <p class="a-small">No email? Check spam, or <a href="/device/?step=email">change your details</a>.</p>
 
                 {% else %}
-                    <p class="lead">This device isn't authorised to use CLOSE Copilot.<br>Enter your email to get an access code.</p>
-                    <form method="POST" action="/device/" style="display:flex; flex-direction:column; gap:12px;" novalidate>
+                    <p>This device isn't authorised to use CLOSE Copilot.<br>Enter your email to get an access code.</p>
+                    <form method="POST" action="/device/" class="a-form" novalidate>
                         {% csrf_token %}
                         <input type="hidden" name="action" value="send">
-                        <div class="hp-field" aria-hidden="true"><label for="website">Website</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></div>
+                        <div class="a-honeypot" aria-hidden="true"><label for="website">Website</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></div>
                         <input type="hidden" name="client_report" id="client_report" value="{}">
-                        <div class="form-row">
-                            <div class="form-field"><label for="first_name">First name <span style="color:var(--ug-text-muted); font-weight:400;">(optional)</span></label>
-                                <input type="text" id="first_name" name="first_name" autocomplete="given-name" value="{{ form.first_name }}"></div>
-                            <div class="form-field"><label for="last_name">Last name <span style="color:var(--ug-text-muted); font-weight:400;">(optional)</span></label>
-                                <input type="text" id="last_name" name="last_name" autocomplete="family-name" value="{{ form.last_name }}"></div>
+                        <div class="a-row">
+                            <label class="c-field" for="first_name"><span>First name <span class="a-opt">(optional)</span></span>
+                                <input class="c-input" type="text" id="first_name" name="first_name" autocomplete="given-name" value="{{ form.first_name }}"></label>
+                            <label class="c-field" for="last_name"><span>Last name <span class="a-opt">(optional)</span></span>
+                                <input class="c-input" type="text" id="last_name" name="last_name" autocomplete="family-name" value="{{ form.last_name }}"></label>
                         </div>
-                        <div class="form-field"><label for="email">Email</label>
-                            <input type="email" id="email" name="email" required autofocus autocomplete="email" inputmode="email" autocapitalize="none" value="{{ form.email }}">
-                            <span class="field-hint" id="email-hint" style="display:none; color:#f87171;">Enter a valid email address.</span></div>
-                        <button type="submit" class="btn btn-primary" style="justify-content:center; padding:12px; font-weight:800;">Send access code</button>
+                        <label class="c-field" for="email">Email
+                            <input class="c-input" type="email" id="email" name="email" required autofocus autocomplete="email" inputmode="email" autocapitalize="none" value="{{ form.email }}">
+                            <span class="a-hint bad" id="email-hint" style="display:none;">Enter a valid email address.</span></label>
+                        <button type="submit" class="c-btn primary a-full">{% icon "mail" %}Send access code</button>
                     </form>
                     <script>
                     (function () {
@@ -77,10 +66,10 @@
                     </script>
                 {% endif %}
 
-                {% if code %}<p class="small">Device code <span class="devcode">{{ code }}</span></p>{% endif %}
+                {% if code %}<p class="a-small">Device code <span class="a-code">{{ code }}</span></p>{% endif %}
             </div>
         </div>
-    </div>
+    </main>
     <script>
     (function () {
         var field = document.getElementById("client_report");

@@ -1,4 +1,4 @@
-{% load static %}
+{% load static close_ui %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -7,45 +7,34 @@
     <meta name="robots" content="noindex, nofollow">
     <title>Review Access Request - CLOSE Copilot</title>
     <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
-    <link rel="stylesheet" href="{% static 'core/css/uganda_theme.css' %}">
-    <link rel="stylesheet" href="{% static 'core/css/app_layout.css' %}">
-    <link rel="stylesheet" href="{% static 'core/css/auth.css' %}">
+    {% include "governance/_auth_head.html" %}
 </head>
-<body>
-    <div class="uganda-flag-ribbon"></div>
-    <div class="auth-page-wrapper">
-        <div class="auth-card-box">
-            <div class="auth-card-head">
-                <h1 style="font-size:1.25rem; font-weight:800; color:#ffffff;">
-                    Review <span style="color:var(--ug-yellow);">Access Request</span>
-                </h1>
-                <p style="font-size:0.75rem; color:var(--ug-text-muted); margin-top:2px;">
-                    Confirm before granting or blocking access.
-                </p>
-            </div>
-            <div class="auth-card-body">
-                <dl style="display:grid; grid-template-columns:max-content 1fr; gap:6px 14px; font-size:0.85rem; margin:0 0 16px;">
-                    <dt style="color:var(--ug-text-muted);">Email</dt><dd style="margin:0;">{{ req.email }}</dd>
-                    <dt style="color:var(--ug-text-muted);">Name</dt><dd style="margin:0;">{{ req.full_name|default:"—" }}</dd>
-                    <dt style="color:var(--ug-text-muted);">Username</dt><dd style="margin:0;">{{ req.username|default:"—" }}</dd>
-                    <dt style="color:var(--ug-text-muted);">Status</dt><dd style="margin:0;">{{ req.get_status_display }}</dd>
-                    <dt style="color:var(--ug-text-muted);">IP / Device</dt><dd style="margin:0;">{{ req.client_ip|default:"—" }} · {{ req.device_name|default:"—" }}</dd>
-                    <dt style="color:var(--ug-text-muted);">Requested</dt><dd style="margin:0;">{{ req.created_at|date:"Y-m-d H:i" }}</dd>
+<body class="auth-ui">
+    <main class="a-page">
+        <div class="a-card">
+            {% include "governance/_auth_brand.html" with subtitle="Review access request" lead="Confirm before granting or blocking access." %}
+            <div class="a-body">
+                <dl class="a-facts">
+                    <dt>Email</dt><dd>{{ req.email }}</dd>
+                    <dt>Name</dt><dd>{{ req.full_name|default:"—" }}</dd>
+                    <dt>Username</dt><dd>{{ req.username|default:"—" }}</dd>
+                    <dt>Status</dt><dd>{{ req.get_status_display }}</dd>
+                    <dt>IP / Device</dt><dd>{{ req.client_ip|default:"—" }} · {{ req.device_name|default:"—" }}</dd>
+                    <dt>Requested</dt><dd class="tnum">{{ req.created_at|date:"Y-m-d H:i" }}</dd>
                 </dl>
 
-                <form method="POST" style="display:flex; flex-direction:column; gap:12px;">
+                <form method="POST" class="a-form">
                     {% csrf_token %}
-                    <div class="form-field">
-                        <label for="hours">Access duration (hours)</label>
-                        <input type="number" id="hours" name="hours" min="1" max="8760" value="{{ default_hours }}">
-                    </div>
-                    <div style="display:flex; gap:10px;">
-                        <button type="submit" name="action" value="approve" class="btn btn-primary" style="flex:1; justify-content:center; padding:11px;">Approve</button>
-                        <button type="submit" name="action" value="block" class="btn" style="flex:1; justify-content:center; padding:11px;">Block</button>
+                    <label class="c-field" for="hours">Access duration (hours)
+                        <input class="c-input tnum" type="number" id="hours" name="hours" min="1" max="8760" value="{{ default_hours }}">
+                    </label>
+                    <div class="a-row">
+                        <button type="submit" name="action" value="approve" class="c-btn primary">Approve</button>
+                        <button type="submit" name="action" value="block" class="c-btn danger">Block</button>
                     </div>
                 </form>
             </div>
         </div>
-    </div>
+    </main>
 </body>
 </html>

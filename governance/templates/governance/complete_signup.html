@@ -1,4 +1,4 @@
-{% load static %}
+{% load static close_ui %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -8,39 +8,36 @@
     <meta name="referrer" content="same-origin">
     <title>Create Your Account - CLOSE Copilot</title>
     <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
-    <link rel="stylesheet" href="{% static 'core/css/uganda_theme.css' %}">
-    <link rel="stylesheet" href="{% static 'core/css/app_layout.css' %}">
-    <link rel="stylesheet" href="{% static 'core/css/auth.css' %}">
+    {% include "governance/_auth_head.html" %}
 </head>
-<body>
-    <div class="uganda-flag-ribbon"></div>
-    <div class="auth-page-wrapper">
-        <div class="auth-card-box">
+<body class="auth-ui">
+    <main class="a-page">
+        <div class="a-card">
             {% include "governance/_auth_brand.html" with subtitle="Create your account" %}
 
-            <div class="auth-card-body">
+            <div class="a-body">
             {% if mode == "self" %}
-                {% if error %}<div class="alert-banner error"><span>{{ error }}</span></div>{% endif %}
-                <p style="font-size:0.9rem; text-align:center; margin:0 0 14px;">Email verified: <strong>{{ email }}</strong></p>
-                <form method="POST" action="/signup/" style="display:flex; flex-direction:column; gap:12px;">
+                {% if error %}<div class="a-alert error" role="alert">{% icon "alert" %}<span>{{ error }}</span></div>{% endif %}
+                <p>Email verified: <strong>{{ email }}</strong></p>
+                <form method="POST" action="/signup/" class="a-form">
                     {% csrf_token %}
-                    <div class="form-row">
-                        <div class="form-field"><label for="first_name">First name</label>
-                            <input type="text" id="first_name" name="first_name" value="{{ form_data.first_name }}" required autocomplete="given-name"></div>
-                        <div class="form-field"><label for="last_name">Last name</label>
-                            <input type="text" id="last_name" name="last_name" value="{{ form_data.last_name }}" required autocomplete="family-name"></div>
+                    <div class="a-row">
+                        <label class="c-field" for="first_name">First name
+                            <input class="c-input" type="text" id="first_name" name="first_name" value="{{ form_data.first_name }}" required autocomplete="given-name"></label>
+                        <label class="c-field" for="last_name">Last name
+                            <input class="c-input" type="text" id="last_name" name="last_name" value="{{ form_data.last_name }}" required autocomplete="family-name"></label>
                     </div>
-                    <div class="form-field"><label for="username">Username</label>
-                        <input type="text" id="username" name="username" value="{{ form_data.username }}" required autocomplete="username"
+                    <label class="c-field" for="username">Username
+                        <input class="c-input" type="text" id="username" name="username" value="{{ form_data.username }}" required autocomplete="username"
                                minlength="3" maxlength="30" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,29}" autocapitalize="none" spellcheck="false">
-                        <span class="field-hint">You can also sign in with your email.</span></div>
-                    <div class="form-field"><label for="password">Password</label>
-                        <input type="password" id="password" name="password" required autocomplete="new-password" minlength="8">
-                        <span class="field-hint">At least 8 characters. Not only numbers, and not like your name or email.</span></div>
-                    <div class="form-field"><label for="password_confirm">Confirm password</label>
-                        <input type="password" id="password_confirm" name="password_confirm" required autocomplete="new-password" minlength="8">
-                        <span class="field-hint" id="pw-hint" style="display:none; color:#f87171;">The passwords don't match.</span></div>
-                    <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; padding:12px; font-weight:800;">Create account</button>
+                        <span class="a-hint">You can also sign in with your email.</span></label>
+                    <label class="c-field" for="password">Password
+                        <input class="c-input" type="password" id="password" name="password" required autocomplete="new-password" minlength="8">
+                        <span class="a-hint">At least 8 characters. Not only numbers, and not like your name or email.</span></label>
+                    <label class="c-field" for="password_confirm">Confirm password
+                        <input class="c-input" type="password" id="password_confirm" name="password_confirm" required autocomplete="new-password" minlength="8">
+                        <span class="a-hint bad" id="pw-hint" style="display:none;">The passwords don't match.</span></label>
+                    <button type="submit" class="c-btn primary a-full">Create account</button>
                 </form>
                 <script>
                 (function () {
@@ -50,50 +47,43 @@
                 })();
                 </script>
             {% elif invalid %}
-                <div class="alert-banner error"><span>{{ error|default:"This invite link is invalid, already used or expired." }}</span></div>
-                <p style="font-size:0.9rem; text-align:center;">Ask your administrator to send a new invite.</p>
-                <a class="btn btn-secondary" href="/access/request/" style="justify-content:center; padding:11px;">Request access</a>
+                <div class="a-alert error" role="alert">{% icon "alert" %}<span>{{ error|default:"This invite link is invalid, already used or expired." }}</span></div>
+                <p>Ask your administrator to send a new invite.</p>
+                <a class="c-btn a-full" href="/access/request/">Request access</a>
             {% else %}
-                {% if error %}<div class="alert-banner error"><span>{{ error }}</span></div>{% endif %}
-                <dl style="display:grid; grid-template-columns:max-content 1fr; gap:4px 12px; font-size:0.84rem; margin:0 0 14px;">
-                    <dt style="color:var(--ug-text-muted);">Email</dt><dd style="margin:0;">{{ req.email }}</dd>
-                    <dt style="color:var(--ug-text-muted);">Role</dt><dd style="margin:0;">{{ req.get_granted_role_display }} @ {{ req.granted_bond }}</dd>
-                    {% if req.company_email %}<dt style="color:var(--ug-text-muted);">Company email</dt><dd style="margin:0;">{{ req.company_email }}</dd>{% endif %}
+                {% if error %}<div class="a-alert error" role="alert">{% icon "alert" %}<span>{{ error }}</span></div>{% endif %}
+                <dl class="a-facts">
+                    <dt>Email</dt><dd>{{ req.email }}</dd>
+                    <dt>Role</dt><dd>{{ req.get_granted_role_display }} @ {{ req.granted_bond }}</dd>
+                    {% if req.company_email %}<dt>Company email</dt><dd>{{ req.company_email }}</dd>{% endif %}
                 </dl>
-                <form method="POST" action="/signup/" style="display:flex; flex-direction:column; gap:12px;">
+                <form method="POST" action="/signup/" class="a-form">
                     {% csrf_token %}
                     <input type="hidden" name="invite" value="{{ invite_token }}">
-                    <div class="form-field">
-                        <label for="code">Code from your email *</label>
-                        <input type="text" id="code" name="code" class="otp-input" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required autofocus placeholder="------">
-                    </div>
-                    <div class="form-field">
-                        <label for="full_name">Full name *</label>
-                        <input type="text" id="full_name" name="full_name" value="{{ form_data.full_name|default:'' }}" required autocomplete="name" minlength="3">
-                    </div>
-                    <div class="form-field">
-                        <label for="username">Username *</label>
-                        <input type="text" id="username" name="username" value="{{ form_data.username|default:'' }}" required autocomplete="username"
+                    <label class="c-field" for="code">Code from your email *
+                        <input class="c-input a-otp otp-input" type="text" id="code" name="code" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required autofocus placeholder="------">
+                    </label>
+                    <label class="c-field" for="full_name">Full name *
+                        <input class="c-input" type="text" id="full_name" name="full_name" value="{{ form_data.full_name|default:'' }}" required autocomplete="name" minlength="3">
+                    </label>
+                    <label class="c-field" for="username">Username *
+                        <input class="c-input" type="text" id="username" name="username" value="{{ form_data.username|default:'' }}" required autocomplete="username"
                                minlength="3" maxlength="30" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,29}" autocapitalize="none" spellcheck="false">
-                        <span class="field-hint">You can also sign in with {{ req.email }}.</span>
+                        <span class="a-hint">You can also sign in with {{ req.email }}.</span>
+                    </label>
+                    <div class="a-row">
+                        <label class="c-field" for="password">Password *
+                            <input class="c-input" type="password" id="password" name="password" required autocomplete="new-password" minlength="8" placeholder="At least 8 characters">
+                        </label>
+                        <label class="c-field" for="password_confirm">Confirm *
+                            <input class="c-input" type="password" id="password_confirm" name="password_confirm" required autocomplete="new-password" minlength="8">
+                        </label>
                     </div>
-                    <div class="form-row">
-                        <div class="form-field">
-                            <label for="password">Password *</label>
-                            <input type="password" id="password" name="password" required autocomplete="new-password" minlength="8" placeholder="At least 8 characters">
-                        </div>
-                        <div class="form-field">
-                            <label for="password_confirm">Confirm *</label>
-                            <input type="password" id="password_confirm" name="password_confirm" required autocomplete="new-password" minlength="8">
-                        </div>
-                    </div>
-                    <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; padding:12px; font-weight:800;">
-                        Create account
-                    </button>
+                    <button type="submit" class="c-btn primary a-full">Create account</button>
                 </form>
             {% endif %}
             </div>
         </div>
-    </div>
+    </main>
 </body>
 </html>

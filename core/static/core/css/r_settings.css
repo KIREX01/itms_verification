@@ -1,1 +1,99 @@
-/* Redesign: settings screen. Uses tokens and components from close.css. */
+/* Redesign: Team and settings (tab 7). Uses tokens and components from close.css. */
+
+#pane-settings .c-page-inner { max-width: 1080px; }
+#pane-settings h2 { margin: 0; font-size: 17px; font-weight: 650; }
+#pane-settings h3 { margin: 0; font-size: 15px; font-weight: 650; }
+#pane-settings p { margin: 0; }
+#pane-settings .muted { color: var(--c-muted); }
+
+.set-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: 18px; align-items: start; }
+#pane-settings .set-team { grid-row: span 4; overflow: hidden; }
+
+/* Cards */
+.set-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.set-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.set-card-head h2 { margin-right: auto !important; }
+.set-hint { font-size: 14px; }
+
+/* Checkbox rows */
+.set-check { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; min-height: 44px; }
+.set-check input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--c-ink); cursor: pointer; }
+.set-check > span { display: flex; flex-direction: column; gap: 2px; }
+.set-check strong { font-weight: 600; }
+.set-check .muted { font-size: 14px; }
+
+/* Bond */
+.set-bond-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.set-bond-row .c-field { flex: 1 1 220px; min-width: 0; }
+.set-bond-row .c-select { width: 100%; }
+
+/* Submission */
+.set-mode { font-size: 14px; font-weight: 600; }
+.set-mode.is-live { color: var(--c-ink); }
+.set-mode.is-dry { color: var(--c-ink); }
+.set-itms { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+            padding-top: 14px; border-top: 1px solid var(--c-line-soft); }
+.set-itms > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.set-itms .muted { font-size: 14px; overflow-wrap: anywhere; }
+
+/* Version */
+.set-status { font-size: 14px; color: var(--c-muted); }
+.set-status.is-good { color: var(--c-good); }
+.set-status.is-new { color: var(--c-ink); font-weight: 650; }
+.set-notes { border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-ground); padding: 12px 14px; }
+.set-notes-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 8px; font-size: 14px; }
+.set-notes-head a { color: var(--c-ink); display: inline-flex; align-items: center; gap: 6px; }
+#release-notes-content { font-size: 14px; max-height: 200px; overflow-y: auto; white-space: pre-wrap; line-height: 1.45; }
+
+/* Team panel */
+.set-members:empty { display: none; }
+.set-members { font-size: 14px; }
+.set-member-row, #gov-team-members .badge {
+    all: unset; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    min-height: 44px; padding: 6px 18px; box-sizing: border-box;
+    border-bottom: 1px solid var(--c-line-soft); font-size: 15px; color: var(--c-ink);
+}
+.set-invite-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.set-form { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; }
+.set-form + .set-form, .set-invites + .set-form { border-top: 1px solid var(--c-line); }
+.set-form-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.set-form-row .c-field { flex: 1 1 160px; min-width: 0; }
+.set-form-row .c-input, .set-form-row .c-select { width: 100%; box-sizing: border-box; font-weight: 400; }
+.set-form-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.set-form-foot p { font-size: 13px; flex: 1 1 200px; }
+.set-form > .muted { font-size: 14px; }
+/* toggleInviteCompanyEmail() hides the input itself; hide its label with it */
+.set-company-field:has(> input[style*="none"]) { display: none; }
+.set-invites:empty { display: none; }
+.set-invites { padding: 0 18px 16px; font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+.set-invites > div:first-child { font-weight: 650; }
+.set-result:empty { display: none; }
+.set-result { font-size: 14px; padding: 10px 12px; border-radius: var(--r-md); background: var(--c-ground); }
+
+/* My account */
+.set-account { font-size: 14px; display: flex; flex-direction: column; gap: 10px; }
+.set-account-grid { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; margin: 0; }
+.set-account-grid dt { color: var(--c-muted); }
+.set-account-grid dd { margin: 0; overflow-wrap: anywhere; }
+.set-role-item + .set-role-item::before { content: ", "; }
+.set-good { color: var(--c-good); font-weight: 500; }
+.set-warn { display: flex; align-items: flex-start; gap: 8px; padding-top: 6px; border-top: 1px solid var(--c-line-soft); }
+
+@media (max-width: 900px) {
+    #pane-settings .set-team { grid-row: auto; }
+    .set-form-foot .c-btn, .set-bond-row .c-btn, .set-itms .c-btn { width: 100%; }
+}
+
+/* Beat the legacy dark control and badge rules (uganda_theme.css uses !important) */
+#pane-settings select.c-select {
+    color: var(--c-ink) !important; background-color: var(--c-surface) !important; border: 1px solid var(--c-line) !important;
+    border-radius: var(--r-md) !important; box-shadow: none !important; min-height: 44px; font-size: 15px; font-weight: 400;
+    padding: 0 34px 0 12px; text-overflow: ellipsis;
+    background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2316181B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e") !important;
+}
+#pane-settings select.c-select:hover, #pane-settings select.c-select:focus { border-color: var(--c-ink) !important; background-color: var(--c-surface) !important; box-shadow: none !important; }
+#pane-settings select.c-select option { background-color: var(--c-surface) !important; color: var(--c-ink) !important; font-weight: 400; }
+#pane-settings input.c-input { color: var(--c-ink) !important; background-color: var(--c-surface) !important; border: 1px solid var(--c-line) !important; border-radius: var(--r-md) !important; font-size: 15px; }
+#pane-settings input.c-input:focus { border-color: var(--c-ink) !important; box-shadow: none !important; }
+#pane-settings .c-input::placeholder { color: var(--c-muted) !important; opacity: 1; }
+#pane-settings .badge, #pane-settings .badge-muted { color: var(--c-ink) !important; }

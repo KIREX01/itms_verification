@@ -150,7 +150,7 @@ class DeviceAndEmailAccessControlTests(TestCase):
 
         web_resp = bad_client.get(reverse("core:dashboard"))
         self.assertEqual(web_resp.status_code, 403)
-        self.assertContains(web_resp, "VERIFICATION", status_code=403)
+        self.assertContains(web_resp, "Access verification", status_code=403)
 
         req_page = bad_client.get(reverse("core:device_access_request"))
         self.assertEqual(req_page.status_code, 200)

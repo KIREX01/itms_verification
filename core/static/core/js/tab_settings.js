@@ -1,7 +1,7 @@
 /**
- * ITMS CLOSING SYSTEM - TAB 7: ESSENTIAL OPERATOR SETTINGS
+ * CLOSE Copilot - TAB 7: TEAM AND SETTINGS
  * Keeps only vital operator controls in the Web UI (Active Bond, Shift Date,
- * Simulation Mode, Time-Bound Email Invitation, and Version Updates).
+ * Dry run, Time-Bound Email Invitation, and Version Updates).
  * Full Device/MAC/IP Firewall & Time-Bound Access Management lives in the TUI.
  */
 
@@ -26,14 +26,14 @@ function updateDryRunBadges(isDry) {
 
     const badge = document.getElementById("settings-dryrun-badge");
     if (badge) {
-        badge.className = isDry ? "badge badge-yellow" : "badge badge-red";
-        badge.innerText = isDry ? "● Simulation Mode (Safe)" : "● LIVE ITMS SERVER";
+        badge.className = isDry ? "set-mode is-dry" : "set-mode is-live";
+        badge.innerText = isDry ? "Dry run: nothing is sent" : "Submitting live";
     }
 
     const headerBadge = document.getElementById("header-dryrun-badge");
     if (headerBadge) {
         headerBadge.className = isDry ? "badge badge-yellow" : "badge badge-red";
-        headerBadge.innerText = isDry ? "● Dry Run" : "● Live";
+        headerBadge.innerText = isDry ? "Dry Run" : "Live";
     }
 }
 
@@ -49,7 +49,7 @@ async function checkForUpdates(force = false) {
     const tagSpan = document.getElementById("btn-new-version-tag");
 
     if (badge) {
-        badge.className = "badge badge-muted";
+        badge.className = "set-status";
         badge.innerText = "Checking...";
     }
     if (checkBtn) checkBtn.disabled = true;
@@ -61,11 +61,11 @@ async function checkForUpdates(force = false) {
         if (data.success) {
             if (data.update_available) {
                 if (badge) {
-                    badge.className = "badge badge-yellow";
-                    badge.innerText = `● Update v${data.latest_version} Available`;
+                    badge.className = "set-status is-new";
+                    badge.innerText = `Update v${data.latest_version} available`;
                 }
                 if (desc) {
-                    desc.innerHTML = `<strong style="color:var(--ug-yellow);">A new version (v${escapeHtml(data.latest_version)}) is available!</strong> Current: v${escapeHtml(data.current_version)}.`;
+                    desc.innerHTML = `<strong>Version v${escapeHtml(data.latest_version)} is available.</strong> You have v${escapeHtml(data.current_version)}.`;
                 }
                 if (applyBtn) {
                     applyBtn.style.display = "inline-flex";
@@ -73,15 +73,15 @@ async function checkForUpdates(force = false) {
                 }
                 if (notesBox) {
                     notesBox.style.display = "block";
-                    if (notesTitle) notesTitle.innerText = `Release Notes: ${escapeHtml(data.release_name || "v" + data.latest_version)}`;
+                    if (notesTitle) notesTitle.innerText = `Release notes: ${escapeHtml(data.release_name || "v" + data.latest_version)}`;
                     if (notesLink && data.html_url) notesLink.href = data.html_url;
                     if (notesContent) notesContent.innerText = data.release_notes || "No release notes provided.";
                 }
-                showToast(`New update v${data.latest_version} is available!`, "info");
+                showToast(`Update v${data.latest_version} is available.`, "info");
             } else {
                 if (badge) {
-                    badge.className = "badge badge-green";
-                    badge.innerText = "✓ Up to date";
+                    badge.className = "set-status is-good";
+                    badge.innerText = "Up to date";
                 }
                 if (desc) {
                     desc.innerText = `Running CLOSE Copilot v${escapeHtml(data.current_version)}. System is on the latest release.`;
@@ -92,8 +92,8 @@ async function checkForUpdates(force = false) {
             }
         } else {
             if (badge) {
-                badge.className = "badge badge-muted";
-                badge.innerText = "Offline / Current";
+                badge.className = "set-status";
+                badge.innerText = "Could not check";
             }
             if (applyBtn) applyBtn.style.display = "none";
             if (notesBox) notesBox.style.display = "none";
@@ -102,7 +102,7 @@ async function checkForUpdates(force = false) {
     } catch (err) {
         console.warn("Update check error:", err);
         if (badge) {
-            badge.className = "badge badge-muted";
+            badge.className = "set-status";
             badge.innerText = "Offline";
         }
     } finally {
@@ -118,7 +118,7 @@ async function applySystemUpdate() {
 
     if (applyBtn) {
         applyBtn.disabled = true;
-        applyBtn.innerText = "Downloading & Applying Update...";
+        applyBtn.innerText = "Downloading and applying update...";
     }
     showToast("Applying update from GitHub Releases...", "info");
 
@@ -138,7 +138,7 @@ async function applySystemUpdate() {
     } finally {
         if (applyBtn) {
             applyBtn.disabled = false;
-            applyBtn.innerText = "⚡ Update System Now";
+            applyBtn.innerHTML = `${icon("download")}Update now`;
         }
     }
 }
@@ -173,7 +173,7 @@ async function changeActiveBond(selectEl) {
         const data = await res.json();
         if (data.success) {
             const badge = document.getElementById("settings-bond-badge");
-            if (badge) badge.innerText = `● Active: ${code}`;
+            if (badge) badge.innerText = `Active: ${code}`;
             showToast(`Active bond facility set to ${code}`, "success");
         }
     } catch (err) {
@@ -205,7 +205,7 @@ function _updateBondSyncUI(data) {
     }
     if (data.active_bond) {
         const badge = document.getElementById("settings-bond-badge");
-        if (badge) badge.innerText = `● Active: ${data.active_bond.code}`;
+        if (badge) badge.innerText = `Active: ${data.active_bond.code}`;
         const itmsBadge = document.getElementById("itms-active-bond-badge");
         if (itmsBadge) itmsBadge.innerText = `${data.active_bond.name} (${data.active_bond.code})`;
     }
@@ -215,14 +215,14 @@ async function syncBondsFromITMS() {
     const btn = document.getElementById("btn-sync-bonds");
     if (btn) {
         btn.disabled = true;
-        btn.innerText = "🔄 Syncing...";
+        btn.innerHTML = `${icon("refresh")}Syncing...`;
     }
     showToast("Connecting to ITMS to discover bonded warehouses...", "info");
     try {
         const res = await fetch("/api/itms/sync_bonds/", { method: "POST" });
         const data = await res.json();
         if (data.success) {
-            showToast(`Discovered ${data.count || 0} bonded warehouses from ITMS!`, "success");
+            showToast(`Found ${data.count || 0} bonds in ITMS.`, "success");
             _updateBondSyncUI(data);
         } else {
             showToast(data.error || "Could not sync bonds from ITMS.", "warning");
@@ -232,7 +232,7 @@ async function syncBondsFromITMS() {
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerText = "🔄 Sync from ITMS";
+            btn.innerHTML = `${icon("refresh")}Sync bonds from ITMS`;
         }
     }
 }
@@ -301,9 +301,9 @@ async function sendTimeBoundEmailInvite() {
         const data = await res.json();
         if (data.success) {
             input.value = "";
-            showToast(data.message || "Time-bound email invitation sent!", "success");
+            showToast(data.message || "Access code sent.", "success");
             if (resultEl) {
-                resultEl.innerHTML = `✅ Invited <strong>${escapeHtml(email)}</strong> &bull; Code: <strong style="color:var(--ug-yellow); font-family:var(--font-mono);">${escapeHtml(data.activation_code || "")}</strong> &bull; Valid until: <strong style="color:#6ee7b7;">${escapeHtml(data.expires_at || "")}</strong>`;
+                resultEl.innerHTML = `Sent to <strong>${escapeHtml(email)}</strong>. Code <strong class="tnum">${escapeHtml(data.activation_code || "")}</strong>, valid until <strong class="tnum">${escapeHtml(data.expires_at || "")}</strong>.`;
             }
         } else {
             showToast(data.error || "Failed to send email invitation.", "error");
@@ -313,7 +313,7 @@ async function sendTimeBoundEmailInvite() {
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerText = "✉️ Send Invite";
+            btn.innerHTML = `${icon("mail")}Send access code`;
         }
     }
 }

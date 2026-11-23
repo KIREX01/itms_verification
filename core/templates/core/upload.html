@@ -1,505 +1,258 @@
-<!DOCTYPE html>
+{% load static close_ui %}<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Evidence Photo Vault Ingestion - ITMS</title>
+    <title>Upload Photos - CLOSE Copilot</title>
+    <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
+    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=1">
+    <meta name="theme-color" content="#F2F3F0">
     <style>
-        :root {
-            --primary: #1976d2;
-            --primary-dark: #115293;
-            --front-blue: #0284c7;
-            --rear-green: #16a34a;
-            --success: #2e7d32;
-            --warning: #ed6c02;
-            --danger: #d32f2f;
-            --bg: #f4f6f8;
-            --card: #ffffff;
-            --text: #1e293b;
-            --text-muted: #64748b;
-            --border: #e2e8f0;
+        * { box-sizing: border-box; }
+        body.upload-ui {
+            margin: 0;
+            padding: 32px 16px 60px;
+            background: var(--c-ground);
+            color: var(--c-ink);
+            font-family: var(--f-sans);
+            font-size: 15px;
+            line-height: 1.45;
+            min-height: 100vh;
         }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background-color: var(--bg);
-            color: var(--text);
-            line-height: 1.5;
-            padding: 24px 16px;
-        }
-        .container {
-            max-width: 1040px;
-            margin: 0 auto;
-        }
-        header {
-            margin-bottom: 24px;
-            border-bottom: 2px solid var(--border);
-            padding-bottom: 16px;
-        }
-        h1 { font-size: 1.85rem; font-weight: 700; color: #0d47a1; }
-        p.subtitle { color: var(--text-muted); font-size: 0.95rem; margin-top: 4px; }
-        .card {
-            background: var(--card);
-            border-radius: 10px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
-            padding: 24px;
-            margin-bottom: 24px;
-            border: 1px solid var(--border);
-        }
-        .card-title {
-            font-size: 1.2rem;
-            font-weight: 600;
-            margin-bottom: 16px;
-            color: #0f172a;
-        }
-        .form-group {
-            margin-bottom: 18px;
-        }
-        label {
-            display: block;
-            font-weight: 600;
-            font-size: 0.9rem;
-            margin-bottom: 6px;
-        }
-        input[type="text"] {
-            width: 100%;
-            padding: 10px 14px;
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            font-size: 0.95rem;
-        }
-        /* Mode Switcher Tabs */
-        .tab-bar {
-            display: flex;
-            gap: 8px;
-            border-bottom: 2px solid var(--border);
-            margin-bottom: 20px;
-        }
-        .tab-btn {
-            padding: 10px 18px;
-            font-size: 0.95rem;
-            font-weight: 600;
-            background: none;
-            border: none;
-            border-bottom: 3px solid transparent;
-            color: var(--text-muted);
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
-        .tab-btn.active {
-            color: var(--primary);
-            border-bottom-color: var(--primary);
-            background: #eff6ff;
-            border-top-left-radius: 6px;
-            border-top-right-radius: 6px;
-        }
-        .tab-pane { display: none; }
-        .tab-pane.active { display: block; }
-
-        /* Dual Classified Dropzones */
-        .dual-drop-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 16px;
-            margin-bottom: 16px;
-        }
-        @media (max-width: 768px) {
-            .dual-drop-grid { grid-template-columns: 1fr; }
-        }
+        .up-wrap { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+        .up-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+        .up-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+        .up-brand .mark { width: 26px; height: 18px; background: var(--c-plate); border: 2px solid var(--c-ink); border-radius: 4px; }
+        .up-brand .name { font-weight: 800; font-stretch: 115%; font-size: 17px; }
+        .up-head h1 { margin: 0; font-size: 28px; font-weight: 760; font-stretch: 110%; line-height: 1.15; }
+        .up-head p { margin: 4px 0 0; color: var(--c-muted); }
+        .up-body { padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+        .up-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+        .up-stat { padding: 12px 14px; border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-ground); }
+        .up-stat .val { font-size: 24px; font-weight: 760; font-variant-numeric: tabular-nums; }
+        .up-stat .lbl { font-size: 13px; color: var(--c-muted); }
+        .up-pane { display: none; }
+        .up-pane.active { display: block; }
+        .dual-drop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+        @media (max-width: 720px) { .dual-drop-grid { grid-template-columns: 1fr; } }
         .dropzone {
-            border: 2px dashed #93c5fd;
-            border-radius: 10px;
-            background: #f0f9ff;
-            padding: 28px 16px;
+            border: 1.5px dashed var(--c-line);
+            border-radius: var(--r-lg);
+            background: var(--c-ground);
+            padding: 28px 18px;
             text-align: center;
             cursor: pointer;
-            transition: all 0.2s ease;
-            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
         }
-        .dropzone:hover, .dropzone.dragover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(2, 132, 199, 0.15);
-        }
-        .dropzone-front {
-            border-color: #38bdf8;
-            background: #f0f9ff;
-        }
-        .dropzone-front:hover, .dropzone-front.dragover {
-            background: #e0f2fe;
-            border-color: var(--front-blue);
-        }
-        .dropzone-rear {
-            border-color: #4ade80;
-            background: #f0fdf4;
-        }
-        .dropzone-rear:hover, .dropzone-rear.dragover {
-            background: #dcfce7;
-            border-color: var(--rear-green);
-        }
-        .dropzone-mixed {
-            border-color: #a855f7;
-            background: #faf5ff;
-        }
-        .dropzone-mixed:hover, .dropzone-mixed.dragover {
-            background: #f3e8ff;
-            border-color: #9333ea;
-        }
-        .dropzone-icon {
-            font-size: 42px;
-            margin-bottom: 8px;
-        }
-        .dropzone-title {
-            font-size: 1.05rem;
-            font-weight: 700;
-            margin-bottom: 4px;
-        }
-        .front-title { color: #0369a1; }
-        .rear-title { color: #15803d; }
-        .mixed-title { color: #7e22ce; }
-        .dropzone-hint {
-            font-size: 0.82rem;
-            color: var(--text-muted);
-            margin-top: 4px;
+        .dropzone:hover, .dropzone.dragover { border-color: var(--c-ink); background: var(--c-surface); }
+        .dropzone-title { font-size: 16px; font-weight: 650; }
+        .dropzone-hint { font-size: 13px; color: var(--c-muted); }
+        .zone-counter {
+            margin-top: 6px;
+            font-size: 13px;
+            font-weight: 650;
+            padding: 2px 10px;
+            border-radius: 999px;
+            background: var(--c-surface);
+            border: 1px solid var(--c-line);
+            font-variant-numeric: tabular-nums;
         }
         .file-input { display: none; }
-        .zone-counter {
-            margin-top: 10px;
-            display: inline-block;
-            font-size: 0.82rem;
-            font-weight: 700;
-            padding: 3px 10px;
-            border-radius: 9999px;
-            background: #ffffff;
-            border: 1px solid currentColor;
-        }
-        .front-counter { color: #0284c7; }
-        .rear-counter { color: #16a34a; }
-        .mixed-counter { color: #9333ea; }
-
-        /* Summary Bar */
         .selection-summary {
-            background: #f8fafc;
-            border: 1px solid var(--border);
-            border-radius: 8px;
+            background: var(--c-ground);
+            border: 1px solid var(--c-line);
+            border-radius: var(--r-md);
             padding: 12px 16px;
-            margin-bottom: 18px;
             display: flex;
             align-items: center;
             justify-content: space-between;
             flex-wrap: wrap;
-            gap: 8px;
+            gap: 8px 14px;
+            font-variant-numeric: tabular-nums;
         }
-        .summary-tags {
-            display: flex;
-            gap: 8px;
-            align-items: center;
-            flex-wrap: wrap;
-            font-size: 0.9rem;
+        .summary-tags { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+        .up-alert {
+            display: flex; align-items: flex-start; gap: 10px;
+            padding: 10px 14px; border-radius: var(--r-md);
+            border: 1px solid var(--c-line); background: var(--c-surface); font-size: 14px;
         }
-        .btn-clear {
-            background: none;
-            border: none;
-            color: var(--danger);
-            font-size: 0.85rem;
-            font-weight: 600;
-            cursor: pointer;
-            text-decoration: underline;
+        .up-alert.error, .up-alert.bad { color: var(--c-bad); background: #FBEDEC; border-color: #F1C9C5; }
+        .up-code {
+            background: var(--c-ground); border: 1px solid var(--c-line); border-radius: var(--r-md);
+            padding: 12px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 13px; overflow-x: auto; white-space: pre;
         }
-
-        .btn {
-            display: inline-block;
-            background: var(--primary);
-            color: #fff;
-            padding: 12px 24px;
-            border: none;
-            border-radius: 8px;
-            font-size: 1.05rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: background 0.15s ease;
-            width: 100%;
-        }
-        .btn:hover { background: var(--primary-dark); }
-        .btn:disabled { background: #cbd5e1; cursor: not-allowed; color: #94a3b8; }
-
-        /* Badges & Tables */
-        .badge {
-            display: inline-block;
-            padding: 4px 10px;
-            border-radius: 9999px;
-            font-size: 0.75rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-        .badge-front { background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
-        .badge-rear { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
-        .badge-unknown { background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
-        .badge-success { background: #e8f5e9; color: var(--success); }
-        .badge-warning { background: #fff3e0; color: var(--warning); }
-        .badge-danger { background: #ffebee; color: var(--danger); }
-        .badge-info { background: #e3f2fd; color: var(--primary); }
-
-        .alert {
-            padding: 14px 18px;
-            border-radius: 8px;
-            margin-bottom: 18px;
-            font-size: 0.95rem;
-        }
-        .alert-success { background: #e8f5e9; color: #1b5e20; border: 1px solid #c8e6c9; }
-        .alert-error { background: #ffebee; color: #b71c1c; border: 1px solid #ffcdd2; }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 0.9rem;
-            margin-top: 12px;
-        }
-        th, td {
-            padding: 10px 14px;
-            text-align: left;
-            border-bottom: 1px solid var(--border);
-        }
-        th { background: #f8fafc; font-weight: 600; color: #475569; }
-        code {
-            background: #1e293b;
-            color: #f8fafc;
-            padding: 3px 8px;
-            border-radius: 4px;
-            font-family: Consolas, monospace;
-            font-size: 0.88rem;
-            display: inline-block;
-        }
-        .code-banner {
-            background: #0f172a;
-            color: #e2e8f0;
-            padding: 14px;
-            border-radius: 8px;
-            margin-top: 12px;
-            font-family: Consolas, monospace;
-            font-size: 0.88rem;
-            overflow-x: auto;
-            line-height: 1.6;
-        }
-        .stats-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-            gap: 12px;
-            margin-bottom: 18px;
-        }
-        .stat-card {
-            background: #f8fafc;
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 12px;
-            text-align: center;
-        }
-        .stat-val { font-size: 1.6rem; font-weight: 800; color: #0f172a; }
-        .stat-lbl { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700; margin-top: 2px; }
     </style>
 </head>
-<body>
-<div class="container">
-    <header>
-        <h1>ITMS Evidence Vault Ingestion</h1>
-        <p class="subtitle">Upload classified Front and Rear motorcycle photos into permanent forensic-grade storage with SHA-256 deduplication.</p>
+<body class="upload-ui">
+<div class="up-wrap">
+    <header class="up-head">
+        <div>
+            <div class="up-brand"><span class="mark" aria-hidden="true"></span><span class="name">CLOSE Copilot</span></div>
+            <h1>Upload evidence photos</h1>
+            <p>Upload front and rear motorcycle photos into the evidence vault with SHA-256 deduplication.</p>
+        </div>
+        <a href="/" class="c-btn">{% icon "chevron-left" %}Operator app</a>
     </header>
 
     {% if messages %}
         {% for message in messages %}
-            <div class="alert alert-{{ message.tags }}">{{ message }}</div>
+            <div class="up-alert {% if message.tags == 'error' %}error{% endif %}">{{ message }}</div>
         {% endfor %}
     {% endif %}
 
     {% if success and batch %}
-    <div class="card" style="border-left: 5px solid var(--success);">
-        <h2 class="card-title">Upload Batch Summary</h2>
-        <div class="stats-grid">
-            <div class="stat-card">
-                <div class="stat-val">{{ batch.total_files }}</div>
-                <div class="stat-lbl">Total Uploaded</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-val" style="color: var(--front-blue);">{{ front_count|default:0 }}</div>
-                <div class="stat-lbl">Front Photos</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-val" style="color: var(--rear-green);">{{ rear_count|default:0 }}</div>
-                <div class="stat-lbl">Rear Photos</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-val" style="color: var(--success);">{{ batch.ingested_count }}</div>
-                <div class="stat-lbl">Ingested</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-val" style="color: var(--warning);">{{ batch.duplicate_count }}</div>
-                <div class="stat-lbl">Duplicates</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-val" style="color: var(--danger);">{{ batch.failed_count }}</div>
-                <div class="stat-lbl">Errors</div>
-            </div>
+    <section class="c-panel">
+        <div class="c-panel-head">
+            <h2>Upload batch summary</h2>
+            <span class="muted tnum">{{ batch.batch_id }} ({{ batch.source_label }})</span>
         </div>
+        <div class="up-body">
+            <div class="up-stats">
+                <div class="up-stat"><div class="val">{{ batch.total_files }}</div><div class="lbl">Total uploaded</div></div>
+                <div class="up-stat"><div class="val">{{ front_count|default:0 }}</div><div class="lbl">Front photos</div></div>
+                <div class="up-stat"><div class="val">{{ rear_count|default:0 }}</div><div class="lbl">Rear photos</div></div>
+                <div class="up-stat"><div class="val">{{ batch.ingested_count }}</div><div class="lbl">Ingested</div></div>
+                <div class="up-stat"><div class="val">{{ batch.duplicate_count }}</div><div class="lbl">Duplicates</div></div>
+                <div class="up-stat"><div class="val {% if batch.failed_count %}bad{% endif %}">{{ batch.failed_count }}</div><div class="lbl">Errors</div></div>
+            </div>
 
-        <p><strong>Batch Identifier:</strong> <code>{{ batch.batch_id }}</code> (Source: {{ batch.source_label }})</p>
-        <p style="margin-top: 10px;"><strong>Next Step - Process Vision Pipeline:</strong></p>
-        <div class="code-banner">
-# 1. Run joint dual-stream vision pipeline on this batch:
-python manage.py process_vision --batch {{ batch.batch_id }} --joint-pairs
+            <div>
+                <strong>Next step — process vision pipeline:</strong>
+                <div class="up-code">python manage.py process_vision --batch {{ batch.batch_id }} --joint-pairs</div>
+            </div>
 
-# 2. Or review in interactive TUI (Press [P] to process, [M] to pair):
-python manage.py run_tui
+            {% if results %}
+            <div class="c-scroll">
+                <table class="c-table">
+                    <thead>
+                        <tr>
+                            <th>Original filename</th>
+                            <th>Orientation</th>
+                            <th>Status</th>
+                            <th>Vault path</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for res in results %}
+                        <tr>
+                            <td><strong>{{ res.name }}</strong></td>
+                            <td>{{ res.orientation|default:"UNKNOWN" }}</td>
+                            <td>
+                                {% if res.status == "INGESTED" %}Ingested
+                                {% elif res.status == "DUPLICATE_SKIPPED" %}<span class="muted">Duplicate skipped</span>
+                                {% else %}<span class="bad">{{ res.status }}</span>{% endif %}
+                            </td>
+                            <td class="muted">{{ res.vault_file|default:"-" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
         </div>
-        <p style="margin-top: 8px; font-size: 0.9rem; color: #1565c0;">
-            ✓ Photos are securely stored in the Evidence Vault. In your active TUI terminal, press <strong>[R]</strong> to refresh and see the new batch.
-        </p>
-
-        {% if results %}
-        <h3 style="margin-top: 22px; font-size: 1.05rem; font-weight: 600;">Uploaded Files</h3>
-        <table>
-            <thead>
-                <tr>
-                    <th>Original Filename</th>
-                    <th>Orientation</th>
-                    <th>Ingestion Status</th>
-                    <th>Vault Storage Path</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for res in results %}
-                <tr>
-                    <td><strong>{{ res.name }}</strong></td>
-                    <td>
-                        {% if res.orientation == "FRONT" %}
-                            <span class="badge badge-front">🚘 FRONT</span>
-                        {% elif res.orientation == "REAR" %}
-                            <span class="badge badge-rear">🏍️ REAR</span>
-                        {% else %}
-                            <span class="badge badge-unknown">{{ res.orientation|default:"UNKNOWN" }}</span>
-                        {% endif %}
-                    </td>
-                    <td>
-                        {% if res.status == "INGESTED" %}
-                            <span class="badge badge-success">Ingested</span>
-                        {% elif res.status == "DUPLICATE_SKIPPED" %}
-                            <span class="badge badge-warning">Duplicate Skipped</span>
-                        {% else %}
-                            <span class="badge badge-danger">{{ res.status }}</span>
-                        {% endif %}
-                    </td>
-                    <td><small>{{ res.vault_file|default:"-" }}</small></td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% endif %}
-    </div>
+    </section>
     {% endif %}
 
-    <div class="card">
-        <h2 class="card-title">Ingest Evidence Photos</h2>
-        <form method="POST" enctype="multipart/form-data" id="uploadForm">
+    <section class="c-panel">
+        <div class="c-panel-head">
+            <h2>Add a photo batch</h2>
+            <div class="c-seg" role="tablist">
+                <button type="button" class="active" id="tabBtnDual" onclick="switchTab('dual')">Front and rear</button>
+                <button type="button" id="tabBtnMixed" onclick="switchTab('mixed')">Folder or mixed files</button>
+            </div>
+        </div>
+        <form method="POST" enctype="multipart/form-data" id="uploadForm" class="up-body">
             {% csrf_token %}
-            <div class="form-group">
-                <label for="batch_label">Batch Label / Field Station Note</label>
-                <input type="text" id="batch_label" name="batch_label" placeholder="e.g. Entebbe Station - Morning Shift Field Photos">
-            </div>
-
-            <!-- Tabs: Dual Classified vs Batch Folder -->
-            <div class="tab-bar">
-                <button type="button" class="tab-btn active" id="tabBtnDual" onclick="switchTab('dual')">
-                    🚘🏍️ Classified Front & Rear Dropzones (Recommended)
-                </button>
-                <button type="button" class="tab-btn" id="tabBtnMixed" onclick="switchTab('mixed')">
-                    📂 Batch Folder / Mixed Upload
-                </button>
-            </div>
+            <label class="c-field" for="batch_label">Batch label
+                <input class="c-input" type="text" id="batch_label" name="batch_label" placeholder="e.g. Entebbe station — morning shift">
+            </label>
 
             <!-- Tab 1: Dual Classified Zones -->
-            <div class="tab-pane active" id="paneDual">
+            <div class="up-pane active" id="paneDual">
                 <div class="dual-drop-grid">
-                    <!-- Front Dropzone -->
-                    <div class="dropzone dropzone-front" id="frontDropzone">
-                        <div class="dropzone-icon">🚘</div>
-                        <div class="dropzone-title front-title">FRONT Photos Only</div>
+                    <div class="dropzone" id="frontDropzone">
+                        {% icon "camera" "ico-lg" %}
+                        <div class="dropzone-title">Front photos</div>
                         <div class="dropzone-hint">Headlamp, front mudguard, front plate angle</div>
-                        <div class="dropzone-hint" style="margin-top: 6px;">Click or drag & drop files here</div>
-                        <span class="zone-counter front-counter" id="frontCounter">0 files selected</span>
+                        <span class="zone-counter" id="frontCounter">0 files selected</span>
                         <input type="file" name="front_photos" id="frontPhotosInput" class="file-input" multiple accept="image/*">
                     </div>
 
-                    <!-- Rear Dropzone -->
-                    <div class="dropzone dropzone-rear" id="rearDropzone">
-                        <div class="dropzone-icon">🏍️</div>
-                        <div class="dropzone-title rear-title">REAR Photos Only</div>
+                    <div class="dropzone" id="rearDropzone">
+                        {% icon "camera" "ico-lg" %}
+                        <div class="dropzone-title">Rear photos</div>
                         <div class="dropzone-hint">Taillight, rear bracket, rear plate angle</div>
-                        <div class="dropzone-hint" style="margin-top: 6px;">Click or drag & drop files here</div>
-                        <span class="zone-counter rear-counter" id="rearCounter">0 files selected</span>
+                        <span class="zone-counter" id="rearCounter">0 files selected</span>
                         <input type="file" name="rear_photos" id="rearPhotosInput" class="file-input" multiple accept="image/*">
                     </div>
                 </div>
             </div>
 
             <!-- Tab 2: Batch Folder / Mixed Upload -->
-            <div class="tab-pane" id="paneMixed">
-                <div class="dropzone dropzone-mixed" id="mixedDropzone">
-                    <div class="dropzone-icon">📂</div>
-                    <div class="dropzone-title mixed-title">Batch Folder or Mixed Files</div>
-                    <div class="dropzone-hint">Select a folder containing <code>front/</code> and <code>rear/</code> subfolders, or mixed files.</div>
-                    <div class="dropzone-hint" style="margin-top: 6px;">Subfolder names are automatically classified into FRONT and REAR.</div>
-                    <span class="zone-counter mixed-counter" id="mixedCounter">0 files selected</span>
+            <div class="up-pane" id="paneMixed">
+                <div class="dropzone" id="mixedDropzone">
+                    {% icon "batches" "ico-lg" %}
+                    <div class="dropzone-title">Batch folder or mixed files</div>
+                    <div class="dropzone-hint">Select a folder with front/ and rear/ subfolders, or mixed photos.</div>
+                    <span class="zone-counter" id="mixedCounter">0 files selected</span>
                     <input type="file" name="photos" id="mixedPhotosInput" class="file-input" multiple webkitdirectory accept="image/*">
                 </div>
             </div>
 
-            <!-- Live Selection Summary Bar -->
             <div class="selection-summary" id="summaryBar">
                 <div class="summary-tags">
-                    <span>Selection:</span>
-                    <span class="badge badge-front" id="sumFront">Front: 0</span>
-                    <span class="badge badge-rear" id="sumRear">Rear: 0</span>
-                    <span class="badge badge-unknown" id="sumMixed">General: 0</span>
+                    <span class="muted">Selected:</span>
+                    <span id="sumFront">Front: 0</span>
+                    <span id="sumRear">Rear: 0</span>
+                    <span id="sumMixed">General: 0</span>
                     <strong id="sumTotal">Total: 0 files</strong>
                 </div>
-                <button type="button" class="btn-clear" onclick="clearAllSelections()">Clear All</button>
-                <div id="symmetryBadge" style="display: none; font-size: 0.85rem; font-weight: 600; padding: 8px 12px; border-radius: 6px; margin-top: 8px; width: 100%;"></div>
+                <button type="button" class="c-btn sm" onclick="clearAllSelections()">Clear all</button>
+                <div id="symmetryBadge" class="up-alert" style="display: none; width: 100%;"></div>
             </div>
 
-            <button type="submit" class="btn" id="submitBtn" disabled>Upload Photos to Evidence Vault</button>
+            <button type="submit" class="c-btn primary" id="submitBtn" disabled>{% icon "upload" %}Upload photos to vault</button>
         </form>
-    </div>
+    </section>
 
     {% if recent_batches %}
-    <div class="card">
-        <h2 class="card-title">Recent Ingestion Batches</h2>
-        <table>
-            <thead>
-                <tr>
-                    <th>Batch ID</th>
-                    <th>Source Label</th>
-                    <th>Ingested</th>
-                    <th>Duplicates</th>
-                    <th>Created At</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for b in recent_batches %}
-                <tr>
-                    <td><code>{{ b.batch_id }}</code></td>
-                    <td>{{ b.source_type }} ({{ b.source_label }})</td>
-                    <td><strong>{{ b.ingested_count }}</strong> / {{ b.total_files }}</td>
-                    <td>{{ b.duplicate_count }}</td>
-                    <td><small>{{ b.created_at|date:"Y-m-d H:i" }}</small></td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
+    <section class="c-panel">
+        <div class="c-panel-head">
+            <h2>Recent photo batches</h2>
+        </div>
+        <div class="c-scroll">
+            <table class="c-table">
+                <thead>
+                    <tr>
+                        <th>Batch ID</th>
+                        <th>Source</th>
+                        <th>Ingested</th>
+                        <th>Duplicates</th>
+                        <th>Created</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for b in recent_batches %}
+                    <tr>
+                        <td><strong>{{ b.batch_id }}</strong></td>
+                        <td>{{ b.source_type }} ({{ b.source_label }})</td>
+                        <td><strong>{{ b.ingested_count }}</strong> / {{ b.total_files }}</td>
+                        <td>{{ b.duplicate_count }}</td>
+                        <td class="muted">{{ b.created_at|date:"Y-m-d H:i" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
     {% endif %}
 </div>
 
 <script>
-    // Tab switching
     function switchTab(tab) {
         document.getElementById('tabBtnDual').classList.toggle('active', tab === 'dual');
         document.getElementById('tabBtnMixed').classList.toggle('active', tab === 'mixed');
@@ -527,28 +280,18 @@ python manage.py run_tui
 
     function setupDropzone(dropEl, inputEl, onChange) {
         dropEl.addEventListener('click', () => inputEl.click());
-
         ['dragenter', 'dragover'].forEach(ev => {
-            dropEl.addEventListener(ev, (e) => {
-                e.preventDefault();
-                dropEl.classList.add('dragover');
-            });
+            dropEl.addEventListener(ev, (e) => { e.preventDefault(); dropEl.classList.add('dragover'); });
         });
-
         ['dragleave', 'drop'].forEach(ev => {
-            dropEl.addEventListener(ev, (e) => {
-                e.preventDefault();
-                dropEl.classList.remove('dragover');
-            });
+            dropEl.addEventListener(ev, (e) => { e.preventDefault(); dropEl.classList.remove('dragover'); });
         });
-
         dropEl.addEventListener('drop', (e) => {
             if (e.dataTransfer && e.dataTransfer.files.length > 0) {
                 inputEl.files = e.dataTransfer.files;
                 onChange();
             }
         });
-
         inputEl.addEventListener('change', onChange);
     }
 
@@ -573,42 +316,34 @@ python manage.py run_tui
 
         const symBadge = document.getElementById('symmetryBadge');
         if (nFront > 0 && nRear > 0) {
-            symBadge.style.display = 'block';
+            symBadge.style.display = 'flex';
             if (nFront === nRear) {
-                symBadge.style.background = '#dcfce7';
-                symBadge.style.color = '#15803d';
-                symBadge.style.border = '1px solid #86efac';
-                symBadge.innerHTML = `✓ <strong>1:1 Symmetry Validated:</strong> ${nFront} Front and ${nRear} Rear photos selected. Ready for complete pairing!`;
+                symBadge.className = 'up-alert';
+                symBadge.innerHTML = `<span class="ico ico-yes" aria-hidden="true"></span><span><strong>1:1 count match:</strong> ${nFront} front and ${nRear} rear photos selected.</span>`;
             } else {
                 const diff = Math.abs(nFront - nRear);
-                const missing = nFront > nRear ? 'Rear' : 'Front';
-                symBadge.style.background = '#fef3c7';
-                symBadge.style.color = '#92400e';
-                symBadge.style.border = '1px solid #fcd34d';
-                symBadge.innerHTML = `⚠️ <strong>Photo Count Mismatch:</strong> ${nFront} Front vs ${nRear} Rear (${diff} ${missing} photo(s) missing). Asymmetric photos will remain INCOMPLETE!`;
+                const missing = nFront > nRear ? 'rear' : 'front';
+                symBadge.className = 'up-alert bad';
+                symBadge.innerHTML = `<span class="ico ico-alert" aria-hidden="true"></span><span><strong>Count mismatch:</strong> ${nFront} front vs ${nRear} rear (${diff} ${missing} photo(s) missing).</span>`;
             }
         } else if (nFront > 0 && nRear === 0) {
-            symBadge.style.display = 'block';
-            symBadge.style.background = '#fee2e2';
-            symBadge.style.color = '#991b1b';
-            symBadge.style.border = '1px solid #fca5a5';
-            symBadge.innerHTML = `⚠️ <strong>Incomplete Upload:</strong> Only FRONT photos selected (${nFront}). Both front and rear photos are required in the same batch to form pairs!`;
+            symBadge.style.display = 'flex';
+            symBadge.className = 'up-alert bad';
+            symBadge.innerHTML = `<span class="ico ico-alert" aria-hidden="true"></span><span><strong>Incomplete upload:</strong> Only front photos selected (${nFront}). Both front and rear photos are required to form pairs.</span>`;
         } else if (nRear > 0 && nFront === 0) {
-            symBadge.style.display = 'block';
-            symBadge.style.background = '#fee2e2';
-            symBadge.style.color = '#991b1b';
-            symBadge.style.border = '1px solid #fca5a5';
-            symBadge.innerHTML = `⚠️ <strong>Incomplete Upload:</strong> Only REAR photos selected (${nRear}). Both front and rear photos are required in the same batch to form pairs!`;
+            symBadge.style.display = 'flex';
+            symBadge.className = 'up-alert bad';
+            symBadge.innerHTML = `<span class="ico ico-alert" aria-hidden="true"></span><span><strong>Incomplete upload:</strong> Only rear photos selected (${nRear}). Both front and rear photos are required to form pairs.</span>`;
         } else {
             symBadge.style.display = 'none';
         }
 
         if (total > 0) {
             submitBtn.disabled = false;
-            submitBtn.textContent = `Upload ${total} Photo${total === 1 ? '' : 's'} to Evidence Vault`;
+            submitBtn.innerHTML = `<span class="ico ico-upload" aria-hidden="true"></span>Upload ${total} photo${total === 1 ? '' : 's'} to vault`;
         } else {
             submitBtn.disabled = true;
-            submitBtn.textContent = 'Upload Photos to Evidence Vault';
+            submitBtn.innerHTML = `<span class="ico ico-upload" aria-hidden="true"></span>Upload photos to vault`;
         }
     }
 

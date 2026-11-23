@@ -1,4 +1,4 @@
-{% load static %}
+{% load static close_ui %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -7,23 +7,18 @@
     <meta name="robots" content="noindex, nofollow">
     <title>Locked - CLOSE Copilot</title>
     <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
-    <link rel="stylesheet" href="{% static 'core/css/uganda_theme.css' %}">
-    <link rel="stylesheet" href="{% static 'core/css/app_layout.css' %}">
-    <link rel="stylesheet" href="{% static 'core/css/auth.css' %}">
+    {% include "governance/_auth_head.html" %}
 </head>
-<body>
-    <div class="uganda-flag-ribbon"></div>
-    <div class="auth-page-wrapper">
-        <div class="auth-card-box">
-            <div class="auth-card-head">
-                <h1 style="font-size:1.3rem; font-weight:800; color:#ffffff;">CLOSE <span style="color:var(--ug-yellow);">COPILOT</span></h1>
-            </div>
-            <div class="auth-card-body">
-                <div class="alert-banner warning"><span>🔒 {{ message }}</span></div>
-                <p style="font-size:0.78rem; color:var(--ug-text-muted);">Reference: {{ code }}</p>
-                {% if code != "DEVICE_NOT_PAIRED" %}<a class="btn btn-primary" href="/install/" style="justify-content:center; padding:11px;">Administrator: activate this install</a>{% endif %}
+<body class="auth-ui">
+    <main class="a-page">
+        <div class="a-card">
+            {% include "governance/_auth_brand.html" with subtitle="Locked" %}
+            <div class="a-body">
+                <div class="a-alert error">{% icon "lock" %}<span>{{ message }}</span></div>
+                <p class="a-small">Reference: {{ code }}</p>
+                {% if code != "DEVICE_NOT_PAIRED" %}<a class="c-btn primary a-full" href="/install/">Administrator: activate this install</a>{% endif %}
             </div>
         </div>
-    </div>
+    </main>
 </body>
 </html>

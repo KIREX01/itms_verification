@@ -1,4 +1,4 @@
-{% load static %}
+{% load static close_ui %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,95 +6,77 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Request Access - CLOSE Copilot</title>
     <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
-    <link rel="stylesheet" href="{% static 'core/css/uganda_theme.css' %}">
-    <link rel="stylesheet" href="{% static 'core/css/app_layout.css' %}">
-    <link rel="stylesheet" href="{% static 'core/css/auth.css' %}">
-    <style>
-        .hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-        .field-hint { font-size: 0.7rem; color: var(--ug-text-muted); margin-top: 3px; display: block; }
-    </style>
+    {% include "governance/_auth_head.html" %}
 </head>
-<body>
-    <div class="uganda-flag-ribbon"></div>
-    <div class="auth-page-wrapper">
-        <div class="auth-card-box">
+<body class="auth-ui">
+    <main class="a-page">
+        <div class="a-card">
             {% include "governance/_auth_brand.html" with subtitle="Request access" %}
 
-            <div class="auth-card-body">
+            <div class="a-body">
             {% if submitted %}
-                <div class="alert-banner success"><span>Request sent.</span></div>
-                <p style="font-size:0.9rem; line-height:1.5; text-align:center;">
-                    You'll get an email with a link to create your account once it's approved.
-                </p>
-                <a class="btn btn-secondary" href="{% url 'core:login' %}" style="justify-content:center; padding:11px;">Back to sign in</a>
+                <div class="a-alert success" role="status">{% icon "yes" %}<span>Request sent.</span></div>
+                <p>You'll get an email with a link to create your account once it's approved.</p>
+                <a class="c-btn a-full" href="{% url 'core:login' %}">Back to sign in</a>
             {% else %}
-                {% if error %}<div class="alert-banner error"><span>{{ error }}</span></div>{% endif %}
-                <form method="POST" action="/access/request/" style="display:flex; flex-direction:column; gap:12px;">
+                {% if error %}<div class="a-alert error" role="alert">{% icon "alert" %}<span>{{ error }}</span></div>{% endif %}
+                <form method="POST" action="/access/request/" class="a-form">
                     {% csrf_token %}
-                    <div class="hp-field" aria-hidden="true">
+                    <div class="a-honeypot" aria-hidden="true">
                         <label for="website">Website</label>
                         <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
                     </div>
 
-                    <div class="form-field">
-                        <label for="full_name">Full name *</label>
-                        <input type="text" id="full_name" name="full_name" value="{{ form_data.full_name|default:'' }}" required autocomplete="name">
-                    </div>
+                    <label class="c-field" for="full_name">Full name *
+                        <input class="c-input" type="text" id="full_name" name="full_name" value="{{ form_data.full_name|default:'' }}" required autocomplete="name">
+                    </label>
 
-                    <div class="form-field">
-                        <label for="email">Your email *</label>
-                        <input type="email" id="email" name="email" value="{{ form_data.email|default:'' }}" required autocomplete="email">
-                    </div>
+                    <label class="c-field" for="email">Your email *
+                        <input class="c-input" type="email" id="email" name="email" value="{{ form_data.email|default:'' }}" required autocomplete="email">
+                    </label>
 
-                    <div class="form-row">
-                        <div class="form-field">
-                            <label for="requested_role">Role *</label>
-                            <select id="requested_role" name="requested_role" class="form-select" required onchange="toggleCompanyEmail()">
+                    <div class="a-row">
+                        <label class="c-field" for="requested_role">Role *
+                            <select class="c-select" id="requested_role" name="requested_role" required onchange="toggleCompanyEmail()">
                                 <option value="">Choose…</option>
                                 {% for value, label in roles %}
                                     <option value="{{ value }}" {% if form_data.requested_role == value %}selected{% endif %}>{{ label }}</option>
                                 {% endfor %}
                             </select>
-                        </div>
-                        <div class="form-field">
-                            <label for="bond_code">Bond / warehouse *</label>
-                            <select id="bond_code" name="bond_code" class="form-select" required>
+                        </label>
+                        <label class="c-field" for="bond_code">Bond / warehouse *
+                            <select class="c-select" id="bond_code" name="bond_code" required>
                                 <option value="">Choose…</option>
                                 {% for code, name in bonds %}
                                     <option value="{{ code }}" {% if form_data.bond_code == code %}selected{% endif %}>{{ name }}</option>
                                 {% endfor %}
                             </select>
-                        </div>
+                        </label>
                     </div>
 
-                    <div class="form-field" id="company-email-row">
-                        <label for="company_email">Company email (@{{ company_domains|join:", @" }})</label>
-                        <input type="email" id="company_email" name="company_email" value="{{ form_data.company_email|default:'' }}" autocomplete="off" placeholder="name@{{ company_domains.0 }}">
-                        <span class="field-hint">Required for Team Leader, Quality Inspector and Supervisor.</span>
-                    </div>
+                    <label class="c-field" for="company_email" id="company-email-row">Company email (@{{ company_domains|join:", @" }})
+                        <input class="c-input" type="email" id="company_email" name="company_email" value="{{ form_data.company_email|default:'' }}" autocomplete="off" placeholder="name@{{ company_domains.0 }}">
+                        <span class="a-hint">Required for Team Leader, Quality Inspector and Supervisor.</span>
+                    </label>
 
-                    <div class="form-field">
-                        <label for="phone">Phone (optional)</label>
-                        <input type="tel" id="phone" name="phone" value="{{ form_data.phone|default:'' }}" autocomplete="tel">
-                    </div>
+                    <label class="c-field" for="phone"><span>Phone <span class="a-opt">(optional)</span></span>
+                        <input class="c-input" type="tel" id="phone" name="phone" value="{{ form_data.phone|default:'' }}" autocomplete="tel">
+                    </label>
 
-                    <div class="form-field">
-                        <label for="message">Note (optional)</label>
-                        <textarea id="message" name="message" rows="2">{{ form_data.message|default:'' }}</textarea>
-                    </div>
+                    <label class="c-field" for="message"><span>Note <span class="a-opt">(optional)</span></span>
+                        <textarea class="c-textarea" id="message" name="message" rows="2">{{ form_data.message|default:'' }}</textarea>
+                    </label>
 
-                    <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; padding:12px; font-weight:800;">
-                        Send request
-                    </button>
+                    <button type="submit" class="c-btn primary a-full">{% icon "send" %}Send request</button>
                 </form>
             {% endif %}
             </div>
 
-            <div class="auth-card-footer">
-                Already have an account? <a href="{% url 'core:login' %}">Sign in</a>
+            <div class="a-foot">
+                <span>Already have an account? <a href="{% url 'core:login' %}">Sign in</a></span>
             </div>
         </div>
-    </div>
+    </main>
     {% if not submitted %}
     <script>
         const COMPANY_ROLES = {{ company_roles|safe }};

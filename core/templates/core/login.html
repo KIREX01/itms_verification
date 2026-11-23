@@ -1,4 +1,4 @@
-{% load static %}
+{% load static close_ui %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -27,58 +27,47 @@
     <meta name="twitter:title" content="Sign In - CLOSE Copilot">
     <meta name="twitter:description" content="Depot plate audit, vehicle evidence inspection, and hardware inventory management.">
     <meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'core/logos/android-chrome-512x512.png' %}">
-    <link rel="stylesheet" href="{% static 'core/css/uganda_theme.css' %}">
-    <link rel="stylesheet" href="{% static 'core/css/app_layout.css' %}">
-    <link rel="stylesheet" href="{% static 'core/css/auth.css' %}">
+    {% include "governance/_auth_head.html" %}
 </head>
-<body>
-
-    <!-- Uganda National Flag Ribbon -->
-    <div class="uganda-flag-ribbon"></div>
-
-    <div class="auth-page-wrapper">
-        <div class="auth-card-box">
+<body class="auth-ui">
+    <main class="a-page">
+        <div class="a-card">
             {% include "governance/_auth_brand.html" with subtitle="Sign in" %}
 
-            <div class="auth-card-body">
+            <div class="a-body">
                 {% if error %}
-                    <div class="alert-banner error"><span>{{ error }}</span></div>
+                    <div class="a-alert error" role="alert">{% icon "alert" %}<span>{{ error }}</span></div>
                 {% endif %}
 
                 {% if info %}
-                    <div class="alert-banner success"><span>{{ info }}</span></div>
+                    <div class="a-alert success" role="status">{% icon "yes" %}<span>{{ info }}</span></div>
                 {% endif %}
 
-                <form method="POST" action="{% url 'core:login' %}" style="display:flex; flex-direction:column; gap:14px;">
+                <form method="POST" action="{% url 'core:login' %}" class="a-form">
                     {% csrf_token %}
                     <input type="hidden" name="next" value="{{ next_url }}">
 
-                    <div class="form-field">
-                        <label for="username">Username or email</label>
-                        <input type="text" id="username" name="username" value="{{ last_username }}" required autofocus autocomplete="username" autocapitalize="none">
-                    </div>
+                    <label class="c-field" for="username">Username or email
+                        <input class="c-input" type="text" id="username" name="username" value="{{ last_username }}" required autofocus autocomplete="username" autocapitalize="none">
+                    </label>
 
-                    <div class="form-field">
-                        <label for="password">Password</label>
-                        <input type="password" id="password" name="password" required autocomplete="current-password">
-                    </div>
+                    <label class="c-field" for="password">Password
+                        <input class="c-input" type="password" id="password" name="password" required autocomplete="current-password">
+                    </label>
 
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <input type="checkbox" id="remember" name="remember" value="1" checked style="accent-color:var(--ug-yellow);">
-                        <label for="remember" style="font-size:0.8rem; color:var(--ug-text-muted); cursor:pointer;">Keep me signed in</label>
-                    </div>
+                    <label class="a-check" for="remember">
+                        <input type="checkbox" id="remember" name="remember" value="1" checked>
+                        Keep me signed in
+                    </label>
 
-                    <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; padding:11px; margin-top:4px;">
-                        Sign in
-                    </button>
+                    <button type="submit" class="c-btn primary a-full">Sign in</button>
                 </form>
             </div>
 
-            <div class="auth-card-footer">
-                New here? <a href="{% url 'core:access_request' %}">Request access</a>
+            <div class="a-foot">
+                <span>New here? <a href="{% url 'core:access_request' %}">Request access</a></span>
             </div>
         </div>
-    </div>
-
+    </main>
 </body>
 </html>

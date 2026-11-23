@@ -1,4 +1,4 @@
-{% load static %}
+{% load static close_ui %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -12,119 +12,82 @@
     <link rel="icon" type="image/png" sizes="16x16" href="{% static 'core/logos/favicon-16x16.png' %}">
     <link rel="apple-touch-icon" sizes="180x180" href="{% static 'core/logos/apple-touch-icon.png' %}">
     <link rel="manifest" href="{% static 'core/logos/site.webmanifest' %}">
-
-    <link rel="stylesheet" href="{% static 'core/css/uganda_theme.css' %}">
-    <link rel="stylesheet" href="{% static 'core/css/app_layout.css' %}">
-    <link rel="stylesheet" href="{% static 'core/css/auth.css' %}">
+    {% include "governance/_auth_head.html" %}
 </head>
-<body>
+<body class="auth-ui">
+    <main class="a-page">
+        <div class="a-card wide">
+            {% include "governance/_auth_brand.html" with subtitle="Access verification" lead="Unlock with your 6-digit code or request time-bound access" %}
 
-    <div class="uganda-flag-ribbon"></div>
-
-    <div class="auth-page-wrapper">
-        <div class="auth-card-box" style="max-width:460px;">
-            <div class="auth-card-head" style="padding-bottom:10px;">
-                <div style="display:flex; justify-content:center; margin-bottom:10px;">
-                    <img src="{% static 'core/logos/android-chrome-192x192.png' %}" alt="ITMS Logo" style="width:48px; height:48px; border-radius:10px; border:1px solid var(--ug-border); object-fit:contain; background:#0c0f17;">
-                </div>
-                <h1 style="font-size:1.15rem; font-weight:800; color:#ffffff; letter-spacing:0.4px; margin:0;">
-                    🛡️ ACCESS <span style="color:var(--ug-yellow);">VERIFICATION</span>
-                </h1>
-                <p style="font-size:0.74rem; color:var(--ug-text-muted); margin-top:4px;">
-                    Unlock with your 6-digit code or request time-bound access
-                </p>
-            </div>
-
-            <div class="auth-card-body" style="padding-top:10px;">
+            <div class="a-body">
                 {% if messages %}
                     {% for msg in messages %}
-                        <div class="alert-banner {% if msg.tags == 'error' %}error{% elif msg.tags == 'warning' %}warning{% else %}info{% endif %}" style="margin-bottom:10px; font-size:0.78rem;">
-                            <span>{{ msg }}</span>
-                        </div>
+                        <div class="a-alert {% if msg.tags == 'error' %}error{% elif msg.tags == 'warning' %}warning{% else %}info{% endif %}">{% if msg.tags == 'error' or msg.tags == 'warning' %}{% icon "alert" %}{% else %}{% icon "info" %}{% endif %}<span>{{ msg }}</span></div>
                     {% endfor %}
                 {% endif %}
 
                 {% if error %}
-                    <div class="alert-banner error" style="margin-bottom:10px; font-size:0.78rem;">
-                        <span>⚠️ {{ error }}</span>
-                    </div>
+                    <div class="a-alert error" role="alert">{% icon "alert" %}<span>{{ error }}</span></div>
                 {% endif %}
 
                 {% if message %}
-                    <div class="alert-banner" style="margin-bottom:10px; background:rgba(16,185,129,0.14); border:1px solid rgba(16,185,129,0.45); color:#6ee7b7; padding:8px 10px; border-radius:6px; font-size:0.78rem;">
-                        <span>✅ {{ message }}</span>
-                    </div>
+                    <div class="a-alert success" role="status">{% icon "yes" %}<span>{{ message }}</span></div>
                 {% endif %}
 
                 {% if blocked_reason %}
-                    <div class="alert-banner error" style="margin-bottom:10px; font-size:0.78rem;">
-                        <span>🔒 {{ blocked_reason }}</span>
-                    </div>
+                    <div class="a-alert error" role="alert">{% icon "lock" %}<span>{{ blocked_reason }}</span></div>
                 {% endif %}
 
-                <!-- Compact Auto-Detected Device Line -->
-                <div style="background:rgba(15, 23, 42, 0.7); border:1px solid var(--ug-border); border-radius:6px; padding:6px 10px; margin-bottom:12px; font-size:0.7rem; color:var(--ug-text-secondary); display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; font-family:var(--font-mono);">
-                    <span>IP: <strong style="color:#93c5fd;">{{ device_identity.client_ip|default:"-" }}</strong></span>
-                    <span>MAC: <strong style="color:#fcd34d;">{{ device_identity.mac_address|default:"Auto" }}</strong></span>
-                    <span>ID: <strong style="color:#e2e8f0;">{{ device_identity.device_id|truncatechars:14 }}</strong></span>
+                <!-- Auto-detected device -->
+                <div class="a-device" aria-label="This device">
+                    <span>IP <strong>{{ device_identity.client_ip|default:"-" }}</strong></span>
+                    <span>MAC <strong>{{ device_identity.mac_address|default:"Auto" }}</strong></span>
+                    <span>ID <strong>{{ device_identity.device_id|truncatechars:14 }}</strong></span>
                 </div>
 
-                <!-- 1. Unlock with 6-Digit Code -->
-                <div style="background:rgba(250, 204, 21, 0.05); border:1px solid rgba(250, 204, 21, 0.28); border-radius:8px; padding:10px 12px; margin-bottom:14px;">
-                    <div style="font-size:0.78rem; font-weight:800; color:var(--ug-yellow); margin-bottom:8px;">
-                        🔑 Unlock with 6-Digit Code
-                    </div>
-                    <form method="POST" action="{% url 'core:access_activate' %}" style="display:grid; grid-template-columns:1fr 105px auto; gap:6px; align-items:end;">
+                <!-- 1. Unlock with 6-digit code -->
+                <section class="a-section" aria-labelledby="unlock-h">
+                    <h2 id="unlock-h">Unlock with 6-digit code</h2>
+                    <form method="POST" action="{% url 'core:access_activate' %}" class="a-form">
                         {% csrf_token %}
-                        <div class="form-field" style="margin:0;">
-                            <input type="email" id="activate_email" name="email" value="{{ prefill_email|default:'' }}" required placeholder="Work Email">
+                        <div class="a-inline">
+                            <label class="c-field" for="activate_email">Work email
+                                <input class="c-input" type="email" id="activate_email" name="email" value="{{ prefill_email|default:'' }}" required placeholder="Work Email">
+                            </label>
+                            <label class="c-field" for="activation_code">Code
+                                <input class="c-input a-code" type="text" id="activation_code" name="activation_code" maxlength="6" pattern="[0-9]{6}" required placeholder="Code" inputmode="numeric">
+                            </label>
                         </div>
-                        <div class="form-field" style="margin:0;">
-                            <input type="text" id="activation_code" name="activation_code" maxlength="6" pattern="[0-9]{6}" required placeholder="Code" style="letter-spacing:2px; font-weight:800; text-align:center;">
-                        </div>
-                        <button type="submit" class="btn btn-primary" style="padding:9px 12px; font-weight:800; white-space:nowrap;">
-                            Unlock
-                        </button>
+                        <button type="submit" class="c-btn primary a-full">{% icon "lock" %}Unlock</button>
                     </form>
-                </div>
+                </section>
 
-                <!-- 2. Request Time-Bound Access -->
-                <div style="border-top:1px solid var(--ug-border); padding-top:12px;">
-                    <div style="font-size:0.8rem; font-weight:800; color:#ffffff; margin-bottom:8px;">
-                        📩 Request Time-Bound Access
-                    </div>
-
-                    <form method="POST" action="{% url 'core:device_access_request' %}" style="display:flex; flex-direction:column; gap:10px;">
+                <!-- 2. Request time-bound access -->
+                <section class="a-section" aria-labelledby="request-h">
+                    <h2 id="request-h">Request time-bound access</h2>
+                    <form method="POST" action="{% url 'core:device_access_request' %}" class="a-form">
                         {% csrf_token %}
-                        <div class="form-field" style="margin:0;">
-                            <label for="req_email" style="font-size:0.72rem;">Work Email *</label>
-                            <input type="email" id="req_email" name="email" value="{{ prefill_email|default:'' }}" required placeholder="operator@info.kirex.online">
+                        <label class="c-field" for="req_email">Work email *
+                            <input class="c-input" type="email" id="req_email" name="email" value="{{ prefill_email|default:'' }}" required placeholder="operator@info.kirex.online">
+                        </label>
+                        <div class="a-row">
+                            <label class="c-field" for="req_full_name">Full name *
+                                <input class="c-input" type="text" id="req_full_name" name="full_name" value="" required placeholder="e.g. Okello Samuel">
+                            </label>
+                            <label class="c-field" for="req_reason"><span>Reason <span class="a-opt">(optional)</span></span>
+                                <input class="c-input" type="text" id="req_reason" name="reason" value="" placeholder="e.g. Shift renewal">
+                            </label>
                         </div>
-
-                        <div class="form-row">
-                            <div class="form-field" style="margin:0;">
-                                <label for="req_full_name" style="font-size:0.72rem;">Full Name *</label>
-                                <input type="text" id="req_full_name" name="full_name" value="" required placeholder="e.g. Okello Samuel">
-                            </div>
-                            <div class="form-field" style="margin:0;">
-                                <label for="req_reason" style="font-size:0.72rem;">Reason (Optional)</label>
-                                <input type="text" id="req_reason" name="reason" value="" placeholder="e.g. Shift renewal">
-                            </div>
-                        </div>
-
-                        <button type="submit" class="btn btn-secondary" style="width:100%; justify-content:center; padding:10px; font-weight:800; border:1px solid var(--ug-yellow); color:var(--ug-yellow);">
-                            Request Access 📨
-                        </button>
+                        <button type="submit" class="c-btn a-full">{% icon "send" %}Request access</button>
                     </form>
-                </div>
+                </section>
             </div>
 
-            <div class="auth-card-footer" style="display:flex; justify-content:space-between; font-size:0.76rem; padding-top:10px;">
-                <a href="{% url 'core:login' %}">Sign In</a>
+            <div class="a-foot split">
+                <a href="{% url 'core:login' %}">Sign in</a>
                 <a href="{% url 'core:access_request' %}">Request access</a>
             </div>
         </div>
-    </div>
-
+    </main>
 </body>
 </html>

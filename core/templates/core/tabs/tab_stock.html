@@ -1,763 +1,417 @@
-<div class="tab-pane" id="pane-stock">
-    <!-- Embedded High-Performance Grid & KPI Layout Guarantees -->
-    <style>
-        .stock-kpi-grid {
-            display: grid !important;
-            grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
-            gap: 8px !important;
-            margin-bottom: 12px !important;
-            width: 100% !important;
-            box-sizing: border-box !important;
-        }
-        .stock-kpi-card {
-            background: #111622 !important;
-            border: 1px solid rgba(255, 255, 255, 0.1) !important;
-            border-radius: var(--radius-md, 6px) !important;
-            padding: 8px 10px !important;
-            display: flex !important;
-            flex-direction: column !important;
-            gap: 3px !important;
-            min-width: 0 !important;
-            width: 100% !important;
-            box-sizing: border-box !important;
-            transition: transform 0.15s ease, border-color 0.15s ease !important;
-        }
-        .stock-kpi-card:hover {
-            transform: translateY(-2px) !important;
-            border-color: rgba(255, 255, 255, 0.25) !important;
-        }
-        .stock-kpi-header {
-            display: flex !important;
-            align-items: center !important;
-            gap: 5px !important;
-            margin-bottom: 2px !important;
-            min-width: 0 !important;
-        }
-        .stock-kpi-icon {
-            font-size: 0.85rem !important;
-            line-height: 1 !important;
-            flex-shrink: 0 !important;
-        }
-        .stock-kpi-label {
-            font-size: 0.68rem !important;
-            font-weight: 700 !important;
-            text-transform: uppercase !important;
-            letter-spacing: 0.5px !important;
-            color: rgba(255, 255, 255, 0.75) !important;
-            white-space: nowrap !important;
-            overflow: hidden !important;
-            text-overflow: ellipsis !important;
-        }
-        .stock-kpi-val {
-            font-size: 1.3rem !important;
-            font-weight: 800 !important;
-            font-family: var(--font-mono, monospace) !important;
-            color: #ffffff !important;
-            line-height: 1.1 !important;
-        }
-        .stock-kpi-sub {
-            font-size: 0.65rem !important;
-            color: rgba(255, 255, 255, 0.6) !important;
-            white-space: nowrap !important;
-            overflow: hidden !important;
-            text-overflow: ellipsis !important;
-        }
-        .stock-kpi-card.highlight-closing {
-            border-top: 3px solid #38bdf8 !important;
-            background: linear-gradient(180deg, rgba(56, 189, 248, 0.08) 0%, #111622 100%) !important;
-        }
-        .stock-kpi-card.highlight-physical {
-            border-top: 3px solid #f59e0b !important;
-            background: linear-gradient(180deg, rgba(245, 158, 11, 0.08) 0%, #111622 100%) !important;
-        }
-        .stock-kpi-card.highlight-unallocated {
-            border-top: 3px solid #10b981 !important;
-            background: linear-gradient(180deg, rgba(16, 185, 129, 0.08) 0%, #111622 100%) !important;
-        }
-        @media (max-width: 1200px) {
-            .stock-kpi-grid {
-                grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-            }
-        }
-        @media (max-width: 768px) {
-            .stock-kpi-grid {
-                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-                gap: 6px !important;
-            }
-        }
-        @media (max-width: 420px) {
-            .stock-kpi-grid {
-                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-                gap: 4px !important;
-            }
-        }
-    </style>
+{% load close_ui %}
+<!-- TAB 5: PLATE STOCK (redesign: one "Add plates" box replaces the paste dialog) -->
+<div class="tab-pane c-page" id="pane-stock">
+    <div class="c-page-inner stock-page">
 
-    <div class="itms-split-view active">
-        <!-- LEFT PANE: Main Operations (65%) -->
-        <div class="itms-table-panel" style="padding: 14px;">
-            <div class="pane-header hide-mobile">
-                <h2>🏭 Bond Stock & Logistics <span class="view-only-chip gov-hidden" data-cap-missing="stock.edit stock.scan"><span class="ico ico-view" aria-hidden="true"></span> View only</span></h2>
-                <div class="header-actions" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-                    <button class="btn btn-secondary" id="btn-refresh-stock-tab" onclick="refreshStockTab()" style="font-weight: 700; display: inline-flex; align-items: center; gap: 5px;" title="Centralized atomic refresh of stock ledger, subtabs, and KPIs (Hotkey: R)">
-                        <span id="btn-refresh-stock-spinner">🔄</span> Refresh <span class="hotkey">R</span>
-                    </button>
-                    <div class="stock-shift-pill-container" style="display:inline-flex; align-items:center; gap:6px;">
-                        <span class="badge badge-dark" style="display:inline-flex; align-items:center; gap:6px; padding:5px 10px; font-size:0.82rem; font-weight:700; background:#0f172a; border:1px solid #334155; border-radius:4px;">
-                            <span style="color:#ffffff !important;">Active Shift:</span>
-                            <strong id="stock-active-shift-badge" style="color:#38bdf8; font-family:var(--font-mono);">Loading...</strong>
-                        </span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Stock Subnav & Filter Funnel Strip -->
-            <div class="stock-subnav-strip" style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px;">
-                <div class="stock-mode-nav" style="flex:1; margin-bottom:0; display:flex; gap:6px;">
-                    <button class="btn btn-primary stock-mode-btn active" id="btn-mode-dispatch" onclick="setStockMode('dispatch')">
-                        📦 Dispatch
-                    </button>
-                    <button class="btn btn-secondary stock-mode-btn" id="btn-mode-movements" onclick="setStockMode('movements')">
-                        🚚 Movements
-                    </button>
-                    <button class="btn btn-secondary stock-mode-btn" id="btn-mode-audit" onclick="setStockMode('audit')">
-                        <span class="ico ico-search" aria-hidden="true"></span> Safe Audit
-                    </button>
-                    <button class="btn btn-secondary stock-mode-btn" id="btn-mode-ledger" onclick="setStockMode('ledger')">
-                        📊 Ledger
-                    </button>
-                </div>
-                <button type="button" class="mobile-filter-funnel-btn" id="btn-stock-filter-funnel" onclick="toggleMobileFilterPanel('stock-filter-drawer', this)" title="Filter Stock, Barcode Scan, or Actions" aria-label="Toggle Filters">
-                    <svg class="funnel-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
-                    <span>Filters</span>
-                </button>
-            </div>
-
-            <!-- Universal Command Bar (Collapsible Filter Drawer on Mobile) -->
-            <div class="collapsible-filter-drawer" id="stock-filter-drawer">
-                <div class="stock-command-bar" style="width:100%; margin-bottom:0;">
-                    <select id="stock-category-select" class="form-control" style="width: 130px; font-weight: 600;" aria-label="Stock Category">
-                        <option value="PSV">PSV White</option>
-                        <option value="PMO">PMO Yellow</option>
-                    </select>
-                    <input type="text" id="stock-universal-scan" class="form-control" style="flex: 1;" placeholder="Scan barcode or type plate... (Press / to focus)" autocomplete="off" aria-label="Universal barcode scan or registration plate input">
-                    <div class="stock-command-bar-actions">
-                        <button class="btn btn-warning" id="btn-view-blocked-stock" onclick="openNotOnStockModal()" style="display: none; font-size: 0.85rem; font-weight: 700; align-items: center; gap: 4px;" title="View plates not on stock needing ITMS transfer">
-                            <span class="ico ico-alert" aria-hidden="true"></span> Not On Stock (<span id="lbl-blocked-stock-count">0</span>)
-                        </button>
-                        <button class="btn btn-secondary" onclick="openStockPasteModal()" title="Paste registration numbers from Excel (V)">📋 Paste <span class="hotkey">V</span></button>
-                        <a href="/mobile/" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="display:inline-flex; align-items:center; gap:6px; font-weight:700; color:#38bdf8; text-decoration:none;" title="Open Mobile Scanner Companion">
-                            📱 Mobile Scanner &rarr;
-                        </a>
-                        <button class="btn btn-primary" onclick="syncStock()" title="Unified sync with ITMS (S)">⟳ Sync <span class="hotkey">S</span></button>
-                        <div class="dropdown" style="position:relative; display:inline-block;">
-                            <button class="btn btn-secondary dropdown-toggle" onclick="toggleStockExportMenu(event)" title="Export Shift Stock CSVs (Hotkey: E)">
-                                📊 Export CSVs ▾ <span class="hotkey">E</span>
-                            </button>
-                            <div id="stock-export-dropdown" style="display:none; position:absolute; right:0; top:100%; margin-top:4px; background:#0f172a; border:1px solid #334155; border-radius:6px; box-shadow:0 8px 24px rgba(0,0,0,0.6); z-index:100; min-width:230px; overflow:hidden;">
-                                <a href="javascript:void(0)" onclick="exportStockCSV()" style="display:block; padding:8px 12px; color:#38bdf8; text-decoration:none; font-size:0.8rem; font-weight:700; border-bottom:1px solid #1e293b;">
-                                    📊 Daily Reconciliation Ledger CSV
-                                </a>
-                                <a href="javascript:void(0)" onclick="exportDispatchCSV()" style="display:block; padding:8px 12px; color:#4ade80; text-decoration:none; font-size:0.8rem; font-weight:600; border-bottom:1px solid #1e293b;">
-                                    📦 Safe Room Dispatches CSV
-                                </a>
-                                <a href="javascript:void(0)" onclick="exportMovementsCSV()" style="display:block; padding:8px 12px; color:#60a5fa; text-decoration:none; font-size:0.8rem; font-weight:600; border-bottom:1px solid #1e293b;">
-                                    🚚 Inbound Movements &amp; Transfers CSV
-                                </a>
-                                <a href="javascript:void(0)" onclick="exportAuditCSV()" style="display:block; padding:8px 12px; color:#e2e8f0; text-decoration:none; font-size:0.8rem; font-weight:600; border-bottom:1px solid #1e293b;">
-                                    <span class="ico ico-search" aria-hidden="true"></span> Safe Room Audit Scans CSV
-                                </a>
-                                <a href="javascript:void(0)" onclick="exportUnregistered()" style="display:block; padding:8px 12px; color:#f87171; text-decoration:none; font-size:0.8rem; font-weight:600; border-bottom:1px solid #1e293b;">
-                                    <span class="ico ico-alert" aria-hidden="true"></span> Unregistered Safe Kits CSV
-                                </a>
-                                <a href="javascript:void(0)" onclick="exportCategoryFromStock('blocked')" style="display:block; padding:8px 12px; color:#f59e0b; text-decoration:none; font-size:0.8rem; font-weight:600;">
-                                    🚫 Blocked / Not On Stock CSV
-                                </a>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-
-
-            <!-- Mirrored Compatibility Container -->
-            <div id="stock-status-strip" class="stock-status-pills" style="display:none;"></div>
-
-            <!-- Instant Verification & Status Feedback Strip -->
-            <div id="stock-feedback-alert" class="alert alert-success" style="margin-bottom: 12px; font-size: 0.95rem; font-weight: 700; padding: 10px 14px;">
-                🟢 READY FOR SCANNING: Scan plate or click Paste to load from Excel.
-            </div>
-
-            <!-- MODE 1: Dispatch -->
-            <div id="mode-dispatch" class="stock-mode-container active" style="display: flex; flex-direction: column; flex: 1; overflow: hidden; min-height: 0;">
-                <div class="stock-filter-pills-bar" style="display: flex; gap: 6px; margin-bottom: 8px; align-items: center; flex-wrap: wrap;">
-                    <button type="button" class="btn btn-primary btn-sm stock-table-filter-pill active" id="btn-filter-disp-all" onclick="filterDispatchTable('all')" style="padding: 3px 10px; font-size: 0.78rem; font-weight: 700;">
-                        All Dispatched (<span id="count-disp-all">0</span>)
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-sm stock-table-filter-pill" id="btn-filter-disp-valid" onclick="filterDispatchTable('valid')" style="padding: 3px 10px; font-size: 0.78rem;">
-                        ✓ In Stock (<span id="count-disp-valid">0</span>)
-                    </button>
-                    <button type="button" class="btn btn-warning btn-sm stock-table-filter-pill" id="btn-filter-disp-blocked" onclick="filterDispatchTable('blocked')" style="padding: 3px 10px; font-size: 0.78rem; font-weight: 700; color: #fca5a5; background: rgba(239, 68, 68, 0.2); border: 1px solid #ef4444;">
-                        <span class="ico ico-alert" aria-hidden="true"></span> Not On Stock (<span id="count-disp-blocked">0</span>)
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-sm stock-table-filter-pill" id="btn-filter-disp-unalloc" onclick="filterDispatchTable('unallocated')" style="padding: 3px 10px; font-size: 0.78rem;">
-                        <span class="ico ico-no" aria-hidden="true"></span> Unallocated Floor (<span id="count-disp-unalloc">0</span>)
-                    </button>
-                </div>
-                <div class="itms-table-scroll">
-                    <table class="itms-grid-table" id="table-stock-dispatch">
-                        <thead>
-                            <tr>
-                                <th style="width: 50px;">#</th>
-                                <th style="width: 100px;">Time</th>
-                                <th style="width: 130px;">Plate Number</th>
-                                <th style="width: 110px;">Category</th>
-                                <th style="width: 140px;">Kit Code</th>
-                                <th style="width: 140px;">GPS Tracker</th>
-                                <th style="width: 120px;">Status</th>
-                                <th style="width: 130px;">Operator</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr><td colspan="8" class="text-center" style="padding: 30px; color: var(--ug-text-muted);">Loading dispatch logs...</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-                <div class="table-pagination-bar" style="margin-top: auto; display: flex; justify-content: space-between; align-items: center; padding: 10px 0 0 0;">
-                    <span id="dispatch-summary" style="font-weight: 700; color: var(--ug-green); font-size: 0.9rem;">Dispatched Today: 0 kits</span>
-                    <div style="display: flex; gap: 8px; align-items: center;">
-                        <button class="btn btn-success" id="btn-export-dispatches" onclick="exportDispatchCSV()" style="padding: 5px 14px; font-size: 0.82rem; font-weight: 700;" title="Export dispatched plates scanned today as CSV">
-                            📊 Export Dispatched CSV
-                        </button>
-                        <button class="btn btn-danger" id="btn-clear-dispatches" onclick="clearDispatchesToday()" style="padding: 5px 12px; font-size: 0.8rem;">Clear Dispatches Today</button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- MODE 2: Movements -->
-            <div id="mode-movements" class="stock-mode-container" style="display: none; flex-direction: column; flex: 1; overflow: hidden; min-height: 0;">
-                <div class="itms-table-scroll">
-                    <table class="itms-grid-table" id="table-stock-movements">
-                        <thead>
-                            <tr>
-                                <th style="width: 50px;">#</th>
-                                <th style="width: 90px;">Time</th>
-                                <th style="width: 150px;">Movement Type</th>
-                                <th style="width: 100px;">Category</th>
-                                <th style="width: 180px;">Source / Dest / Reason</th>
-                                <th style="width: 140px;">Reference</th>
-                                <th style="width: 80px;">Count</th>
-                                <th>Sample Plates</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr><td colspan="8" class="text-center" style="padding: 30px; color: var(--ug-text-muted);">Loading movements...</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-                <div class="table-pagination-bar" style="margin-top: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 0 0 0;">
-                    <button class="btn btn-primary" id="btn-quick-delivery-mvt" onclick="openQuickDeliveryModal()" style="padding: 6px 14px; font-size: 0.85rem; font-weight: 700;" title="Quick count inbound delivery without barcode scanning">📦 Quick Delivery</button>
-                    <select id="movement-type" class="form-control" style="width: 160px; font-size: 0.85rem;" aria-label="Stock Movement Type">
-                        <option value="DELIVERY">Inbound Delivery</option>
-                        <option value="TRANSFER_IN">Bond Transfer In</option>
-                        <option value="TRANSFER_OUT">Bond Transfer Out</option>
-                        <option value="RETURN">Line Return</option>
-                    </select>
-                    <input type="text" id="movement-partner" class="form-control" placeholder="Partner / Bond / Reason..." style="flex: 1; min-width: 150px; font-size: 0.85rem;" aria-label="Movement Partner, Destination Bond, or Reason">
-                    <input type="text" id="movement-ref" class="form-control" placeholder="Batch / Waybill..." style="width: 130px; font-size: 0.85rem;" aria-label="Movement Batch or Waybill Reference">
-                    <span id="lbl-movement-staged" class="badge badge-muted" style="font-size: 0.85rem; padding: 6px 10px;">Staged: 0 plates</span>
-                    <button class="btn btn-success" onclick="commitMovement()" style="padding: 6px 14px; font-size: 0.85rem; font-weight: 700;">✓ Commit Movement</button>
-                    <button class="btn btn-secondary" onclick="clearMovementStaged()" style="padding: 6px 12px; font-size: 0.85rem;">Clear Staged</button>
-                    <button class="btn btn-primary" id="btn-export-movements" onclick="exportMovementsCSV()" style="padding: 6px 12px; font-size: 0.85rem; font-weight: 600;" title="Export all inbound deliveries and bond transfers as CSV">📊 Export Movements CSV</button>
-                </div>
-            </div>
-
-            <!-- MODE 3: Safe Audit -->
-            <div id="mode-audit" class="stock-mode-container" style="display: none; flex-direction: column; flex: 1; overflow: hidden; min-height: 0;">
-                <div class="itms-table-scroll">
-                    <table class="itms-grid-table" id="table-stock-audit">
-                        <thead>
-                            <tr>
-                                <th style="width: 50px;">#</th>
-                                <th style="width: 130px;">Plate Number</th>
-                                <th style="width: 130px;">Verification</th>
-                                <th style="width: 150px;">Kit Code</th>
-                                <th style="width: 150px;">GPS Tracker</th>
-                                <th style="width: 130px;">Front BLE</th>
-                                <th style="width: 130px;">Rear BLE</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr><td colspan="7" class="text-center" style="padding: 30px; color: var(--ug-text-muted);">Loading audit data...</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-                <div class="table-pagination-bar" style="margin-top: auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 0 0 0;">
-                    <span id="audit-summary" style="font-weight: 700; flex: 1; font-size: 0.85rem; color: #fff;">Safe Audit Summary: Physical Audited: 0 │ Verified: 0 │ Unregistered: 0 │ Variance: 0</span>
-                    <input type="number" id="audit-manual-count" class="form-control" placeholder="Manual Count" style="width: 130px; font-size: 0.85rem;" aria-label="Manual Physical Audit Count">
-                    <button class="btn btn-primary" onclick="setManualAuditCount()" style="padding: 6px 12px; font-size: 0.85rem;">Set Count</button>
-                    <button class="btn btn-secondary" id="btn-export-audit" onclick="exportAuditCSV()" style="padding: 6px 12px; font-size: 0.85rem; font-weight: 600;" title="Export all physical count audit scans as CSV">📊 Export Audit Scans</button>
-                    <button class="btn btn-danger" onclick="exportUnregistered()" style="padding: 6px 12px; font-size: 0.85rem;">Export Unregistered</button>
-                </div>
-            </div>
-
-            <!-- MODE 4: Ledger -->
-            <div id="mode-ledger" class="stock-mode-container" style="display: none; flex-direction: column; flex: 1; overflow: hidden; min-height: 0;">
-                <div class="itms-table-scroll">
-                    <table class="itms-grid-table" id="table-stock-ledger">
-                        <thead>
-                            <tr>
-                                <th style="width: 240px;">Stock Movement Category</th>
-                                <th style="width: 130px;">PMO Yellow</th>
-                                <th style="width: 130px;">PSV White</th>
-                                <th style="width: 140px;">Total Combined</th>
-                                <th>Notes & Explanations</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr><td colspan="5" class="text-center" style="padding: 30px; color: var(--ug-text-muted);">Loading ledger...</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-                <div class="table-pagination-bar" style="margin-top: auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 0 0 0;">
-                    <button class="btn btn-primary" id="btn-open-edit-ledger" onclick="openEditLedgerModal()" style="font-size: 0.85rem; font-weight: 700;" title="Edit Daily Stock Ledger: Opening Balances, Targets, Overrides & Notes (Hotkey: O)"><span class="ico ico-edit" aria-hidden="true"></span> Edit Ledger <span class="hotkey">O</span></button>
-                    <button class="btn btn-primary" id="btn-open-email-report" onclick="openEmailStockReportModal()" style="font-size: 0.85rem; font-weight: 700; background: #2563eb; border-color: #3b82f6;" title="Email official 9-row daily reconciliation report">📧 Email Report</button>
-                    <button class="btn btn-secondary" onclick="refreshStockLedger()" style="font-size: 0.85rem;">🔄 Refresh Ledger <span class="hotkey">R</span></button>
-                    <button class="btn btn-success" id="btn-export-ledger" onclick="exportStockCSV()" style="font-size: 0.85rem; font-weight: 700;" title="Export full daily reconciliation ledger as CSV">📊 Export Reconciliation CSV</button>
-                </div>
-            </div>
-
-        </div>
-
-        <!-- RIGHT PANE: Kit Inspector (35%) -->
-        <div class="itms-inspector-panel" id="stock-inspector-card">
-            <div class="inspector-header">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap: 8px;">
-                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                        <div class="inspector-plate-hero" id="ins-plate">SCAN PLATE</div>
-                        <button type="button" class="btn-copy-small" onclick="copyCurrentInspectorPlate()" title="Copy Plate Number" style="background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.15); border-radius:4px; color:#ffffff; cursor:pointer; font-size:0.82rem; padding:3px 7px;">📋</button>
-                        <span id="ins-cat-badge" class="badge badge-muted" style="display: none;">PSV</span>
-                    </div>
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <span id="ins-status" class="badge badge-green" style="display: none;">✓ ON STOCK</span>
-                        <button type="button" class="btn btn-secondary mobile-only-btn" id="btn-close-stock-inspector" onclick="closeStockMobileInspector()" title="Close Inspector" style="display:none; padding:6px 14px; font-size:0.82rem; font-weight:700; color:#ffffff !important; border:1px solid rgba(255,255,255,0.25); background:#1e293b; border-radius:var(--radius-sm);">✕ Close</button>
-                    </div>
-                </div>
-                <div class="inspector-order-num" id="ins-desc" style="margin-top: 5px;">Scan barcode or click a plate to inspect hardware profile & stock status.</div>
-            </div>
-
-            <!-- Blocked Plate Warning Alert -->
-            <div id="ins-error-box" class="alert alert-danger" style="display: none; font-size: 0.82rem; padding: 10px 12px; margin-bottom: 12px; line-height: 1.4;">
-                ⛔ NOT ON STOCK (BLOCKED): Set physical box aside and swap with kits on stock!
-            </div>
-
-            <div id="inspector-content" style="display: none; flex-direction: column; gap: 14px;">
-                <!-- 🛰️ Hardware Profile -->
-                <div>
-                    <div class="inspector-section-title">🛰️ Hardware Profile</div>
-                    <div class="hardware-box">
-                        <div class="hw-row">
-                            <span class="hw-label">Kit Code:</span>
-                            <div style="display:flex; align-items:center; gap:6px;">
-                                <span class="hw-val" id="ins-kit-code">---</span>
-                                <button type="button" onclick="copyTextToClipboard(document.getElementById('ins-kit-code').innerText, 'Kit Code')" title="Copy Kit Code" style="background:none; border:none; color:rgba(255,255,255,0.6); cursor:pointer; font-size:0.75rem; padding:0 2px;">📋</button>
-                            </div>
-                        </div>
-                        <div class="hw-row">
-                            <span class="hw-label">Warehouse:</span>
-                            <span class="hw-val" id="ins-warehouse">---</span>
-                        </div>
-                        <div class="hw-row">
-                            <span class="hw-label">GPS Tracker:</span>
-                            <div style="display:flex; align-items:center; gap:6px;">
-                                <span class="hw-val" id="ins-gps">---</span>
-                                <button type="button" onclick="copyTextToClipboard(document.getElementById('ins-gps').innerText, 'GPS Tracker')" title="Copy GPS Tracker" style="background:none; border:none; color:rgba(255,255,255,0.6); cursor:pointer; font-size:0.75rem; padding:0 2px;">📋</button>
-                            </div>
-                        </div>
-                        <div class="hw-row">
-                            <span class="hw-label">Front BLE:</span>
-                            <span class="hw-val" id="ins-front">---</span>
-                        </div>
-                        <div class="hw-row">
-                            <span class="hw-label">Rear BLE:</span>
-                            <span class="hw-val" id="ins-rear">---</span>
-                        </div>
-                        <div class="hw-row">
-                            <span class="hw-label">Front Plate Serial:</span>
-                            <span class="hw-val" id="ins-fplate">---</span>
-                        </div>
-                        <div class="hw-row">
-                            <span class="hw-label">Rear Plate Serial:</span>
-                            <span class="hw-val" id="ins-rplate">---</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 📥 ITMS Order Linkage -->
-                <div>
-                    <div class="inspector-section-title">📥 ITMS Order Linkage</div>
-                    <div class="hardware-box" id="ins-order-box">
-                        <div class="hw-row">
-                            <span class="hw-label">Order #:</span>
-                            <span class="hw-val" id="ins-order-num">---</span>
-                        </div>
-                        <div class="hw-row">
-                            <span class="hw-label">Order Status:</span>
-                            <span class="hw-val" id="ins-order-status">---</span>
-                        </div>
-                        <div class="hw-row">
-                            <span class="hw-label">Owner / Fleet:</span>
-                            <span class="hw-val" id="ins-order-owner">---</span>
-                        </div>
-                        <div class="hw-row">
-                            <span class="hw-label">Motorcycle:</span>
-                            <span class="hw-val" id="ins-order-bike">---</span>
-                        </div>
-                        <div class="hw-row">
-                            <span class="hw-label">Chassis / VIN:</span>
-                            <span class="hw-val" id="ins-order-chassis">---</span>
-                        </div>
-                    </div>
-                    <div id="ins-unallocated-box" style="display: none; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: var(--radius-md); padding: 8px 12px; font-size: 0.8rem; color: #34d399; font-weight: 700;">
-                        ● Unallocated Kit (Available for line allocation)
-                    </div>
-                </div>
-
-                <!-- 📤 Line Dispatch Record -->
-                <div id="ins-dispatch-section" style="display: none;">
-                    <div class="inspector-section-title">📤 Line Dispatch Record</div>
-                    <div class="hardware-box">
-                        <div class="hw-row">
-                            <span class="hw-label">Dispatched At:</span>
-                            <span class="hw-val" id="ins-disp-time">---</span>
-                        </div>
-                        <div class="hw-row">
-                            <span class="hw-label">Category:</span>
-                            <span class="hw-val" id="ins-disp-cat">---</span>
-                        </div>
-
-                <!-- Quick Action Buttons -->
-                <div style="display:flex; flex-direction:column; gap:8px; margin-top:6px;">
-                    <a href="#" id="link-ins-itms-web" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="display:none; font-size:0.8rem; padding:8px 12px; text-decoration:none; color:#ffffff !important; font-weight:700; justify-content:center; gap:6px; background:#1e293b; border:1px solid rgba(255,255,255,0.2); border-radius:var(--radius-sm);">
-                        🌐 Open Order on ITMS Portal &rarr;
-                    </a>
-                </div>
-
-                <!-- Mobile Sticky Bottom Bar -->
-                <div class="mobile-inspector-bottom-bar" style="margin-top:auto; padding-top:14px; position:sticky; bottom:0; background:linear-gradient(to top, var(--ug-black-card) 85%, transparent); z-index:10;">
-                    <button type="button" class="btn btn-secondary mobile-only-btn" onclick="closeStockMobileInspector()" style="display:none; width:100%; min-height:44px; font-size:0.9rem; font-weight:800; color:#ffffff !important; background:#1e293b; border:1px solid rgba(255,255,255,0.25); border-radius:var(--radius-md); justify-content:center;">
-                        ✕ Close Inspector
-                    </button>
-                </div>
-                        <div class="hw-row">
-                            <span class="hw-label">Shift Suffix:</span>
-                            <span class="hw-val" id="ins-disp-suffix">---</span>
-                        </div>
-                        <div class="hw-row">
-                            <span class="hw-label">Dispatch Status:</span>
-                            <span class="hw-val" id="ins-disp-status">---</span>
-                        </div>
-                        <div class="hw-row">
-                            <span class="hw-label">Operator:</span>
-                            <span class="hw-val" id="ins-disp-operator">---</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Context-Aware Paste from Excel Modal -->
-<div class="modal-overlay" id="stock-paste-modal">
-    <div class="modal-box" style="width: 620px; max-width: 95vw;">
-        <div class="modal-header">
-            <h3 class="modal-title"><span id="paste-modal-icon">📋</span> <span id="paste-modal-title">Paste from Excel</span></h3>
-            <button class="modal-close" onclick="closeStockPasteModal()">×</button>
-        </div>
-        <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px;">
-            <div id="paste-context-banner" class="alert alert-info" style="font-size: 0.85rem; padding: 10px 12px; margin: 0; line-height: 1.45;">
-                Paste a column of registration numbers from Excel below. System mode: <span id="paste-mode-label" style="font-weight: bold; color: var(--ug-yellow);">DISPATCH</span>.
-            </div>
-
-            <!-- Contextual Movements Controls (Visible ONLY in Movements mode) -->
-            <div id="paste-movements-controls" style="display: none; background: rgba(255,255,255,0.03); border: 1px solid var(--ug-border); border-radius: var(--radius-md); padding: 10px 12px;">
-                <label style="font-size: 0.82rem; font-weight: 700; color: #38bdf8; margin-bottom: 6px; display: block;">Select Movement Operation:</label>
-                <div style="display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 8px;">
-                    <label style="font-size: 0.85rem; display: flex; align-items: center; gap: 4px; cursor: pointer; color: #fff;">
-                        <input type="radio" name="paste-mvt-type" id="paste-mvt-radio-deliv" value="DELIVERY" checked onchange="onPasteMovementTypeChange(this.value)"> 📦 Inbound Delivery (Add Delivered Kits)
-                    </label>
-                    <label style="font-size: 0.85rem; display: flex; align-items: center; gap: 4px; cursor: pointer; color: #fff;">
-                        <input type="radio" name="paste-mvt-type" id="paste-mvt-radio-ret" value="RETURN" onchange="onPasteMovementTypeChange(this.value)"> ↩️ Line Return (Add Returned Kits)
-                    </label>
-                    <label style="font-size: 0.85rem; display: flex; align-items: center; gap: 4px; cursor: pointer; color: #fff;">
-                        <input type="radio" name="paste-mvt-type" id="paste-mvt-radio-trin" value="TRANSFER_IN" onchange="onPasteMovementTypeChange(this.value)"> ⇄ Bond Transfer In
-                    </label>
-                </div>
-                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                    <input type="text" id="paste-mvt-partner" class="form-control" placeholder="Source / Supplier / Reason (e.g. SPIRO Warehouse)" style="flex: 1; min-width: 160px; font-size: 0.82rem;">
-                    <input type="text" id="paste-mvt-ref" class="form-control" placeholder="Reference # (e.g. Delivery Note #)" style="width: 140px; font-size: 0.82rem;">
-                </div>
-            </div>
-
+        <header class="c-page-head stock-head">
             <div>
-                <label for="stock-paste-area" style="font-size: 0.82rem; font-weight: 600; color: var(--ug-text-muted); display: block; margin-bottom: 4px;">Paste Column from Excel (Registration Plates or Barcodes):</label>
-                <textarea id="stock-paste-area" class="form-control" style="height: 180px; width: 100%; font-family: monospace; font-size: 0.9rem;" placeholder="UMA 123A&#10;UMB 456B&#10;UMC 789C..." aria-label="Registration numbers pasted from Excel"></textarea>
+                <h1>Plate stock</h1>
+                <p class="stock-sub">
+                    <span class="view-only-chip gov-hidden" data-cap-missing="stock.edit stock.scan">{% icon "view" %} View only</span>
+                    <span id="stock-active-shift-badge" class="sr-only">Loading</span>
+                </p>
             </div>
-            
-            <div id="paste-movement-warning" class="alert alert-warning" style="display: none; font-size: 0.82rem; padding: 8px 12px; margin: 0;"></div>
-        </div>
-        <div class="modal-footer" style="display: flex; gap: 8px; justify-content: space-between; align-items: center;">
-            <button class="btn btn-secondary" onclick="openMobileConnectModal()">📱 Scan with Mobile</button>
-            <div style="display: flex; gap: 8px;">
-                <button class="btn btn-secondary" onclick="closeStockPasteModal()">Cancel</button>
-                <button class="btn btn-warning" id="btn-paste-check-stock" onclick="checkStockPasteAvailability()" title="Check stock availability and report unlisted plates without dispatching"><span class="ico ico-search" aria-hidden="true"></span> Check Stock Only</button>
-                <button class="btn btn-primary" id="btn-process-stock-paste" onclick="processStockPaste()" title="Process pasted plates">⚡ Dispatch Plates</button>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Plates Not On Stock Modal (ITMS Transfer Required) -->
-<div class="modal-overlay" id="stock-not-on-stock-modal">
-    <div class="modal-box" style="width: 740px; max-width: 95vw; max-height: 90vh; display: flex; flex-direction: column;">
-        <div class="modal-header" style="background: rgba(220, 53, 69, 0.12); border-bottom: 1px solid rgba(220, 53, 69, 0.3);">
-            <h3 class="modal-title" style="color: #ff6b6b; display: flex; align-items: center; gap: 8px;">
-                <span><span class="ico ico-alert" aria-hidden="true"></span></span> Plates Not On Stock (ITMS Transfer Required)
-            </h3>
-            <button class="modal-close" onclick="closeNotOnStockModal()">×</button>
-        </div>
-        <div class="modal-body" style="overflow-y: auto; flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 14px;">
-            <!-- Alert Instructions -->
-            <div class="alert alert-danger" style="margin: 0; padding: 12px; font-size: 0.88rem; line-height: 1.45;">
-                <strong>PHYSICAL BOXES MUST BE SET ASIDE:</strong> The <span id="not-on-stock-count-badge" style="font-weight: 700;">0</span> kit(s) listed below are <strong>NOT in active warehouse stock</strong>. Do NOT release them to fitters. Share this report with the <strong>ITMS Transfer Manager</strong> so they can be registered or transferred into stock.
-            </div>
-
-            <!-- Newly Available / Resolved Kits Banner -->
-            <div id="not-on-stock-resolved-banner" class="alert alert-success" style="display: none; margin: 0; padding: 10px 12px; font-size: 0.86rem; align-items: center; justify-content: space-between; gap: 10px;">
-                <div id="not-on-stock-resolved-text" style="font-weight: 600;"></div>
-                <button type="button" class="btn btn-primary" onclick="dispatchResolvedStockPlates()" style="padding: 4px 10px; font-size: 0.78rem; white-space: nowrap;">
-                    ⚡ Dispatch Available Kits
+            <div class="stock-head-actions">
+                <button type="button" class="c-btn icon" id="btn-refresh-stock-tab" onclick="refreshStockTab()" title="Refresh (R)" aria-label="Refresh (R)">
+                    <span id="btn-refresh-stock-spinner" class="stock-spin">{% icon "refresh" %}</span>
                 </button>
-            </div>
-
-            <!-- Metric Pills -->
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                <div class="badge badge-dark" style="padding: 6px 12px; font-size: 0.85rem;">Total Evaluated: <span id="not-on-stock-stat-total" style="font-weight: 700; color: #fff;">0</span></div>
-                <div class="badge badge-green" style="padding: 6px 12px; font-size: 0.85rem;">In Stock: <span id="not-on-stock-stat-valid" style="font-weight: 700;">0</span></div>
-                <div class="badge badge-danger" style="padding: 6px 12px; font-size: 0.85rem;">Not On Stock: <span id="not-on-stock-stat-blocked" style="font-weight: 700;">0</span></div>
-            </div>
-
-            <!-- View Switcher & Action Buttons -->
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <div style="display: flex; gap: 6px;">
-                    <button class="btn btn-primary" id="btn-tab-not-on-stock-table" onclick="switchNotOnStockView('table')" style="padding: 4px 10px; font-size: 0.8rem;">📋 Table View</button>
-                    <button class="btn btn-secondary" id="btn-tab-not-on-stock-text" onclick="switchNotOnStockView('text')" style="padding: 4px 10px; font-size: 0.8rem;">💬 Transfer Message</button>
+                <button type="button" class="c-btn stock-more-btn" id="btn-stock-filter-funnel" onclick="toggleMobileFilterPanel('stock-filter-drawer', this)" aria-expanded="false" aria-controls="stock-filter-drawer">
+                    {% icon "more" %} More
+                </button>
+                <div class="stock-drawer" id="stock-filter-drawer">
+                    <button type="button" class="c-btn" onclick="syncStock()" title="Sync plate stock with ITMS (S)">Sync with ITMS <kbd>S</kbd></button>
+                    <button type="button" class="c-btn" id="btn-open-email-report" onclick="openEmailStockReportModal()" title="Email the daily stock report">{% icon "mail" %} Email report</button>
+                    <div class="stock-menu-wrap">
+                        <button type="button" class="c-btn" onclick="toggleStockExportMenu(event)" aria-haspopup="menu" title="Download stock lists as CSV (E)">
+                            {% icon "download" %} Export <kbd>E</kbd> {% icon "chevron-down" %}
+                        </button>
+                        <div id="stock-export-dropdown" class="stock-menu" role="menu" style="display:none;">
+                            <button type="button" role="menuitem" onclick="exportStockCSV()">Day ledger (reconciliation)</button>
+                            <button type="button" role="menuitem" onclick="exportDispatchCSV()">Taken to the line</button>
+                            <button type="button" role="menuitem" onclick="exportMovementsCSV()">Deliveries and transfers</button>
+                            <button type="button" role="menuitem" onclick="exportAuditCSV()">Count scans</button>
+                            <button type="button" role="menuitem" onclick="exportUnregistered()">Kits not registered on ITMS</button>
+                            <button type="button" role="menuitem" onclick="exportCategoryFromStock('blocked')">Not on stock</button>
+                        </div>
+                    </div>
                 </div>
-                <div style="display: flex; gap: 6px;">
-                    <button class="btn btn-secondary" onclick="copyNotOnStockRawPlates()" style="padding: 4px 10px; font-size: 0.8rem;" title="Copy only plate numbers for bulk ITMS paste">📋 Copy Plates Only</button>
-                    <button class="btn btn-primary" onclick="copyNotOnStockMessage()" style="padding: 4px 10px; font-size: 0.8rem;" title="Copy formatted message for WhatsApp / Email to Transfer Manager">💬 Copy Transfer Message</button>
-                </div>
             </div>
+        </header>
 
-            <!-- View 1: Table -->
-            <div id="not-on-stock-view-table" style="overflow-x: auto; max-height: 260px; border: 1px solid var(--ug-border); border-radius: var(--radius-md);">
-                <table class="itms-grid-table" style="width: 100%; margin: 0;">
-                    <thead>
-                        <tr>
-                            <th style="width: 40px;">#</th>
-                            <th style="width: 130px;">Plate Number</th>
-                            <th style="width: 70px;">Type</th>
-                            <th>Status / Reason</th>
-                            <th style="width: 110px; text-align: center;">Floor Action</th>
-                        </tr>
-                    </thead>
-                    <tbody id="not-on-stock-table-body">
-                        <tr><td colspan="5" class="text-center" style="padding: 20px; color: var(--ug-text-muted);">No blocked plates recorded.</td></tr>
-                    </tbody>
-                </table>
-            </div>
-
-            <!-- View 2: Formatted Text -->
-            <div id="not-on-stock-view-text" style="display: none; flex-direction: column; gap: 6px;">
-                <textarea id="not-on-stock-text-area" aria-label="Stock Transfer Request Text Docket" class="form-control" style="width: 100%; height: 240px; font-family: monospace; font-size: 0.82rem; background: rgba(0,0,0,0.4);" readonly></textarea>
-            </div>
+        <!-- Mode tabs (lists need stock.view; Helpers only add plates) -->
+        <div class="stock-tabs" role="tablist" aria-label="Stock sections" data-cap="stock.view">
+            <button type="button" role="tab" class="stock-mode-btn active" aria-selected="true" id="btn-mode-dispatch" onclick="setStockMode('dispatch')">Dispatch</button>
+            <button type="button" role="tab" class="stock-mode-btn" aria-selected="false" id="btn-mode-movements" onclick="setStockMode('movements')">Deliveries and transfers</button>
+            <button type="button" role="tab" class="stock-mode-btn" aria-selected="false" id="btn-mode-audit" onclick="setStockMode('audit')">Count</button>
+            <button type="button" role="tab" class="stock-mode-btn" aria-selected="false" id="btn-mode-ledger" onclick="setStockMode('ledger')">Ledger</button>
         </div>
-        <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--ug-border);">
-            <div style="display: flex; gap: 8px;">
-                <button class="btn btn-secondary" onclick="downloadNotOnStockDocket()">📥 Download .TXT Docket</button>
-                <button class="btn btn-primary" id="btn-recheck-blocked-stock" onclick="recheckBlockedPlatesLive()" title="Query ITMS live to check if blocked kits have been added to stock">🔄 Re-Check ITMS Stock</button>
+
+        <div class="stock-entry-row">
+            <!-- ADD PLATES: typed, pasted or scanned. Was the "Paste from Excel" dialog (kept its ids). -->
+            <section class="stock-add" id="stock-paste-modal" aria-labelledby="stock-add-h" data-cap="stock.scan stock.edit">
+                <h2 id="stock-add-h">Add plates</h2>
+
+                <div class="stock-moves" role="radiogroup" aria-label="What is happening to these plates">
+                    <label class="stock-chip"><input type="radio" name="paste-mvt-type" id="paste-mvt-radio-disp" value="DISPATCH" checked onchange="onPasteMovementTypeChange(this.value)"><span>Dispatch to the line</span></label>
+                    <label class="stock-chip" data-cap="stock.edit"><input type="radio" name="paste-mvt-type" id="paste-mvt-radio-deliv" value="DELIVERY" onchange="onPasteMovementTypeChange(this.value)"><span>Delivery in</span></label>
+                    <label class="stock-chip"><input type="radio" name="paste-mvt-type" id="paste-mvt-radio-ret" value="RETURN" onchange="onPasteMovementTypeChange(this.value)"><span>Line return</span></label>
+                    <label class="stock-chip" data-cap="stock.edit"><input type="radio" name="paste-mvt-type" id="paste-mvt-radio-trin" value="TRANSFER_IN" onchange="onPasteMovementTypeChange(this.value)"><span>Bond transfer in</span></label>
+                    <label class="stock-chip" data-cap="stock.edit"><input type="radio" name="paste-mvt-type" id="paste-mvt-radio-trout" value="TRANSFER_OUT" onchange="onPasteMovementTypeChange(this.value)"><span>Bond transfer out</span></label>
+                    <label class="stock-chip"><input type="radio" name="paste-mvt-type" id="paste-mvt-radio-audit" value="AUDIT" onchange="onPasteMovementTypeChange(this.value)"><span>Count in the safe room</span></label>
+                </div>
+
+                <div class="stock-cats" role="radiogroup" aria-label="Plate type">
+                    <button type="button" role="radio" class="stock-cat" data-cat="PSV" aria-checked="true" onclick="setStockCategory('PSV')"><span class="swatch" aria-hidden="true"></span>PSV white</button>
+                    <button type="button" role="radio" class="stock-cat" data-cat="PMO" aria-checked="false" onclick="setStockCategory('PMO')"><span class="swatch pmo" aria-hidden="true"></span>PMO yellow</button>
+                    <select id="stock-category-select" hidden aria-hidden="true" tabindex="-1">
+                        <option value="PSV">PSV white</option>
+                        <option value="PMO">PMO yellow</option>
+                    </select>
+                </div>
+
+                <label class="c-field stock-scan-field">
+                    <span>Scan a plate <span class="muted stock-scan-hint" id="stock-scan-hint">Recorded as soon as you press Enter.</span></span>
+                    <span class="c-search">
+                        {% icon "scan" %}
+                        <input type="text" id="stock-universal-scan" placeholder="Scan a barcode or type one plate (/)" autocomplete="off" autocapitalize="characters" aria-label="Scan a barcode or type one plate">
+                    </span>
+                </label>
+
+                <label class="c-field">
+                    <span>Or type or paste a list</span>
+                    <textarea id="stock-paste-area" class="c-textarea stock-paste-area" rows="4" placeholder="UEA 101K&#10;UEA 102K, UEA 103K" aria-describedby="stock-paste-hint" oninput="renderStockAddPreview()"></textarea>
+                    <span class="stock-hint" id="stock-paste-hint">Paste a column from Excel or a list from WhatsApp. One plate per line; commas, tabs or wide gaps also work.</span>
+                </label>
+
+                <!-- Delivery / return / transfer details (shown only for those) -->
+                <div id="paste-movements-controls" class="stock-mvt-details" style="display:none;">
+                    <label class="c-field">
+                        <span id="paste-mvt-partner-label">Supplier</span>
+                        <input type="text" id="paste-mvt-partner" class="c-input" placeholder="Supplier or factory">
+                    </label>
+                    <label class="c-field">
+                        <span id="paste-mvt-ref-label">Delivery note number</span>
+                        <input type="text" id="paste-mvt-ref" class="c-input" placeholder="Delivery note number">
+                    </label>
+                </div>
+
+                <div id="stock-add-chips" class="stock-add-chips" aria-live="polite"></div>
+                <p id="stock-add-summary" class="stock-add-summary" aria-live="polite"></p>
+                <div id="paste-movement-warning" class="stock-warn" style="display:none;"></div>
+
+                <div class="stock-add-actions">
+                    <button type="button" class="c-btn" onclick="openMobileConnectModal()">{% icon "phone" %} Scan with a phone</button>
+                    <button type="button" class="c-btn" id="btn-paste-check-stock" onclick="checkStockPasteAvailability()" title="Check these plates against stock without dispatching">Check availability</button>
+                    <button type="button" class="c-btn bad-outline" id="btn-view-blocked-stock" onclick="openNotOnStockModal()" style="display:none;" title="Plates not on stock that need an ITMS transfer">
+                        {% icon "alert" %} Not on stock <span class="tnum" id="lbl-blocked-stock-count">0</span>
+                    </button>
+                    <button type="button" class="c-btn ghost" onclick="clearStockAddBox()">Clear</button>
+                    <button type="button" class="c-btn primary stock-go" id="btn-process-stock-paste" onclick="processStockPaste()">Dispatch plates to the line</button>
+                </div>
+
+                <p id="stock-feedback-alert" class="stock-feedback" role="status" data-tone="">Scan a plate, or type or paste a list, then press the black button.</p>
+            </section>
+
+            <!-- NOT ON STOCK: was a dialog; now a panel beside the box (kept its ids). -->
+            <section class="stock-nos" id="stock-not-on-stock-modal" aria-labelledby="stock-nos-h">
+                <div class="stock-nos-head">
+                    <h2 id="stock-nos-h">Not on stock</h2>
+                    <button type="button" class="c-btn ghost sm icon" onclick="closeNotOnStockModal()" aria-label="Hide this panel">{% icon "no" %}</button>
+                </div>
+                <p class="stock-nos-lead">Set <strong class="tnum" id="not-on-stock-count-badge">0 boxes</strong> aside and do not give them to fitters. Send the list to the ITMS transfer manager so the kits are moved into this bond.</p>
+
+                <div id="not-on-stock-resolved-banner" class="stock-resolved" style="display:none;">
+                    <span id="not-on-stock-resolved-text"></span>
+                    <button type="button" class="c-btn sm" onclick="dispatchResolvedStockPlates()">Dispatch the ones now found</button>
+                </div>
+
+                <p class="stock-nos-stats muted">
+                    Checked <strong class="tnum" id="not-on-stock-stat-total">0</strong>,
+                    on stock <strong class="tnum" id="not-on-stock-stat-valid">0</strong>,
+                    <span class="bad">not on stock <strong class="tnum" id="not-on-stock-stat-blocked">0</strong></span>
+                </p>
+
+                <div class="c-seg" role="radiogroup" aria-label="Show as">
+                    <button type="button" role="radio" aria-checked="true" id="btn-tab-not-on-stock-table" onclick="switchNotOnStockView('table')">List</button>
+                    <button type="button" role="radio" aria-checked="false" id="btn-tab-not-on-stock-text" onclick="switchNotOnStockView('text')">Transfer message</button>
+                </div>
+
+                <div id="not-on-stock-view-table" class="stock-nos-list c-scroll">
+                    <table class="c-table">
+                        <thead><tr><th scope="col">Plate</th><th scope="col">Why</th></tr></thead>
+                        <tbody id="not-on-stock-table-body">
+                            <tr><td colspan="2" class="muted">No plates set aside.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div id="not-on-stock-view-text" style="display:none;">
+                    <textarea id="not-on-stock-text-area" class="c-textarea stock-nos-text" aria-label="Transfer request message" readonly></textarea>
+                </div>
+
+                <div class="stock-nos-actions">
+                    <button type="button" class="c-btn sm" id="btn-recheck-blocked-stock" onclick="recheckBlockedPlatesLive()" title="Ask ITMS again whether these kits are now on stock">{% icon "refresh" %} Check ITMS again</button>
+                    <button type="button" class="c-btn sm" onclick="copyNotOnStockRawPlates()" title="Copy only the plate numbers">{% icon "copy" %} Copy plates</button>
+                    <button type="button" class="c-btn sm" onclick="copyNotOnStockMessage()" title="Copy the message for WhatsApp or email">{% icon "message" %} Copy message</button>
+                    <button type="button" class="c-btn sm" onclick="downloadNotOnStockDocket()" title="Download the transfer request as a text file">{% icon "download" %} Download docket</button>
+                </div>
+            </section>
+        </div>
+
+        <!-- Old summary strip, still filled by the script; not shown. -->
+        <div id="stock-status-strip" style="display:none;"></div>
+
+        <div class="stock-work">
+            <div class="stock-modes" data-cap="stock.view">
+
+                <!-- MODE 1: Dispatch -->
+                <section id="mode-dispatch" class="stock-mode-container c-panel active" style="display:flex;" aria-labelledby="stock-disp-h">
+                    <div class="c-panel-head">
+                        <h2 id="stock-disp-h">Taken to the line today</h2>
+                        <div class="c-seg" role="tablist" aria-label="Show">
+                            <button type="button" role="tab" class="stock-table-filter-pill active" aria-selected="true" id="btn-filter-disp-all" onclick="filterDispatchTable('all')">All <span class="tnum" id="count-disp-all">0</span></button>
+                            <button type="button" role="tab" class="stock-table-filter-pill" aria-selected="false" id="btn-filter-disp-valid" onclick="filterDispatchTable('valid')">On stock <span class="tnum" id="count-disp-valid">0</span></button>
+                            <button type="button" role="tab" class="stock-table-filter-pill is-bad" aria-selected="false" id="btn-filter-disp-blocked" onclick="filterDispatchTable('blocked')">Not on stock <span class="tnum" id="count-disp-blocked">0</span></button>
+                            <button type="button" role="tab" class="stock-table-filter-pill" aria-selected="false" id="btn-filter-disp-unalloc" onclick="filterDispatchTable('unallocated')">Not matched <span class="tnum" id="count-disp-unalloc">0</span></button>
+                        </div>
+                        <div class="c-actions">
+                            <button type="button" class="c-btn sm" id="btn-export-dispatches" onclick="exportDispatchCSV()">{% icon "download" %} Export</button>
+                            <button type="button" class="c-btn sm danger" id="btn-clear-dispatches" onclick="clearDispatchesToday()">Clear today's dispatches</button>
+                        </div>
+                    </div>
+                    <div class="c-scroll">
+                        <table class="c-table stock-table" id="table-stock-dispatch">
+                            <thead>
+                                <tr><th scope="col">Time</th><th scope="col">Plate</th><th scope="col">Type</th><th scope="col">Kit code</th><th scope="col">GPS tracker</th><th scope="col">Status</th><th scope="col">By</th></tr>
+                            </thead>
+                            <tbody><tr><td colspan="7" class="stock-empty">Loading...</td></tr></tbody>
+                        </table>
+                    </div>
+                    <p class="stock-panel-foot muted" id="dispatch-summary">Taken to the line today: 0</p>
+                </section>
+
+                <!-- MODE 2: Deliveries, returns and transfers -->
+                <section id="mode-movements" class="stock-mode-container c-panel" style="display:none;" aria-labelledby="stock-mvt-h">
+                    <div class="c-panel-head">
+                        <h2 id="stock-mvt-h">Deliveries, returns and transfers</h2>
+                        <div class="c-actions">
+                            <button type="button" class="c-btn sm" id="btn-quick-delivery-mvt" onclick="openQuickDeliveryModal()" title="Record a delivery by count, without plate numbers">{% icon "add" %} Delivery by count</button>
+                            <button type="button" class="c-btn sm" id="btn-export-movements" onclick="exportMovementsCSV()">{% icon "download" %} Export</button>
+                        </div>
+                    </div>
+                    <div class="c-scroll">
+                        <table class="c-table stock-table" id="table-stock-movements">
+                            <thead>
+                                <tr><th scope="col">Time</th><th scope="col">What</th><th scope="col">Type</th><th scope="col">From, to or reason</th><th scope="col">Reference</th><th scope="col">Plates</th><th scope="col">Some of them</th></tr>
+                            </thead>
+                            <tbody><tr><td colspan="7" class="stock-empty">Loading...</td></tr></tbody>
+                        </table>
+                    </div>
+                    <!-- Staging used by the scanner (kept for the script; the Add plates box now commits directly). -->
+                    <div class="stock-staged" hidden>
+                        <select id="movement-type" aria-label="Movement type">
+                            <option value="DELIVERY">Delivery in</option>
+                            <option value="TRANSFER_IN">Bond transfer in</option>
+                            <option value="TRANSFER_OUT">Bond transfer out</option>
+                            <option value="RETURN">Line return</option>
+                        </select>
+                        <input type="text" id="movement-partner" aria-label="From, to or reason">
+                        <input type="text" id="movement-ref" aria-label="Reference">
+                        <span id="lbl-movement-staged">0 plates waiting</span>
+                    </div>
+                </section>
+
+                <!-- MODE 3: Count (safe room audit) -->
+                <section id="mode-audit" class="stock-mode-container c-panel" style="display:none;" aria-labelledby="stock-audit-h">
+                    <div class="c-panel-head">
+                        <h2 id="stock-audit-h">Count in the safe room</h2>
+                        <div class="c-actions">
+                            <button type="button" class="c-btn sm" id="btn-export-audit" onclick="exportAuditCSV()">{% icon "download" %} Export count</button>
+                            <button type="button" class="c-btn sm" onclick="exportUnregistered()">{% icon "download" %} Export not registered</button>
+                        </div>
+                    </div>
+                    <p class="stock-audit-summary" id="audit-summary">Counted 0. On ITMS 0. Not registered 0. Difference 0.</p>
+                    <div class="c-scroll">
+                        <table class="c-table stock-table" id="table-stock-audit">
+                            <thead>
+                                <tr><th scope="col">Plate</th><th scope="col">Check</th><th scope="col">Kit code</th><th scope="col">GPS tracker</th><th scope="col">Front beacon</th><th scope="col">Rear beacon</th></tr>
+                            </thead>
+                            <tbody><tr><td colspan="6" class="stock-empty">Loading...</td></tr></tbody>
+                        </table>
+                    </div>
+                    <div class="stock-panel-foot stock-count-set">
+                        <label class="c-field">
+                            <span>Counted by hand</span>
+                            <input type="number" id="audit-manual-count" class="c-input tnum" placeholder="Number of plates" aria-label="Number of plates counted by hand">
+                        </label>
+                        <button type="button" class="c-btn" onclick="setManualAuditCount()">Save count</button>
+                    </div>
+                </section>
+
+                <!-- MODE 4: Ledger -->
+                <section id="mode-ledger" class="stock-mode-container c-panel" style="display:none;" aria-labelledby="stock-ledger-h">
+                    <div class="c-panel-head">
+                        <h2 id="stock-ledger-h">Day ledger</h2>
+                        <div class="c-actions">
+                            <button type="button" class="c-btn sm" onclick="refreshStockLedger()">{% icon "refresh" %} Refresh</button>
+                            <button type="button" class="c-btn sm" id="btn-export-ledger" onclick="exportStockCSV()">{% icon "download" %} Export</button>
+                            <button type="button" class="c-btn sm primary" id="btn-open-edit-ledger" onclick="openEditLedgerModal()" title="Edit opening, targets, overrides and notes (O)">{% icon "edit" %} Edit ledger <kbd>O</kbd></button>
+                        </div>
+                    </div>
+                    <div class="c-scroll">
+                        <table class="c-table stock-table" id="table-stock-ledger">
+                            <thead>
+                                <tr><th scope="col">Line</th><th scope="col" class="num">PMO yellow</th><th scope="col" class="num">PSV white</th><th scope="col" class="num">Total</th><th scope="col">Notes</th></tr>
+                            </thead>
+                            <tbody><tr><td colspan="5" class="stock-empty">Loading...</td></tr></tbody>
+                        </table>
+                    </div>
+                </section>
             </div>
-            <div style="display: flex; gap: 8px;">
-                <button class="btn btn-secondary" onclick="closeNotOnStockModal()">Close</button>
-            </div>
+
+            <!-- PLATE DETAILS (inspector). On phones it opens as a sheet. -->
+            <aside class="stock-inspector" id="stock-inspector-card" aria-labelledby="stock-ins-h">
+                <div class="stock-ins-head">
+                    <h2 id="stock-ins-h">Plate details</h2>
+                    <button type="button" class="c-btn sm stock-ins-close" id="btn-close-stock-inspector" onclick="closeStockMobileInspector()">{% icon "no" %} Close</button>
+                </div>
+                <p class="stock-ins-empty muted" id="ins-empty">Scan a plate, or tap one in a list, to see its kit, order and dispatch record.</p>
+
+                <div class="stock-ins-hero" id="ins-hero" hidden>
+                    <span class="plate lg" id="ins-plate"></span>
+                    <button type="button" class="c-btn icon sm" onclick="copyCurrentInspectorPlate()" title="Copy plate number" aria-label="Copy plate number">{% icon "copy" %}</button>
+                </div>
+                <p class="stock-ins-tags" id="ins-tags" hidden>
+                    <span id="ins-cat-badge" class="stock-pill" style="display:none;">PSV white</span>
+                    <span id="ins-status" class="stock-pill" style="display:none;">On stock</span>
+                </p>
+                <p class="stock-ins-desc" id="ins-desc" hidden></p>
+                <div id="ins-error-box" class="stock-ins-error" style="display:none;"></div>
+
+                <div id="inspector-content" class="stock-ins-body" style="display:none;">
+                    <section>
+                        <h3>Kit</h3>
+                        <dl class="stock-dl">
+                            <dt>Kit code</dt>
+                            <dd><span id="ins-kit-code">-</span> <button type="button" class="stock-copy" onclick="copyTextToClipboard(document.getElementById('ins-kit-code').innerText, 'Kit code')" title="Copy kit code" aria-label="Copy kit code">{% icon "copy" %}</button></dd>
+                            <dt>Warehouse</dt><dd id="ins-warehouse">-</dd>
+                            <dt>GPS tracker</dt>
+                            <dd><span id="ins-gps">-</span> <button type="button" class="stock-copy" onclick="copyTextToClipboard(document.getElementById('ins-gps').innerText, 'GPS tracker')" title="Copy GPS tracker" aria-label="Copy GPS tracker">{% icon "copy" %}</button></dd>
+                            <dt>Front beacon</dt><dd id="ins-front">-</dd>
+                            <dt>Rear beacon</dt><dd id="ins-rear">-</dd>
+                            <dt>Front plate serial</dt><dd id="ins-fplate">-</dd>
+                            <dt>Rear plate serial</dt><dd id="ins-rplate">-</dd>
+                        </dl>
+                    </section>
+                    <section>
+                        <h3>ITMS order</h3>
+                        <dl class="stock-dl" id="ins-order-box">
+                            <dt>Order</dt><dd id="ins-order-num">-</dd>
+                            <dt>Status</dt><dd id="ins-order-status">-</dd>
+                            <dt>Owner or fleet</dt><dd id="ins-order-owner">-</dd>
+                            <dt>Motorcycle</dt><dd id="ins-order-bike">-</dd>
+                            <dt>Chassis</dt><dd id="ins-order-chassis">-</dd>
+                        </dl>
+                        <p id="ins-unallocated-box" class="muted" style="display:none;">Not linked to an order yet. Free to give to the line.</p>
+                        <a href="#" id="link-ins-itms-web" target="_blank" rel="noopener noreferrer" class="c-btn sm stock-ins-link" style="display:none;">Open on ITMS {% icon "external" %}</a>
+                    </section>
+                    <section id="ins-dispatch-section" style="display:none;">
+                        <h3>Taken to the line</h3>
+                        <dl class="stock-dl">
+                            <dt>When</dt><dd id="ins-disp-time">-</dd>
+                            <dt>Type</dt><dd id="ins-disp-cat">-</dd>
+                            <dt>Day</dt><dd id="ins-disp-suffix">-</dd>
+                            <dt>Status</dt><dd id="ins-disp-status">-</dd>
+                            <dt>By</dt><dd id="ins-disp-operator">-</dd>
+                        </dl>
+                    </section>
+                </div>
+            </aside>
         </div>
     </div>
 </div>
 
-<!-- Unified Daily Stock Ledger Modal (Consolidated Overrides & Balances) -->
-<div class="modal-overlay" id="modal-edit-ledger">
-    <div class="modal-box" style="width: 680px; max-width: 95vw; max-height: 90vh; display: flex; flex-direction: column;">
+<!-- Edit the day ledger (opening, targets, overrides, notes) -->
+<div class="modal-overlay stock-dialog" id="modal-edit-ledger" role="dialog" aria-modal="true" aria-labelledby="edit-ledger-title">
+    <div class="modal-box">
         <div class="modal-header">
-            <h3 class="modal-title"><span><span class="ico ico-edit" aria-hidden="true"></span></span> Edit Daily Stock Ledger</h3>
-            <button class="modal-close" onclick="closeEditLedgerModal()">×</button>
+            <h3 class="modal-title" id="edit-ledger-title">Edit the day ledger</h3>
+            <button type="button" class="modal-close" onclick="closeEditLedgerModal()" aria-label="Close">{% icon "no" %}</button>
         </div>
-        <div class="modal-body" style="overflow-y: auto; flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 14px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.03); border: 1px solid var(--ug-border); border-radius: var(--radius-md); padding: 8px 12px;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                    <span style="font-size: 0.82rem; font-weight: 700; color: #fff;">Shift Target Suffix:</span>
-                    <input type="text" id="edit-ledger-date" class="form-control" style="width: 120px; font-size: 0.85rem; font-family: var(--font-mono); font-weight: 700;" readonly>
-                </div>
-                <div style="display: flex; align-items: center; gap: 8px;">
-                    <span style="font-size: 0.82rem; color: var(--ug-text-muted);">Bond:</span>
-                    <select id="edit-ledger-bond" class="form-control" style="width: 140px; font-size: 0.82rem;">
+        <div class="modal-body">
+            <div class="ledger-meta">
+                <label class="c-field">
+                    <span>Day</span>
+                    <input type="text" id="edit-ledger-date" class="c-input tnum" readonly>
+                </label>
+                <label class="c-field">
+                    <span>Bond</span>
+                    <select id="edit-ledger-bond" class="c-select">
                         <option value="AGM / SPIRO">AGM / SPIRO</option>
                         <option value="SPIRO MAIN">SPIRO MAIN</option>
                     </select>
-                </div>
+                </label>
             </div>
 
-            <!-- SECTION 1: OPENING BALANCES -->
-            <div style="border: 1px solid rgba(56, 189, 248, 0.25); background: rgba(56, 189, 248, 0.04); border-radius: var(--radius-md); padding: 12px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                    <strong style="font-size: 0.88rem; color: #38bdf8;">1. Opening Balances (Safe Room)</strong>
-                    <button type="button" class="btn btn-secondary" onclick="autoCarryPreviousClosing()" style="padding: 4px 10px; font-size: 0.78rem; font-weight: 700;" title="Fetch previous shift closing balance and fill opening balances">
-                        ⚡ Auto-Carry Previous Closing
-                    </button>
+            <fieldset class="ledger-group">
+                <legend>Opening stock in the safe room</legend>
+                <div class="ledger-fill">
+                    <button type="button" class="c-btn sm" onclick="autoCarryPreviousClosing()" title="Fill in from the previous day's closing stock">Use yesterday's closing</button>
+                    <button type="button" class="c-btn sm" onclick="prefillEditLedgerFromCurrent()" title="Fill every field from the ledger as it stands for this day">Fill from this day's ledger</button>
                 </div>
-                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; align-items: flex-end;">
-                    <div class="form-group" style="margin: 0;">
-                        <label for="edit-ledger-open-psv" style="font-size: 0.8rem; font-weight: 600;">PSV White Opening</label>
-                        <input type="number" id="edit-ledger-open-psv" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()" aria-label="Opening PSV White">
-                    </div>
-                    <div class="form-group" style="margin: 0;">
-                        <label for="edit-ledger-open-pmo" style="font-size: 0.8rem; font-weight: 600;">PMO Yellow Opening</label>
-                        <input type="number" id="edit-ledger-open-pmo" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()" aria-label="Opening PMO Yellow">
-                    </div>
-                    <div style="padding: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--ug-border); border-radius: var(--radius-sm); text-align: center;">
-                        <span style="font-size: 0.72rem; color: var(--ug-text-muted); display: block;">Combined Opening</span>
-                        <strong id="edit-ledger-open-total" style="font-size: 1.1rem; color: #fff; font-family: var(--font-mono);">0</strong>
-                    </div>
+                <div class="ledger-row">
+                    <label class="c-field"><span>PSV white</span><input type="number" id="edit-ledger-open-psv" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <label class="c-field"><span>PMO yellow</span><input type="number" id="edit-ledger-open-pmo" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <div class="ledger-total"><span>Total</span><strong id="edit-ledger-open-total" class="tnum">0</strong></div>
                 </div>
-            </div>
+            </fieldset>
 
-            <!-- SECTION 2: SCHEDULED TARGETS -->
-            <div style="border: 1px solid var(--ug-border); border-radius: var(--radius-md); padding: 12px;">
-                <strong style="font-size: 0.88rem; color: #fbbf24; display: block; margin-bottom: 8px;">2. Scheduled Installation Targets</strong>
-                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
-                    <div class="form-group" style="margin: 0;">
-                        <label for="edit-ledger-sched-total" style="font-size: 0.8rem; font-weight: 600;">Total Scheduled Target</label>
-                        <input type="number" id="edit-ledger-sched-total" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()" placeholder="Total Target">
-                    </div>
-                    <div class="form-group" style="margin: 0;">
-                        <label for="edit-ledger-sched-psv" style="font-size: 0.8rem; font-weight: 600;">PSV Target (Optional)</label>
-                        <input type="number" id="edit-ledger-sched-psv" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()" placeholder="PSV Target">
-                    </div>
-                    <div class="form-group" style="margin: 0;">
-                        <label for="edit-ledger-sched-pmo" style="font-size: 0.8rem; font-weight: 600;">PMO Target (Optional)</label>
-                        <input type="number" id="edit-ledger-sched-pmo" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()" placeholder="PMO Target">
-                    </div>
+            <fieldset class="ledger-group">
+                <legend>Planned installs</legend>
+                <div class="ledger-row">
+                    <label class="c-field"><span>Total planned</span><input type="number" id="edit-ledger-sched-total" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <label class="c-field"><span>PSV white (optional)</span><input type="number" id="edit-ledger-sched-psv" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <label class="c-field"><span>PMO yellow (optional)</span><input type="number" id="edit-ledger-sched-pmo" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
                 </div>
-            </div>
+            </fieldset>
 
-            <!-- SECTION 3: ADVANCED SHIFT OVERRIDES -->
-            <details style="border: 1px solid var(--ug-border); border-radius: var(--radius-md); padding: 10px 12px;">
-                <summary style="font-size: 0.85rem; font-weight: 700; color: var(--ug-text-muted); cursor: pointer;">
-                    ⚙️ Advanced Shift Overrides (Deliveries, Installed, Transfers & Closing)
-                </summary>
-                <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px;">
-                    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
-                        <div class="form-group" style="margin: 0;">
-                            <label style="font-size: 0.78rem;">Kits Received (PSV)</label>
-                            <input type="number" id="edit-ledger-recv-psv" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()">
-                        </div>
-                        <div class="form-group" style="margin: 0;">
-                            <label style="font-size: 0.78rem;">Kits Received (PMO)</label>
-                            <input type="number" id="edit-ledger-recv-pmo" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()">
-                        </div>
-                        <div style="padding: 6px; background: rgba(0,0,0,0.2); border: 1px solid var(--ug-border); border-radius: 4px; text-align: center;">
-                            <span style="font-size: 0.7rem; color: var(--ug-text-muted);">Total Received:</span>
-                            <span id="edit-ledger-recv-total" style="font-weight: 700; color: #fff; margin-left: 4px;">0</span>
-                        </div>
-                    </div>
-
-                    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
-                        <div class="form-group" style="margin: 0;">
-                            <label style="font-size: 0.78rem;">Installed Override (PSV)</label>
-                            <input type="number" id="edit-ledger-inst-psv" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()">
-                        </div>
-                        <div class="form-group" style="margin: 0;">
-                            <label style="font-size: 0.78rem;">Installed Override (PMO)</label>
-                            <input type="number" id="edit-ledger-inst-pmo" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()">
-                        </div>
-                        <div style="padding: 6px; background: rgba(0,0,0,0.2); border: 1px solid var(--ug-border); border-radius: 4px; text-align: center;">
-                            <span style="font-size: 0.7rem; color: var(--ug-text-muted);">Total Installed:</span>
-                            <span id="edit-ledger-inst-total" style="font-weight: 700; color: #fff; margin-left: 4px;">0</span>
-                        </div>
-                    </div>
-
-                    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
-                        <div class="form-group" style="margin: 0;">
-                            <label style="font-size: 0.78rem;">Transfer In (PSV)</label>
-                            <input type="number" id="edit-ledger-trin-psv" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()">
-                        </div>
-                        <div class="form-group" style="margin: 0;">
-                            <label style="font-size: 0.78rem;">Transfer In (PMO)</label>
-                            <input type="number" id="edit-ledger-trin-pmo" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()">
-                        </div>
-                        <div style="padding: 6px; background: rgba(0,0,0,0.2); border: 1px solid var(--ug-border); border-radius: 4px; text-align: center;">
-                            <span style="font-size: 0.7rem; color: var(--ug-text-muted);">Total Transfer In:</span>
-                            <span id="edit-ledger-trin-total" style="font-weight: 700; color: #fff; margin-left: 4px;">0</span>
-                        </div>
-                    </div>
-
-                    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
-                        <div class="form-group" style="margin: 0;">
-                            <label style="font-size: 0.78rem;">Transfer Out (PSV)</label>
-                            <input type="number" id="edit-ledger-trout-psv" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()">
-                        </div>
-                        <div class="form-group" style="margin: 0;">
-                            <label style="font-size: 0.78rem;">Transfer Out (PMO)</label>
-                            <input type="number" id="edit-ledger-trout-pmo" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()">
-                        </div>
-                        <div style="padding: 6px; background: rgba(0,0,0,0.2); border: 1px solid var(--ug-border); border-radius: 4px; text-align: center;">
-                            <span style="font-size: 0.7rem; color: var(--ug-text-muted);">Total Transfer Out:</span>
-                            <span id="edit-ledger-trout-total" style="font-weight: 700; color: #fff; margin-left: 4px;">0</span>
-                        </div>
-                    </div>
-
-                    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
-                        <div class="form-group" style="margin: 0;">
-                            <label style="font-size: 0.78rem;">Closing Override (PSV)</label>
-                            <input type="number" id="edit-ledger-close-psv" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()">
-                        </div>
-                        <div class="form-group" style="margin: 0;">
-                            <label style="font-size: 0.78rem;">Closing Override (PMO)</label>
-                            <input type="number" id="edit-ledger-close-pmo" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()">
-                        </div>
-                        <div class="form-group" style="margin: 0;">
-                            <label style="font-size: 0.78rem;">Closing Override (Total)</label>
-                            <input type="number" id="edit-ledger-close-total" class="form-control" style="width: 100%;" oninput="calcEditLedgerTotals()">
-                        </div>
-                    </div>
-
-                    <div class="form-group" style="margin: 0;">
-                        <label for="edit-ledger-physical" style="font-size: 0.78rem;">Physical Safe Room Audit Count</label>
-                        <input type="number" id="edit-ledger-physical" class="form-control" style="width: 100%;">
-                    </div>
+            <details class="ledger-group ledger-adv">
+                <summary>Correct other lines (received, installed, transfers, closing)</summary>
+                <div class="ledger-row">
+                    <label class="c-field"><span>Received, PSV</span><input type="number" id="edit-ledger-recv-psv" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <label class="c-field"><span>Received, PMO</span><input type="number" id="edit-ledger-recv-pmo" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <div class="ledger-total"><span>Total</span><strong id="edit-ledger-recv-total" class="tnum">0</strong></div>
                 </div>
+                <div class="ledger-row">
+                    <label class="c-field"><span>Installed, PSV</span><input type="number" id="edit-ledger-inst-psv" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <label class="c-field"><span>Installed, PMO</span><input type="number" id="edit-ledger-inst-pmo" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <div class="ledger-total"><span>Total</span><strong id="edit-ledger-inst-total" class="tnum">0</strong></div>
+                </div>
+                <div class="ledger-row">
+                    <label class="c-field"><span>Transfer in, PSV</span><input type="number" id="edit-ledger-trin-psv" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <label class="c-field"><span>Transfer in, PMO</span><input type="number" id="edit-ledger-trin-pmo" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <div class="ledger-total"><span>Total</span><strong id="edit-ledger-trin-total" class="tnum">0</strong></div>
+                </div>
+                <div class="ledger-row">
+                    <label class="c-field"><span>Transfer out, PSV</span><input type="number" id="edit-ledger-trout-psv" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <label class="c-field"><span>Transfer out, PMO</span><input type="number" id="edit-ledger-trout-pmo" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <div class="ledger-total"><span>Total</span><strong id="edit-ledger-trout-total" class="tnum">0</strong></div>
+                </div>
+                <div class="ledger-row">
+                    <label class="c-field"><span>Closing, PSV</span><input type="number" id="edit-ledger-close-psv" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <label class="c-field"><span>Closing, PMO</span><input type="number" id="edit-ledger-close-pmo" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <label class="c-field"><span>Closing, total</span><input type="number" id="edit-ledger-close-total" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                </div>
+                <label class="c-field"><span>Counted in the safe room</span><input type="number" id="edit-ledger-physical" class="c-input tnum"></label>
             </details>
 
-            <!-- SECTION 4: SHIFT REMARKS -->
-            <div class="form-group" style="margin: 0;">
-                <label for="edit-ledger-notes" style="font-size: 0.85rem; font-weight: 600;">Shift Handover Remarks & Notes</label>
-                <textarea id="edit-ledger-notes" class="form-control" style="width: 100%; height: 70px; font-size: 0.85rem;" placeholder="e.g. Opening stock confirmed with safe room officer."></textarea>
-            </div>
+            <label class="c-field">
+                <span>Handover notes</span>
+                <textarea id="edit-ledger-notes" class="c-textarea" rows="3" placeholder="For example: opening stock confirmed with the safe room officer."></textarea>
+            </label>
         </div>
-        <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 8px;">
-            <button class="btn btn-secondary" onclick="closeEditLedgerModal()">Cancel</button>
-            <button class="btn btn-primary" id="btn-submit-edit-ledger" onclick="submitEditLedger()" style="font-weight: 700;">💾 Save 9-Row Ledger Overrides</button>
+        <div class="modal-footer">
+            <button type="button" class="c-btn" onclick="closeEditLedgerModal()">Cancel</button>
+            <button type="button" class="c-btn primary" id="btn-submit-edit-ledger" onclick="submitEditLedger()">Save ledger</button>
         </div>
     </div>
 </div>

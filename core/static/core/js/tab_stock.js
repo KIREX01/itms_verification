@@ -10,6 +10,44 @@ let stagedMovements = [];
 let lastReconData = null;
 let cachedShiftDates = null;
 let isSyncingStock = false;
+let currentStockCategory = 'PSV';
+let stockAddMovement = 'DISPATCH';
+
+// Plain-language helpers for the redesign: no emoji, no ALL CAPS from the server.
+const STOCK_SYMBOLS_RE = /[\u{1F000}-\u{1FAFF}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{2460}-\u{27BF}\u{27F0}-\u{27FF}\u{2900}-\u{297F}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu;
+
+function stockPlain(text) {
+    if (text === null || text === undefined) return '';
+    let t = String(text).replace(STOCK_SYMBOLS_RE, '').replace(/\s{2,}/g, ' ').trim();
+    // Sentence-case shouty labels such as "NOT ON STOCK" or "ON LINE".
+    const letters = t.replace(/[^A-Za-z]/g, '');
+    if (letters.length > 2 && letters === letters.toUpperCase()) {
+        t = t.charAt(0) + t.slice(1).toLowerCase();
+    }
+    return t;
+}
+
+function stockCatLabel(cat) {
+    return cat === 'PMO' ? 'PMO yellow' : 'PSV white';
+}
+
+function stockPlateChip(plate, cat, extra = '') {
+    const cls = ['plate'];
+    if (cat === 'PMO') cls.push('pmo');
+    if (extra) cls.push(extra);
+    return `<span class="${cls.join(' ')}">${escapeHtml(plate || '')}</span>`;
+}
+
+function stockCanEdit() {
+    return typeof hasCap === 'function' ? hasCap('stock.edit') : true;
+}
+
+function setStockFeedback(text, tone = '') {
+    const el = document.getElementById('stock-feedback-alert');
+    if (!el) return;
+    el.textContent = stockPlain(text);
+    el.dataset.tone = tone;
+}
 
 // CSRF token for stock POSTs (same lookup as the global fetch wrapper in base.html).
 function getStockCsrfToken() {
@@ -52,6 +90,19 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // Add plates box: Ctrl+Enter runs the main action; the preview follows the text.
+    const pasteArea = document.getElementById('stock-paste-area');
+    if (pasteArea) {
+        pasteArea.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                void processStockPaste();
+            }
+        });
+    }
+    onPasteMovementTypeChange('DISPATCH', true);
+    renderStockAddPreview();
+
     // Document-level keyboard shortcuts
     document.addEventListener('keydown', (e) => {
         const stockPane = document.getElementById('pane-stock');
@@ -74,10 +125,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Escape blurs input or closes modals
         if (e.key === 'Escape') {
-            if (document.getElementById('stock-paste-modal')?.classList.contains('active')) {
-                closeStockPasteModal();
-                return;
-            }
             if (document.getElementById('modal-edit-ledger')?.classList.contains('active')) {
                 closeEditLedgerModal();
                 return;
@@ -142,6 +189,7 @@ document.addEventListener('DOMContentLoaded', () => {
 // -----------------------------------------------------------------------------
 
 function notify(message, type = 'info') {
+    message = String(message || '').replace(STOCK_SYMBOLS_RE, '').replace(/\s{2,}/g, ' ').trim();
     if (typeof showToast === 'function') {
         showToast(message, type);
     } else {
@@ -169,13 +217,8 @@ function setStockMode(mode) {
     STOCK_MODES.forEach(m => {
         const btn = document.getElementById(`btn-mode-${m}`);
         if (btn) {
-            if (m === mode) {
-                btn.classList.add('active', 'btn-primary');
-                btn.classList.remove('btn-secondary');
-            } else {
-                btn.classList.remove('active', 'btn-primary');
-                btn.classList.add('btn-secondary');
-            }
+            btn.classList.toggle('active', m === mode);
+            btn.setAttribute('aria-selected', m === mode ? 'true' : 'false');
         }
     });
 
@@ -193,28 +236,138 @@ function setStockMode(mode) {
         }
     });
 
-    // Update Feedback Strip
-    const feedback = document.getElementById('stock-feedback-alert');
-    if (feedback) {
-        if (mode === 'dispatch') {
-            feedback.innerHTML = '⚡ READY FOR SCANNING: Scan plate or click Paste to load from Excel.';
-            feedback.className = 'alert alert-success';
-        } else if (mode === 'movements') {
-            feedback.innerHTML = '🔄 MOVEMENTS MODE: Scan or paste plates to stage, then select Type & Commit.';
-            feedback.className = 'alert alert-info';
-        } else if (mode === 'audit') {
-            feedback.innerHTML = '🔒 SAFE AUDIT MODE: Scan safe room barcodes to audit against book closing stock.';
-            feedback.className = 'alert alert-warning';
-        } else if (mode === 'ledger') {
-            feedback.innerHTML = '📊 LEDGER MODE: View daily balance sheet reconciliation and targets.';
-            feedback.className = 'alert alert-primary';
-        }
+    // Keep the Add plates box on the matching movement.
+    if (mode === 'dispatch' && stockAddMovement !== 'DISPATCH') {
+        onPasteMovementTypeChange('DISPATCH', true);
+    } else if (mode === 'audit' && stockAddMovement !== 'AUDIT') {
+        onPasteMovementTypeChange('AUDIT', true);
+    } else if (mode === 'movements' && STOCK_MOVEMENT_TYPES.indexOf(stockAddMovement) === -1) {
+        onPasteMovementTypeChange(stockCanEdit() ? 'DELIVERY' : 'RETURN', true);
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Add plates box (was the "Paste from Excel" dialog)
+// -----------------------------------------------------------------------------
+
+const STOCK_MOVEMENT_TYPES = ['DELIVERY', 'RETURN', 'TRANSFER_IN', 'TRANSFER_OUT'];
+
+function stockModeForMovement(move) {
+    if (move === 'DISPATCH') return 'dispatch';
+    if (move === 'AUDIT') return 'audit';
+    return 'movements';
+}
+
+function setStockCategory(cat) {
+    currentStockCategory = cat === 'PMO' ? 'PMO' : 'PSV';
+    const sel = document.getElementById('stock-category-select');
+    if (sel) sel.value = currentStockCategory;
+    document.querySelectorAll('#pane-stock .stock-cat').forEach(b => {
+        b.setAttribute('aria-checked', b.dataset.cat === currentStockCategory ? 'true' : 'false');
+    });
+    renderStockAddPreview();
+}
+
+// Read plates from typed text, an Excel column or a WhatsApp list.
+// Lines, commas, semicolons, tabs and wide gaps separate plates; one space stays inside a plate.
+function parseStockPlates(raw) {
+    const seen = new Set();
+    const plates = [];
+    const problems = [];
+    let repeats = 0;
+    String(raw || '')
+        .split(/[\n\r,;\t]+|\s{2,}/)
+        .map(p => p.trim().toUpperCase().replace(/\s+/g, ' '))
+        .filter(Boolean)
+        .forEach(p => {
+            if (seen.has(p)) { repeats++; return; }
+            seen.add(p);
+            if (p.length > 3) plates.push(p);
+            else problems.push(p);
+        });
+    return { plates, problems, repeats };
+}
+
+function stockLooksWrong(plate) {
+    const compact = plate.replace(/[\s-]/g, '');
+    return !/[0-9]/.test(compact) || !/[A-Z]/.test(compact) || compact.length > 10 || /[^A-Z0-9]/.test(compact);
+}
+
+function stockBlockedSet() {
+    const d = lastNotOnStockData || {};
+    const list = d.plates || d.blocked_plates || (d.items || []).map(i => i.plate) || [];
+    return new Set(list.map(p => String(p || '').toUpperCase().replace(/\s+/g, ' ')));
+}
+
+function stockGoLabel(n) {
+    const what = n === 1 ? '1 plate' : (n > 0 ? `${n} plates` : 'plates');
+    switch (stockAddMovement) {
+        case 'DELIVERY': return `Record delivery of ${what}`;
+        case 'RETURN': return `Record ${what} back from the line`;
+        case 'TRANSFER_IN': return `Record transfer in of ${what}`;
+        case 'TRANSFER_OUT': return `Record transfer out of ${what}`;
+        case 'AUDIT': return `Record count of ${what}`;
+        default: return `Dispatch ${what} to the line`;
+    }
+}
+
+function renderStockAddPreview() {
+    const area = document.getElementById('stock-paste-area');
+    const host = document.getElementById('stock-add-chips');
+    const summary = document.getElementById('stock-add-summary');
+    const go = document.getElementById('btn-process-stock-paste');
+    const parsed = parseStockPlates(area ? area.value : '');
+    const blocked = stockBlockedSet();
+
+    let wrong = parsed.problems.length;
+    let notOnStock = 0;
+    if (host) {
+        const chips = parsed.plates.map(p => {
+            let bad = '';
+            if (blocked.has(p)) { bad = 'bad'; notOnStock++; } else if (stockLooksWrong(p)) { bad = 'bad'; wrong++; }
+            const cls = ['plate', 'stock-chip-plate'];
+            if (currentStockCategory === 'PMO') cls.push('pmo');
+            if (bad) cls.push('bad');
+            return `<span class="${cls.join(' ')}">${escapeHtml(p)}<button type="button" aria-label="Remove ${escapeHtml(p)}" onclick="removeStockAddPlate(this)" data-plate="${escapeHtml(p)}">${typeof icon === 'function' ? icon('no') : 'x'}</button></span>`;
+        });
+        parsed.problems.forEach(p => {
+            chips.push(`<span class="plate bad stock-chip-plate" title="Too short to be a plate">${escapeHtml(p)}<button type="button" aria-label="Remove ${escapeHtml(p)}" onclick="removeStockAddPlate(this)" data-plate="${escapeHtml(p)}">${typeof icon === 'function' ? icon('no') : 'x'}</button></span>`);
+        });
+        host.innerHTML = chips.join('');
     }
 
-    const pasteLabel = document.getElementById('paste-mode-label');
-    if (pasteLabel) {
-        pasteLabel.innerText = mode.toUpperCase();
+    if (summary) {
+        const n = parsed.plates.length;
+        if (!n && !parsed.problems.length) {
+            summary.innerHTML = '';
+        } else {
+            const parts = [`<strong>${n === 1 ? '1 plate' : `${n} plates`} read.</strong>`];
+            if (notOnStock) parts.push(`<span class="bad">${notOnStock} ${notOnStock === 1 ? 'is' : 'are'} not on stock.</span>`);
+            if (wrong) parts.push(`<span class="bad">${wrong} ${wrong === 1 ? 'does' : 'do'} not look like a plate.</span>`);
+            if (parsed.repeats) parts.push(`<span class="muted">${parsed.repeats} ${parsed.repeats === 1 ? 'was' : 'were'} pasted twice and counted once.</span>`);
+            summary.innerHTML = parts.join(' ');
+        }
     }
+    if (go) go.textContent = stockGoLabel(parsed.plates.length);
+}
+
+function removeStockAddPlate(btn) {
+    const target = btn && btn.dataset ? btn.dataset.plate : '';
+    const area = document.getElementById('stock-paste-area');
+    if (!area || !target) return;
+    const parsed = parseStockPlates(area.value);
+    area.value = parsed.plates.concat(parsed.problems).filter(p => p !== target).join('\n');
+    renderStockAddPreview();
+}
+
+function clearStockAddBox() {
+    const area = document.getElementById('stock-paste-area');
+    if (area) area.value = '';
+    stagedMovements = [];
+    setTextSafe('lbl-movement-staged', '0 plates waiting');
+    renderStockAddPreview();
+    setStockFeedback('');
+    if (area) area.focus();
 }
 
 // -----------------------------------------------------------------------------
@@ -228,7 +381,14 @@ async function handleUniversalScan(rawVal) {
     if (currentStockMode === 'dispatch') {
         await submitDispatch([val]);
     } else if (currentStockMode === 'movements') {
-        stageMovementsPlates([val]);
+        // Deliveries, returns and transfers collect in the Add plates list; the black button records them.
+        const area = document.getElementById('stock-paste-area');
+        if (area) {
+            area.value = (area.value.trim() ? area.value.trim() + '\n' : '') + val;
+            renderStockAddPreview();
+        } else {
+            stageMovementsPlates([val]);
+        }
         await inspectPlate(val);
     } else if (currentStockMode === 'audit') {
         await submitAudit([val]);
@@ -257,19 +417,44 @@ function closeStockMobileInspector() {
     }
 }
 
+function setStockPill(el, text, tone) {
+    if (!el) return;
+    el.style.display = 'inline-flex';
+    el.textContent = stockPlain(text);
+    el.className = `stock-pill${tone ? ' ' + tone : ''}`;
+}
+
+function stockToneFromBadge(cls) {
+    const c = String(cls || '');
+    if (/red|danger/.test(c)) return 'bad';
+    if (/green|success/.test(c)) return 'good';
+    return '';
+}
+
+function showStockInspectorShell(cleanPlate) {
+    const hero = document.getElementById('ins-hero');
+    const tags = document.getElementById('ins-tags');
+    const desc = document.getElementById('ins-desc');
+    const empty = document.getElementById('ins-empty');
+    if (hero) hero.hidden = false;
+    if (tags) tags.hidden = false;
+    if (desc) desc.hidden = false;
+    if (empty) empty.hidden = true;
+    const heroEl = document.getElementById('ins-plate');
+    if (heroEl) heroEl.textContent = cleanPlate;
+}
+
 async function inspectPlate(plate, fallbackError = null) {
     if (!plate) return;
     const cleanPlate = plate.trim().toUpperCase();
 
     // Auto-reveal on mobile devices
     openStockMobileInspector();
+    showStockInspectorShell(cleanPlate);
 
-    // Show hero title and placeholder loading state
     const heroEl = document.getElementById('ins-plate');
-    if (heroEl) heroEl.innerText = cleanPlate;
-
     const descEl = document.getElementById('ins-desc');
-    if (descEl) descEl.innerText = 'Inspecting telematic hardware profile...';
+    if (descEl) descEl.textContent = 'Looking up this kit...';
 
     const statusBadge = document.getElementById('ins-status');
     const catBadge = document.getElementById('ins-cat-badge');
@@ -283,30 +468,19 @@ async function inspectPlate(plate, fallbackError = null) {
         const data = await res.json();
 
         if (data.success) {
-            if (heroEl) heroEl.innerText = data.plate || cleanPlate;
-
-            // Category badge
-            if (catBadge) {
-                catBadge.style.display = 'inline-block';
-                catBadge.innerText = data.category || 'PSV';
-                catBadge.className = `badge ${data.category === 'PMO' ? 'badge-yellow' : 'badge-muted'}`;
+            if (heroEl) {
+                heroEl.textContent = data.plate || cleanPlate;
+                heroEl.classList.toggle('pmo', data.category === 'PMO');
             }
+            setStockPill(catBadge, stockCatLabel(data.category || 'PSV'), '');
+            const st = data.stock_status || {};
+            setStockPill(statusBadge, st.badge || 'Checked', data.is_blocked ? 'bad' : stockToneFromBadge(st.badge_class));
+            if (descEl) descEl.textContent = stockPlain(st.desc || '');
 
-            // Stock Status badge
-            if (statusBadge) {
-                statusBadge.style.display = 'inline-block';
-                statusBadge.innerText = data.stock_status.badge;
-                statusBadge.className = `badge ${data.stock_status.badge_class || 'badge-green'}`;
-            }
-
-            // Status description
-            if (descEl) descEl.innerText = data.stock_status.desc;
-
-            // Blocked alert warning & flash animation
             if (errorBox) {
                 if (data.is_blocked) {
                     errorBox.style.display = 'block';
-                    errorBox.innerText = `⛔ NOT ON STOCK (BLOCKED): Set physical box aside and swap with kits on stock! (${data.stock_status.desc})`;
+                    errorBox.textContent = `Not on stock. Set this box aside and give the fitter a kit that is on stock. ${stockPlain(st.desc || '')}`;
                     if (card) {
                         card.classList.remove('inspector-flash-error', 'inspector-flash-success');
                         void card.offsetWidth;
@@ -320,46 +494,40 @@ async function inspectPlate(plate, fallbackError = null) {
                         card.classList.add('inspector-flash-success');
                     }
                     const feedback = document.getElementById('stock-feedback-alert');
-                    if (feedback && feedback.classList.contains('alert-danger')) {
-                        feedback.className = 'alert alert-success';
-                        feedback.innerText = `✓ ${data.plate || cleanPlate}: ${data.stock_status.badge} — ${data.stock_status.desc}`;
+                    if (feedback && feedback.dataset.tone === 'bad') {
+                        setStockFeedback(`${data.plate || cleanPlate}: ${stockPlain(st.badge)}. ${stockPlain(st.desc)}`, 'good');
                     }
                 }
             }
 
-            // Hardware Profile
             const kit = data.kit_profile || {};
             setTextSafe('ins-kit-code', kit.kit_code || `IK-${cleanPlate}`);
             setTextSafe('ins-warehouse', kit.warehouse || 'AGM Bonded Warehouse');
             const gpsText = (kit.gps_tracker && kit.gps_tracker !== '—')
                 ? kit.gps_tracker
-                : (kit.has_telematics ? '—' : '⚡ Syncing from ITMS in background...');
+                : (kit.has_telematics ? '-' : 'Fetching from ITMS...');
             setTextSafe('ins-gps', gpsText);
-            setTextSafe('ins-front', kit.front_ble || '—');
-            setTextSafe('ins-rear', kit.rear_ble || '—');
-            setTextSafe('ins-fplate', kit.front_plate || '—');
-            setTextSafe('ins-rplate', kit.rear_plate || '—');
+            setTextSafe('ins-front', kit.front_ble || '-');
+            setTextSafe('ins-rear', kit.rear_ble || '-');
+            setTextSafe('ins-fplate', kit.front_plate || '-');
+            setTextSafe('ins-rplate', kit.rear_plate || '-');
 
-            // ITMS Order Linkage
             const order = data.order_linkage || {};
             const orderBox = document.getElementById('ins-order-box');
             const unallocBox = document.getElementById('ins-unallocated-box');
-
             if (order.has_order) {
-                if (orderBox) orderBox.style.display = 'flex';
+                if (orderBox) orderBox.style.display = '';
                 if (unallocBox) unallocBox.style.display = 'none';
-
                 setTextSafe('ins-order-num', `#${order.order_number}`);
-                setTextSafe('ins-order-status', order.order_status || 'Active');
-                setTextSafe('ins-order-owner', order.owner_name || '—');
-                setTextSafe('ins-order-bike', order.motorcycle_model || '—');
-                setTextSafe('ins-order-chassis', order.chassis_number || '—');
+                setTextSafe('ins-order-status', stockPlain(order.order_status || 'Active'));
+                setTextSafe('ins-order-owner', order.owner_name || '-');
+                setTextSafe('ins-order-bike', order.motorcycle_model || '-');
+                setTextSafe('ins-order-chassis', order.chassis_number || '-');
             } else {
                 if (orderBox) orderBox.style.display = 'none';
                 if (unallocBox) unallocBox.style.display = 'block';
             }
 
-            // ITMS Web Portal Quick Link
             const itmsLink = document.getElementById('link-ins-itms-web');
             if (itmsLink) {
                 if (order.has_order) {
@@ -378,18 +546,17 @@ async function inspectPlate(plate, fallbackError = null) {
                 }
             }
 
-            // Line Dispatch Record
             const disp = data.dispatch_record;
             const dispSection = document.getElementById('ins-dispatch-section');
             if (disp && disp.is_dispatched) {
                 if (dispSection) dispSection.style.display = 'block';
-                setTextSafe('ins-disp-time', disp.dispatched_at || '—');
-                setTextSafe('ins-disp-cat', disp.category || '—');
-                setTextSafe('ins-disp-suffix', disp.suffix || '—');
-                setTextSafe('ins-disp-status', disp.status || '—');
-                setTextSafe('ins-disp-operator', disp.operator || '—');
-            } else {
-                if (dispSection) dispSection.style.display = 'none';
+                setTextSafe('ins-disp-time', disp.dispatched_at || '-');
+                setTextSafe('ins-disp-cat', disp.category ? stockCatLabel(disp.category) : '-');
+                setTextSafe('ins-disp-suffix', disp.suffix || '-');
+                setTextSafe('ins-disp-status', stockPlain(disp.status || '-'));
+                setTextSafe('ins-disp-operator', disp.operator || '-');
+            } else if (dispSection) {
+                dispSection.style.display = 'none';
             }
 
             if (content) content.style.display = 'flex';
@@ -400,15 +567,11 @@ async function inspectPlate(plate, fallbackError = null) {
     }
 
     // Fallback if inspection fails
-    if (statusBadge) {
-        statusBadge.style.display = 'inline-block';
-        statusBadge.className = 'badge badge-red';
-        statusBadge.innerText = '⛔ REJECTED';
-    }
-    if (descEl) descEl.innerText = fallbackError || 'Plate not found or verification error.';
+    setStockPill(statusBadge, 'Not found', 'bad');
+    if (descEl) descEl.textContent = stockPlain(fallbackError || 'Plate not found, or it could not be checked.');
     if (errorBox) {
         errorBox.style.display = 'block';
-        errorBox.innerText = fallbackError || 'Could not verify kit with ITMS.';
+        errorBox.textContent = stockPlain(fallbackError || 'Could not check this kit with ITMS.');
     }
     if (content) content.style.display = 'flex';
 }
@@ -431,8 +594,6 @@ async function submitDispatch(platesList) {
         auto_create_kits: true,
     };
 
-    const feedback = document.getElementById('stock-feedback-alert');
-
     try {
         const res = await fetch('/api/stock/dispatch/', {
             method: 'POST',
@@ -446,20 +607,14 @@ async function submitDispatch(platesList) {
             const newCount = data.newly_dispatched || 0;
 
             if (blocked.length > 0) {
-                if (feedback) {
-                    feedback.className = 'alert alert-danger';
-                    feedback.innerHTML = `⛔ ${blocked.length} KIT(S) BLOCKED: Dispatched ${newCount}. Set ${blocked.length} physical boxes aside!`;
-                }
-                notify(`⚠️ Dispatched ${newCount} kits. ${blocked.length} kit(s) blocked.`, 'warning');
+                setStockFeedback(`Dispatched ${newCount}. ${blocked.length} not on stock: set ${blocked.length === 1 ? 'that box' : 'those boxes'} aside.`, 'bad');
+                notify(`Dispatched ${newCount}. ${blocked.length} not on stock.`, 'warning');
                 await inspectPlate(blocked[0]);
                 await openNotOnStockModal(data.docket || data);
             } else {
-                const bgSyncNote = data.enriching_in_background ? ' Background ITMS sync initiated ⚡' : '';
-                if (feedback) {
-                    feedback.className = 'alert alert-success';
-                    feedback.innerHTML = `✓ DISPATCH SUCCESS: Recorded ${newCount} plates.${bgSyncNote}`;
-                }
-                notify(`✓ Dispatched ${newCount} ${category} plates.${bgSyncNote}`, 'success');
+                const bgSyncNote = data.enriching_in_background ? ' Kit details are being fetched from ITMS.' : '';
+                setStockFeedback(`Dispatched ${newCount} ${newCount === 1 ? 'plate' : 'plates'} to the line.${bgSyncNote}`, 'good');
+                notify(`Dispatched ${newCount} ${stockCatLabel(category)} ${newCount === 1 ? 'plate' : 'plates'}.`, 'success');
                 if (platesList.length === 1) {
                     await inspectPlate(platesList[0]);
                 } else if (data.verified_plates && data.verified_plates.length > 0) {
@@ -468,33 +623,29 @@ async function submitDispatch(platesList) {
             }
 
             await refreshStockLedger();
+            return true;
         } else {
             const blocked = (data.rejected_not_on_stock || []).concat(data.already_installed || []);
             if (blocked.length > 0) {
-                if (feedback) {
-                    feedback.className = 'alert alert-danger';
-                    feedback.innerHTML = `⛔ ${blocked.length} KIT(S) BLOCKED: 0 dispatched. Set physical boxes aside!`;
-                }
+                setStockFeedback(`Nothing dispatched. ${blocked.length} not on stock: set ${blocked.length === 1 ? 'that box' : 'those boxes'} aside.`, 'bad');
                 await inspectPlate(blocked[0]);
                 await openNotOnStockModal(data.docket || data);
             } else {
-                if (feedback) {
-                    feedback.className = 'alert alert-danger';
-                    feedback.innerHTML = `⛔ Dispatch failed: ${data.error}`;
-                }
+                setStockFeedback(`Could not dispatch: ${data.error}`, 'bad');
                 if (platesList.length === 1) {
                     await inspectPlate(platesList[0], data.error);
                 }
             }
-            notify(`Dispatch failed: ${data.error}`, 'error');
+            notify(`Could not dispatch: ${data.error}`, 'error');
         }
     } catch (e) {
         notify(`Network error: ${e.message}`, 'error');
     }
+    return false;
 }
 
 function clearDispatchesToday() {
-    if (!confirm('Are you sure you want to clear all dispatches for this shift? This will reset dispatched counts.')) {
+    if (!confirm('Clear every plate taken to the line on this day? The dispatched count goes back to zero.')) {
         return;
     }
 
@@ -506,7 +657,7 @@ function clearDispatchesToday() {
         .then(res => res.json())
         .then(data => {
             if (data.success) {
-                notify(`✓ Cleared ${data.cleared_count || 0} dispatches for shift ${data.date_suffix || currentStockDateSuffix}.`, 'success');
+                notify(`Cleared ${data.cleared_count || 0} dispatches for ${data.date_suffix || currentStockDateSuffix}.`, 'success');
                 void refreshStockLedger();
             } else {
                 notify(`Failed to clear dispatches: ${data.error}`, 'error');
@@ -530,34 +681,29 @@ function stageMovementsPlates(plates) {
 
     const lbl = document.getElementById('lbl-movement-staged');
     if (lbl) {
-        lbl.innerText = `Staged: ${stagedMovements.length} plates`;
-        lbl.className = `badge ${stagedMovements.length > 0 ? 'badge-yellow' : 'badge-muted'}`;
+        lbl.innerText = `${stagedMovements.length} plates waiting`;
     }
-
-    notify(`✓ Staged ${valid.length} plate(s). Total staged: ${stagedMovements.length}`, 'info');
 }
 
 function clearMovementStaged() {
     stagedMovements = [];
     const lbl = document.getElementById('lbl-movement-staged');
     if (lbl) {
-        lbl.innerText = 'Staged: 0 plates';
-        lbl.className = 'badge badge-muted';
+        lbl.innerText = '0 plates waiting';
     }
     const pInput = document.getElementById('movement-partner');
     if (pInput) pInput.value = '';
     const rInput = document.getElementById('movement-ref');
     if (rInput) rInput.value = '';
 
-    notify('Cleared staged movement plates.', 'info');
 }
 
 async function commitMovement() {
     if (stagedMovements.length === 0) {
-        notify('Please scan or paste plates to stage for movement first.', 'warning');
-        const scan = document.getElementById('stock-universal-scan');
+        notify('Add plates first: scan, type or paste them.', 'warning');
+        const scan = document.getElementById('stock-paste-area');
         if (scan) scan.focus();
-        return;
+        return false;
     }
 
     const moveType = document.getElementById('movement-type').value;
@@ -597,24 +743,21 @@ async function commitMovement() {
 
         if (data.success) {
             const count = stagedMovements.length;
-            const feedback = document.getElementById('stock-feedback-alert');
-            if (moveType === 'DELIVERY') {
-                notify(`✓ Saved Inbound Delivery of ${count} plates! Background ITMS lookup initiated.`, 'success');
-                if (feedback) {
-                    feedback.className = 'alert alert-success';
-                    feedback.innerHTML = `✓ INBOUND DELIVERY SAVED: ${count} plates recorded instantly. Looking up ITMS kit hardware in background...`;
-                }
-            } else {
-                notify(`✓ Recorded ${moveType} for ${count} plates!`, 'success');
-            }
+            const what = { DELIVERY: 'delivery', RETURN: 'line return', TRANSFER_IN: 'transfer in', TRANSFER_OUT: 'transfer out' }[moveType] || 'movement';
+            const msg = `Recorded ${what} of ${count} ${count === 1 ? 'plate' : 'plates'}.${moveType === 'DELIVERY' ? ' Kit details are being fetched from ITMS.' : ''}`;
+            notify(msg, 'success');
+            setStockFeedback(msg, 'good');
             clearMovementStaged();
             await refreshStockLedger();
+            return true;
         } else {
-            notify(`Movement failed: ${data.error}`, 'error');
+            notify(`Could not record it: ${data.error}`, 'error');
+            setStockFeedback(`Could not record it: ${data.error}`, 'bad');
         }
     } catch (e) {
         notify(`Network error: ${e.message}`, 'error');
     }
+    return false;
 }
 
 // -----------------------------------------------------------------------------
@@ -622,9 +765,8 @@ async function commitMovement() {
 // -----------------------------------------------------------------------------
 
 async function submitAudit(platesList) {
-    const feedback = document.getElementById('stock-feedback-alert');
     try {
-        notify(`🔒 Auditing ${platesList.length} plates against Safe Room stock...`, 'info');
+        notify(`Recording a count of ${platesList.length} ${platesList.length === 1 ? 'plate' : 'plates'}...`, 'info');
         const res = await fetch('/api/stock/audit/', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -645,24 +787,18 @@ async function submitAudit(platesList) {
 
             const sumEl = document.getElementById('audit-summary');
             if (sumEl) {
-                sumEl.innerHTML = `Safe Audit Summary: Physical Audited: <b>${scanned}</b> │ Verified: <span style="color:var(--ug-green);">${verified}</span> │ Unregistered: <span style="color:var(--ug-red);">${unregistered}</span> │ Book Closing: <b>${book}</b> │ Variance: <b>${varSign}</b>`;
+                sumEl.innerHTML = `Counted <strong class="tnum">${scanned}</strong>. On ITMS <strong class="tnum">${verified}</strong>. <span class="${unregistered > 0 ? 'bad' : ''}">Not registered <strong class="tnum">${unregistered}</strong>.</span> Book closing <strong class="tnum">${book}</strong>. Difference <strong class="tnum">${varSign}</strong>.`;
             }
 
             const manualInput = document.getElementById('audit-manual-count');
             if (manualInput) manualInput.value = scanned;
 
             if (unregistered > 0) {
-                if (feedback) {
-                    feedback.className = 'alert alert-warning';
-                    feedback.innerHTML = `⚠️ SAFE AUDIT SAVED: ${scanned} plates recorded (${unregistered} unregistered). Looking up ITMS kit hardware in background...`;
-                }
-                notify(`✓ Safe audit saved (${scanned} plates). Background ITMS lookup active for unlinked kits.`, 'warning');
+                setStockFeedback(`Count saved: ${scanned} plates, ${unregistered} not registered on ITMS yet. Their kit details are being fetched.`, 'bad');
+                notify(`Count saved: ${scanned} plates, ${unregistered} not registered.`, 'warning');
             } else {
-                if (feedback) {
-                    feedback.className = 'alert alert-success';
-                    feedback.innerHTML = `✓ SAFE AUDIT SAVED: All ${scanned} plates recorded instantly! Variance: ${varSign}. Background sync active.`;
-                }
-                notify(`✓ Safe audit saved: All ${scanned} plates recorded instantly! Variance: ${varSign}.`, 'success');
+                setStockFeedback(`Count saved: ${scanned} plates. Difference from the book: ${varSign}.`, 'good');
+                notify(`Count saved: ${scanned} plates. Difference ${varSign}.`, 'success');
             }
 
             if (platesList.length === 1) {
@@ -672,16 +808,15 @@ async function submitAudit(platesList) {
             }
 
             await refreshStockLedger();
+            return true;
         } else {
-            notify(`Audit failed: ${data.error}`, 'error');
-            if (feedback) {
-                feedback.className = 'alert alert-danger';
-                feedback.innerText = `⛔ Audit failed: ${data.error}`;
-            }
+            notify(`Could not save the count: ${data.error}`, 'error');
+            setStockFeedback(`Could not save the count: ${data.error}`, 'bad');
         }
     } catch (e) {
         notify(`Network error: ${e.message}`, 'error');
     }
+    return false;
 }
 
 async function setManualAuditCount() {
@@ -702,7 +837,7 @@ async function setManualAuditCount() {
         });
         const data = await res.json();
         if (data.success) {
-            notify(`✓ Physical count updated to ${Number.parseInt(val, 10).toLocaleString()} plates!`, 'success');
+            notify(`Count saved: ${Number.parseInt(val, 10).toLocaleString()} plates.`, 'success');
             await refreshStockLedger();
         } else {
             notify(`Failed to update physical count: ${data.error}`, 'error');
@@ -712,153 +847,116 @@ async function setManualAuditCount() {
     }
 }
 
-function exportUnregistered() {
-    window.open(`/api/stock/export/unregistered/?date_suffix=${currentStockDateSuffix}`, '_blank');
-}
-
 // -----------------------------------------------------------------------------
-// Excel Bulk Paste Modal
+// Add plates box actions (the old paste dialog functions keep their names)
 // -----------------------------------------------------------------------------
 
+// Hotkey V and older callers: bring the Add plates box into view and focus its list.
 function openStockPasteModal() {
+    const box = document.getElementById('stock-paste-modal');
     const area = document.getElementById('stock-paste-area');
-    if (area) area.value = '';
-
-    const titleEl = document.getElementById('paste-modal-title');
-    const iconEl = document.getElementById('paste-modal-icon');
-    const bannerEl = document.getElementById('paste-context-banner');
-    const mvtControls = document.getElementById('paste-movements-controls');
-    const primaryBtn = document.getElementById('btn-process-stock-paste') || document.querySelector('#stock-paste-modal .modal-footer button.btn-primary');
-    const checkStockBtn = document.getElementById('btn-paste-check-stock');
-    const warn = document.getElementById('paste-movement-warning');
-    const modeLbl = document.getElementById('paste-mode-label');
-
-    if (modeLbl) modeLbl.innerText = currentStockMode.toUpperCase();
-
-    if (currentStockMode === 'dispatch') {
-        if (titleEl) titleEl.innerText = 'Paste Dispatched Kits from Excel';
-        if (iconEl) iconEl.innerText = '📦';
-        if (bannerEl) {
-            bannerEl.className = 'alert alert-info';
-            bannerEl.innerHTML = 'Paste registration numbers issued to the assembly floor today. Scanned kits are validated against inventory; kits not on stock will be flagged.';
-        }
-        if (mvtControls) mvtControls.style.display = 'none';
-        if (warn) warn.style.display = 'none';
-        if (primaryBtn) primaryBtn.innerText = '⚡ Dispatch Plates';
-        if (checkStockBtn) checkStockBtn.style.display = 'inline-block';
-    } else if (currentStockMode === 'movements') {
-        if (titleEl) titleEl.innerText = 'Paste Stock Movements from Excel';
-        if (iconEl) iconEl.innerText = '🚚';
-        if (bannerEl) {
-            bannerEl.className = 'alert alert-info';
-            bannerEl.innerHTML = 'Select movement operation (Delivered, Line Return, or Bond Transfer) and paste registration numbers:';
-        }
-        if (mvtControls) mvtControls.style.display = 'block';
-        if (warn) warn.style.display = 'none';
-        const checkedRadio = document.querySelector('input[name="paste-mvt-type"]:checked');
-        const mvtType = checkedRadio ? checkedRadio.value : 'DELIVERY';
-        onPasteMovementTypeChange(mvtType);
-        if (checkStockBtn) checkStockBtn.style.display = 'none';
-    } else if (currentStockMode === 'audit') {
-        if (titleEl) titleEl.innerText = 'Paste Safe Room Physical Audit from Excel';
-        if (iconEl) iconEl.innerText = '🔍';
-        if (bannerEl) {
-            bannerEl.className = 'alert alert-info';
-            bannerEl.innerHTML = 'Paste registration numbers physically audited in the safe room / storage box today. These will be recorded directly into safe room stocktaking.';
-        }
-        if (mvtControls) mvtControls.style.display = 'none';
-        if (warn) warn.style.display = 'none';
-        if (primaryBtn) primaryBtn.innerText = '🔍 Record Safe Audit';
-        if (checkStockBtn) checkStockBtn.style.display = 'none';
-    } else {
-        if (titleEl) titleEl.innerText = 'Paste from Excel';
-        if (iconEl) iconEl.innerText = '📋';
-        if (bannerEl) bannerEl.innerHTML = 'Paste column from Excel below.';
-        if (mvtControls) mvtControls.style.display = 'none';
-        if (warn) warn.style.display = 'none';
-        if (primaryBtn) primaryBtn.innerText = 'Process Paste';
-        if (checkStockBtn) checkStockBtn.style.display = 'none';
-    }
-
-    if (typeof openModal === 'function') {
-        openModal('stock-paste-modal');
-    } else {
-        const m = document.getElementById('stock-paste-modal');
-        if (m) m.classList.add('active');
-    }
-
-    if (area) {
-        setTimeout(() => area.focus(), 100);
-    }
+    if (box && typeof box.scrollIntoView === 'function') box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (area) setTimeout(() => area.focus(), 60);
 }
 
-function onPasteMovementTypeChange(val) {
-    const primaryBtn = document.getElementById('btn-process-stock-paste') || document.querySelector('#stock-paste-modal .modal-footer button.btn-primary');
-    const partnerInput = document.getElementById('paste-mvt-partner');
-    const refInput = document.getElementById('paste-mvt-ref');
-
-    // Also mirror to movements tab inputs if present
-    const mvtSelect = document.getElementById('movement-type');
-    if (mvtSelect) mvtSelect.value = val;
-
-    if (val === 'DELIVERY') {
-        if (primaryBtn) primaryBtn.innerText = '📦 Add Delivered Kits';
-        if (partnerInput) partnerInput.placeholder = 'Supplier / Factory (e.g. SPIRO Warehouse)';
-        if (refInput) refInput.placeholder = 'Delivery Note #';
-    } else if (val === 'RETURN') {
-        if (primaryBtn) primaryBtn.innerText = '↩️ Add Returned Kits';
-        if (partnerInput) partnerInput.placeholder = 'Return Reason (e.g. Bike No-Show, Swapped Kit)';
-        if (refInput) refInput.placeholder = 'Return Ref #';
-    } else if (val === 'TRANSFER_IN') {
-        if (primaryBtn) primaryBtn.innerText = '⇄ Add Bond Transfer In';
-        if (partnerInput) partnerInput.placeholder = 'Origin Bond Facility (e.g. Jinja Bond)';
-        if (refInput) refInput.placeholder = 'Transfer Waybill #';
-    }
-}
-
+// The box is always on screen now; kept so older callers do not break.
 function closeStockPasteModal() {
-    if (typeof closeModal === 'function') {
-        closeModal('stock-paste-modal');
-    } else {
-        const m = document.getElementById('stock-paste-modal');
-        if (m) m.classList.remove('active');
+    const area = document.getElementById('stock-paste-area');
+    if (area && document.activeElement === area) area.blur();
+}
+
+const STOCK_PARTNER_COPY = {
+    DELIVERY: ['Supplier', 'Supplier or factory', 'Delivery note number', 'Delivery note number'],
+    RETURN: ['Reason', 'For example: bike did not come, kit swapped', 'Return reference', 'Reference (optional)'],
+    TRANSFER_IN: ['From bond', 'For example: Jinja bond', 'Waybill number', 'Waybill number'],
+    TRANSFER_OUT: ['To bond', 'For example: Jinja bond', 'Waybill number', 'Waybill number'],
+};
+
+// Movement chosen in the Add plates box: DISPATCH, DELIVERY, RETURN, TRANSFER_IN, TRANSFER_OUT or AUDIT.
+function onPasteMovementTypeChange(val, fromMode = false) {
+    stockAddMovement = val || 'DISPATCH';
+    const radio = document.querySelector(`#pane-stock input[name="paste-mvt-type"][value="${stockAddMovement}"]`);
+    if (radio && !radio.checked) radio.checked = true;
+
+    const isMovement = STOCK_MOVEMENT_TYPES.indexOf(stockAddMovement) !== -1;
+    const mvtSelect = document.getElementById('movement-type');
+    if (mvtSelect && isMovement) mvtSelect.value = stockAddMovement;
+
+    const controls = document.getElementById('paste-movements-controls');
+    if (controls) controls.style.display = isMovement ? '' : 'none';
+    if (isMovement) {
+        const copy = STOCK_PARTNER_COPY[stockAddMovement];
+        setTextSafe('paste-mvt-partner-label', copy[0]);
+        setTextSafe('paste-mvt-ref-label', copy[2]);
+        const partnerInput = document.getElementById('paste-mvt-partner');
+        const refInput = document.getElementById('paste-mvt-ref');
+        if (partnerInput) partnerInput.placeholder = copy[1];
+        if (refInput) refInput.placeholder = copy[3];
     }
+
+    const checkBtn = document.getElementById('btn-paste-check-stock');
+    if (checkBtn) checkBtn.style.display = stockAddMovement === 'DISPATCH' ? '' : 'none';
+
+    setTextSafe('stock-scan-hint', isMovement ? 'Added to the list below.' : 'Recorded as soon as you press Enter.');
+
+    if (!fromMode) {
+        const target = stockModeForMovement(stockAddMovement);
+        if (target !== currentStockMode) setStockMode(target);
+    }
+    renderStockAddPreview();
 }
 
 async function processStockPaste() {
     const raw = document.getElementById('stock-paste-area').value;
-    const plates = raw
-        .split(/[\n\r,]+/)
-        .map(p => p.trim().toUpperCase())
-        .filter(p => p.length > 3);
+    const plates = parseStockPlates(raw).plates;
 
     if (plates.length === 0) {
-        notify('No valid license plates found in pasted text.', 'warning');
+        notify('No plates found. Scan, type or paste at least one plate.', 'warning');
+        const area = document.getElementById('stock-paste-area');
+        if (area) area.focus();
         return;
     }
 
-    closeStockPasteModal();
+    const move = stockAddMovement;
+    const target = stockModeForMovement(move);
+    if (currentStockMode !== target) setStockMode(target);
 
-    if (currentStockMode === 'dispatch') {
-        await submitDispatch(plates);
-    } else if (currentStockMode === 'movements') {
-        const checkedRadio = document.querySelector('input[name="paste-mvt-type"]:checked');
-        const mvtType = checkedRadio ? checkedRadio.value : (document.getElementById('movement-type')?.value || 'DELIVERY');
-        const partner = (document.getElementById('paste-mvt-partner')?.value || document.getElementById('movement-partner')?.value || '').trim();
-        const ref = (document.getElementById('paste-mvt-ref')?.value || document.getElementById('movement-ref')?.value || '').trim();
-
-        // Stage plates with context
-        stageMovementsPlates(plates);
-        if (partner && document.getElementById('movement-partner')) document.getElementById('movement-partner').value = partner;
-        if (ref && document.getElementById('movement-ref')) document.getElementById('movement-ref').value = ref;
-        if (mvtType && document.getElementById('movement-type')) document.getElementById('movement-type').value = mvtType;
-
-        notify(`📥 Staged ${plates.length} kit(s) for ${mvtType}. Review and click Commit Movement to finalize.`, 'info');
-    } else if (currentStockMode === 'audit') {
-        await submitAudit(plates);
-    } else {
-        notify('Bulk paste is not applicable to Ledger mode.', 'warning');
+    const go = document.getElementById('btn-process-stock-paste');
+    if (go) go.disabled = true;
+    let ok = false;
+    try {
+        if (move === 'DISPATCH') {
+            ok = await submitDispatch(plates);
+        } else if (move === 'AUDIT') {
+            ok = await submitAudit(plates);
+        } else {
+            const partner = (document.getElementById('paste-mvt-partner')?.value || '').trim();
+            const ref = (document.getElementById('paste-mvt-ref')?.value || '').trim();
+            stageMovementsPlates(plates);
+            const mp = document.getElementById('movement-partner');
+            const mr = document.getElementById('movement-ref');
+            const mt = document.getElementById('movement-type');
+            if (mp) mp.value = partner;
+            if (mr) mr.value = ref;
+            if (mt) mt.value = move;
+            ok = await commitMovement();
+            if (!ok) stagedMovements = [];
+            if (ok) {
+                const pp = document.getElementById('paste-mvt-partner');
+                const pr = document.getElementById('paste-mvt-ref');
+                if (pp) pp.value = '';
+                if (pr) pr.value = '';
+            }
+        }
+    } finally {
+        if (go) go.disabled = false;
     }
+
+    if (ok) {
+        const area = document.getElementById('stock-paste-area');
+        if (area) area.value = '';
+    }
+    renderStockAddPreview();
 }
 
 // -----------------------------------------------------------------------------
@@ -870,18 +968,14 @@ let lastNotOnStockData = null;
 async function checkStockPasteAvailability() {
     const area = document.getElementById('stock-paste-area');
     if (!area) return;
-    const raw = area.value;
-    const plates = raw
-        .split(/[\n\r,]+/)
-        .map(p => p.trim().toUpperCase())
-        .filter(p => p.length > 3);
+    const plates = parseStockPlates(area.value).plates;
 
     if (plates.length === 0) {
-        notify('No valid license plates found in pasted text.', 'warning');
+        notify('No plates found. Scan, type or paste at least one plate.', 'warning');
         return;
     }
 
-    notify(`🔍 Verifying ${plates.length} plates against stock...`, 'info');
+    notify(`Checking ${plates.length} ${plates.length === 1 ? 'plate' : 'plates'} against stock...`, 'info');
 
     try {
         const res = await fetch('/api/stock/verify-batch/', {
@@ -900,19 +994,16 @@ async function checkStockPasteAvailability() {
             const validCount = (data.verified_plates || []).length;
 
             if (blocked.length === 0) {
-                notify(`✓ All ${validCount} plate(s) are valid on stock! Clean to dispatch.`, 'success');
-                const feedback = document.getElementById('stock-feedback-alert');
-                if (feedback) {
-                    feedback.className = 'alert alert-success';
-                    feedback.innerHTML = `✓ STOCK CHECK PASS: All ${validCount} plate(s) are available in warehouse stock.`;
-                }
+                notify(`All ${validCount} on stock. Ready to dispatch.`, 'success');
+                setStockFeedback(`All ${validCount} ${validCount === 1 ? 'plate is' : 'plates are'} on stock. Ready to dispatch.`, 'good');
             } else {
-                closeStockPasteModal();
-                notify(`⚠️ Stock Check: ${validCount} in stock, ${blocked.length} NOT on stock!`, 'warning');
+                notify(`${validCount} on stock, ${blocked.length} not on stock.`, 'warning');
+                setStockFeedback(`${validCount} on stock, ${blocked.length} not on stock. See the list beside.`, 'bad');
                 await openNotOnStockModal(data.docket || data);
             }
+            renderStockAddPreview();
         } else {
-            notify(`Stock verification failed: ${data.error}`, 'error');
+            notify(`Could not check stock: ${data.error}`, 'error');
         }
     } catch (e) {
         notify(`Network error: ${e.message}`, 'error');
@@ -934,7 +1025,7 @@ function updateResolvedBlockedBanner(resolvedPlates) {
     if (!banner || !txt) return;
     if (lastResolvedStockPlates.length > 0) {
         banner.style.display = 'flex';
-        txt.innerText = `✅ Now Available on Stock (${lastResolvedStockPlates.length}): ${lastResolvedStockPlates.join(', ')} — Ready for use or dispatch!`;
+        txt.textContent = `Now on stock (${lastResolvedStockPlates.length}): ${lastResolvedStockPlates.join(', ')}.`;
     } else {
         banner.style.display = 'none';
     }
@@ -961,10 +1052,10 @@ async function dispatchResolvedStockPlates() {
         if (data.success) {
             lastResolvedStockPlates = [];
             updateResolvedBlockedBanner([]);
-            notify(`✓ Dispatched ${platesToDispatch.length} newly available kit(s) to floor!`, 'success');
-            await refreshStockDashboard();
+            notify(`Dispatched ${platesToDispatch.length} ${platesToDispatch.length === 1 ? 'kit that is' : 'kits that are'} now on stock.`, 'success');
+            await refreshStockLedger();
         } else {
-            notify(data.error || 'Could not dispatch resolved kits.', 'error');
+            notify(data.error || 'Could not dispatch those kits.', 'error');
         }
     } catch (e) {
         notify(`Dispatch error: ${e.message}`, 'error');
@@ -973,16 +1064,17 @@ async function dispatchResolvedStockPlates() {
 
 async function recheckBlockedPlatesLive() {
     const btn = document.getElementById('btn-recheck-blocked-stock');
+    const label = btn ? btn.innerHTML : '';
     if (btn) {
         btn.disabled = true;
-        btn.innerText = '⏳ Checking ITMS Live...';
+        btn.textContent = 'Checking ITMS...';
     }
     try {
         await checkShiftBlockedPlates(true, true);
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerText = '🔄 Re-Check ITMS Stock';
+            btn.innerHTML = label;
         }
     }
 }
@@ -999,9 +1091,9 @@ async function checkShiftBlockedPlates(recheckLive = false, refreshModalIfOpen =
             const resolved = Array.isArray(data.resolved_plates) ? data.resolved_plates : [];
             if (resolved.length > 0) {
                 updateResolvedBlockedBanner(resolved);
-                notify(`✅ ${resolved.length} kit(s) added to stock & now available: ${resolved.join(', ')}`, 'success');
+                notify(`${resolved.length} now on stock: ${resolved.join(', ')}`, 'success');
             } else if (recheckLive && refreshModalIfOpen) {
-                notify('Checked ITMS live: Remaining kits are still awaiting stock transfer.', 'info');
+                notify('Checked ITMS: the rest are still waiting for a transfer.', 'info');
             }
 
             if (data.docket && data.docket.count > 0) {
@@ -1014,10 +1106,11 @@ async function checkShiftBlockedPlates(recheckLive = false, refreshModalIfOpen =
                 if (btn) btn.style.display = 'none';
             }
 
-            const modal = document.getElementById('stock-not-on-stock-modal');
-            if (refreshModalIfOpen || (modal && modal.classList.contains('active') && resolved.length > 0)) {
+            const panel = document.getElementById('stock-not-on-stock-modal');
+            if (refreshModalIfOpen || (panel && panel.classList.contains('active') && resolved.length > 0)) {
                 await openNotOnStockModal(lastNotOnStockData);
             }
+            renderStockAddPreview();
         }
     } catch (e) {
         console.debug('checkShiftBlockedPlates notice:', e);
@@ -1028,13 +1121,25 @@ async function checkShiftBlockedPlates(recheckLive = false, refreshModalIfOpen =
 if (!window._stockBlockedLivePollTimer) {
     window._stockBlockedLivePollTimer = setInterval(() => {
         const btn = document.getElementById('btn-view-blocked-stock');
-        const hasBlocked = btn && btn.style.display !== 'none';
+        const panel = document.getElementById('stock-not-on-stock-modal');
+        const hasBlocked = (btn && btn.style.display !== 'none') || (panel && panel.classList.contains('active'));
         if (hasBlocked) {
             void checkShiftBlockedPlates(true, false);
         }
     }, 45000);
 }
 
+function stockNotOnStockRow(plate, cat, isInstalled, reason) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+        <td>${stockPlateChip(plate, cat)}<br><span class="muted stock-small">${escapeHtml(stockCatLabel(cat))}</span></td>
+        <td><span class="bad">${isInstalled ? 'Already fitted' : 'Not on stock'}</span><br><span class="muted stock-small">${escapeHtml(stockPlain(reason))}</span></td>`;
+    tr.className = 'stock-click';
+    tr.onclick = () => inspectPlate(plate);
+    return tr;
+}
+
+// Shows the "Not on stock" panel beside the Add plates box (it was a dialog).
 async function openNotOnStockModal(data) {
     if (!data) {
         try {
@@ -1057,14 +1162,15 @@ async function openNotOnStockModal(data) {
     }
 
     if (!data && lastResolvedStockPlates.length === 0) {
-        notify('No blocked or unlisted plates recorded for this shift.', 'info');
+        notify('No plates set aside for this day.', 'info');
         return;
     }
+    data = data || { count: 0, items: [], plates: [] };
 
     updateResolvedBlockedBanner([]);
     lastNotOnStockData = data;
 
-        let count = 0;
+    let count = 0;
     if (data.count !== undefined) {
         count = data.count;
     } else if (data.blocked_plates) {
@@ -1073,173 +1179,39 @@ async function openNotOnStockModal(data) {
     const total = data.total_submitted !== undefined ? data.total_submitted : count;
     const valid = data.verified_plates ? data.verified_plates.length : Math.max(0, total - count);
 
-    // Update Header Badges
-    const countBadge = document.getElementById('not-on-stock-count-badge');
-    if (countBadge) countBadge.innerText = count;
+    setTextSafe('not-on-stock-count-badge', `${count} ${Number(count) === 1 ? 'box' : 'boxes'}`);
+    setTextSafe('not-on-stock-stat-total', total);
+    setTextSafe('not-on-stock-stat-valid', valid);
+    setTextSafe('not-on-stock-stat-blocked', count);
 
-    const statTotal = document.getElementById('not-on-stock-stat-total');
-    if (statTotal) statTotal.innerText = total;
-
-    const statValid = document.getElementById('not-on-stock-stat-valid');
-    if (statValid) statValid.innerText = valid;
-
-    const statBlocked = document.getElementById('not-on-stock-stat-blocked');
-    if (statBlocked) statBlocked.innerText = count;
-
-    // Update Command Bar Button
     const btn = document.getElementById('btn-view-blocked-stock');
     const lbl = document.getElementById('lbl-blocked-stock-count');
     if (lbl) lbl.innerText = count;
     if (btn && count > 0) btn.style.display = 'inline-flex';
 
-    // Populate Table
     const tbody = document.getElementById('not-on-stock-table-body');
     if (tbody) {
         tbody.replaceChildren();
         const items = data.items || [];
         if (items.length > 0) {
-            items.forEach((item, idx) => {
-                const tr = document.createElement('tr');
-
-                // Col 1: Index
-                const tdIndex = document.createElement('td');
-                tdIndex.style.color = 'var(--ug-text-muted)';
-                tdIndex.style.fontSize = '0.85rem';
-                tdIndex.textContent = String(item.index || idx + 1);
-                tr.appendChild(tdIndex);
-
-                // Col 2: Plate
-                const tdPlate = document.createElement('td');
-                tdPlate.style.fontWeight = '700';
-                tdPlate.style.fontFamily = 'monospace';
-                tdPlate.style.fontSize = '0.95rem';
-                tdPlate.style.color = '#fff';
-                tdPlate.textContent = item.plate || '';
-                tr.appendChild(tdPlate);
-
-                // Col 3: Category badge
-                const tdCat = document.createElement('td');
-                const badgeCat = document.createElement('span');
-                badgeCat.className = 'badge badge-muted';
-                badgeCat.style.fontSize = '0.75rem';
-                badgeCat.textContent = item.category || 'PSV';
-                tdCat.appendChild(badgeCat);
-                tr.appendChild(tdCat);
-
-                // Col 4: Status badge & reason
-                const tdStatus = document.createElement('td');
-                tdStatus.style.fontSize = '0.85rem';
-
-                const isInstalled = item.status === 'ALREADY_INSTALLED';
-                const statusBadge = document.createElement('span');
-                statusBadge.className = isInstalled ? 'badge badge-yellow' : 'badge badge-danger';
-                statusBadge.style.fontSize = '0.75rem';
-                statusBadge.textContent = isInstalled ? 'ALREADY INSTALLED' : 'NOT ON STOCK';
-                tdStatus.appendChild(statusBadge);
-
-                const reasonDiv = document.createElement('div');
-                reasonDiv.style.fontSize = '0.78rem';
-                reasonDiv.style.color = 'var(--ug-text-muted)';
-                reasonDiv.style.marginTop = '2px';
-                reasonDiv.textContent = item.reason || 'Missing from ITMS Safe Room stock';
-                tdStatus.appendChild(reasonDiv);
-                tr.appendChild(tdStatus);
-
-                // Col 5: Action badge
-                const tdAction = document.createElement('td');
-                tdAction.style.textAlign = 'center';
-                const actionBadge = document.createElement('span');
-                actionBadge.className = 'badge badge-danger';
-                actionBadge.style.fontSize = '0.75rem';
-                actionBadge.style.background = 'rgba(220,53,69,0.2)';
-                actionBadge.style.border = '1px solid #dc3545';
-                actionBadge.style.color = '#ff6b6b';
-                actionBadge.textContent = 'Set Box Aside';
-                tdAction.appendChild(actionBadge);
-                tr.appendChild(tdAction);
-
-                tbody.appendChild(tr);
+            items.forEach(item => {
+                tbody.appendChild(stockNotOnStockRow(item.plate || '', item.category || 'PSV',
+                    item.status === 'ALREADY_INSTALLED', item.reason || 'Not in this bond on ITMS'));
             });
         } else {
             const rawList = data.blocked_plates || data.plates || data.rejected_not_on_stock || [];
             if (rawList.length > 0) {
-                rawList.forEach((p, idx) => {
-                    const tr = document.createElement('tr');
-
-                    // Col 1: Index
-                    const tdIndex = document.createElement('td');
-                    tdIndex.style.color = 'var(--ug-text-muted)';
-                    tdIndex.style.fontSize = '0.85rem';
-                    tdIndex.textContent = String(idx + 1);
-                    tr.appendChild(tdIndex);
-
-                    // Col 2: Plate
-                    const tdPlate = document.createElement('td');
-                    tdPlate.style.fontWeight = '700';
-                    tdPlate.style.fontFamily = 'monospace';
-                    tdPlate.style.fontSize = '0.95rem';
-                    tdPlate.style.color = '#fff';
-                    tdPlate.textContent = String(p || '');
-                    tr.appendChild(tdPlate);
-
-                    // Col 3: Category badge
-                    const tdCat = document.createElement('td');
-                    const badgeCat = document.createElement('span');
-                    badgeCat.className = 'badge badge-muted';
-                    badgeCat.style.fontSize = '0.75rem';
-                    badgeCat.textContent = 'PSV';
-                    tdCat.appendChild(badgeCat);
-                    tr.appendChild(tdCat);
-
-                    // Col 4: Status badge & reason
-                    const tdStatus = document.createElement('td');
-                    tdStatus.style.fontSize = '0.85rem';
-
-                    const statusBadge = document.createElement('span');
-                    statusBadge.className = 'badge badge-danger';
-                    statusBadge.style.fontSize = '0.75rem';
-                    statusBadge.textContent = 'NOT ON STOCK';
-                    tdStatus.appendChild(statusBadge);
-
-                    const reasonDiv = document.createElement('div');
-                    reasonDiv.style.fontSize = '0.78rem';
-                    reasonDiv.style.color = 'var(--ug-text-muted)';
-                    reasonDiv.style.marginTop = '2px';
-                    reasonDiv.textContent = 'Not found in local stock or live ITMS /installation-kits';
-                    tdStatus.appendChild(reasonDiv);
-                    tr.appendChild(tdStatus);
-
-                    // Col 5: Action badge
-                    const tdAction = document.createElement('td');
-                    tdAction.style.textAlign = 'center';
-                    const actionBadge = document.createElement('span');
-                    actionBadge.className = 'badge badge-danger';
-                    actionBadge.style.fontSize = '0.75rem';
-                    actionBadge.style.background = 'rgba(220,53,69,0.2)';
-                    actionBadge.style.border = '1px solid #dc3545';
-                    actionBadge.style.color = '#ff6b6b';
-                    actionBadge.textContent = 'Set Box Aside';
-                    tdAction.appendChild(actionBadge);
-                    tr.appendChild(tdAction);
-
-                    tbody.appendChild(tr);
+                rawList.forEach(p => {
+                    tbody.appendChild(stockNotOnStockRow(String(p || ''), 'PSV', false, 'Not found here or on ITMS'));
                 });
             } else {
-                tbody.replaceChildren();
-                const trEmpty = document.createElement('tr');
-                const tdEmpty = document.createElement('td');
-                tdEmpty.colSpan = 5;
-                tdEmpty.className = 'text-center';
-                tdEmpty.style.padding = '20px';
-                tdEmpty.style.color = 'var(--ug-text-muted)';
-                tdEmpty.textContent = 'No blocked plates recorded for this shift.';
-                trEmpty.appendChild(tdEmpty);
-                tbody.appendChild(trEmpty);
+                const tr = document.createElement('tr');
+                tr.innerHTML = '<td colspan="2" class="muted">No plates set aside for this day.</td>';
+                tbody.appendChild(tr);
             }
         }
     }
 
-    // Populate Formatted Message Text
     const txtArea = document.getElementById('not-on-stock-text-area');
     if (txtArea) {
         txtArea.value = data.formatted_message || data.docket?.formatted_message || (data.plates ? data.plates.join('\n') : '');
@@ -1247,21 +1219,18 @@ async function openNotOnStockModal(data) {
 
     switchNotOnStockView('table');
 
-    if (typeof openModal === 'function') {
-        openModal('stock-not-on-stock-modal');
-    } else {
-        const m = document.getElementById('stock-not-on-stock-modal');
-        if (m) m.classList.add('active');
+    const panel = document.getElementById('stock-not-on-stock-modal');
+    if (panel) {
+        const wasOpen = panel.classList.contains('active');
+        panel.classList.add('active');
+        if (!wasOpen && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
+    renderStockAddPreview();
 }
 
 function closeNotOnStockModal() {
-    if (typeof closeModal === 'function') {
-        closeModal('stock-not-on-stock-modal');
-    } else {
-        const m = document.getElementById('stock-not-on-stock-modal');
-        if (m) m.classList.remove('active');
-    }
+    const panel = document.getElementById('stock-not-on-stock-modal');
+    if (panel) panel.classList.remove('active');
 }
 
 function switchNotOnStockView(viewMode) {
@@ -1269,18 +1238,11 @@ function switchNotOnStockView(viewMode) {
     const txtView = document.getElementById('not-on-stock-view-text');
     const btnTbl = document.getElementById('btn-tab-not-on-stock-table');
     const btnTxt = document.getElementById('btn-tab-not-on-stock-text');
-
-    if (viewMode === 'text') {
-        if (tblView) tblView.style.display = 'none';
-        if (txtView) txtView.style.display = 'flex';
-        if (btnTbl) { btnTbl.className = 'btn btn-secondary'; }
-        if (btnTxt) { btnTxt.className = 'btn btn-primary'; }
-    } else {
-        if (tblView) tblView.style.display = 'block';
-        if (txtView) txtView.style.display = 'none';
-        if (btnTbl) { btnTbl.className = 'btn btn-primary'; }
-        if (btnTxt) { btnTxt.className = 'btn btn-secondary'; }
-    }
+    const isText = viewMode === 'text';
+    if (tblView) tblView.style.display = isText ? 'none' : 'block';
+    if (txtView) txtView.style.display = isText ? 'block' : 'none';
+    if (btnTbl) btnTbl.setAttribute('aria-checked', isText ? 'false' : 'true');
+    if (btnTxt) btnTxt.setAttribute('aria-checked', isText ? 'true' : 'false');
 }
 
 function _fallbackCopyText(text, successMsg) {
@@ -1306,12 +1268,12 @@ function copyNotOnStockRawPlates() {
 
     if (navigator.clipboard?.writeText) {
         navigator.clipboard.writeText(raw).then(() => {
-            notify('📋 Copied raw plates to clipboard! (Ready to paste into ITMS)', 'success');
+            notify('Plates copied. Ready to paste into ITMS.', 'success');
         }).catch(() => {
-            _fallbackCopyText(raw, '📋 Copied raw plates to clipboard!');
+            _fallbackCopyText(raw, 'Plates copied.');
         });
     } else {
-        _fallbackCopyText(raw, '📋 Copied raw plates to clipboard!');
+        _fallbackCopyText(raw, 'Plates copied.');
     }
 }
 
@@ -1327,12 +1289,12 @@ function copyNotOnStockMessage() {
 
     if (navigator.clipboard?.writeText) {
         navigator.clipboard.writeText(msg).then(() => {
-            notify('💬 Copied Transfer Manager message to clipboard! (Ready for WhatsApp/Email)', 'success');
+            notify('Message copied. Ready for WhatsApp or email.', 'success');
         }).catch(() => {
-            _fallbackCopyText(msg, '💬 Copied Transfer Manager message to clipboard!');
+            _fallbackCopyText(msg, 'Message copied.');
         });
     } else {
-        _fallbackCopyText(msg, '💬 Copied Transfer Manager message to clipboard!');
+        _fallbackCopyText(msg, 'Message copied.');
     }
 }
 
@@ -1353,7 +1315,7 @@ function downloadNotOnStockDocket() {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    notify('📥 Downloaded ITMS Stock Transfer Request docket (.txt)', 'success');
+    notify('Transfer request downloaded.', 'success');
 }
 
 // -----------------------------------------------------------------------------
@@ -1381,7 +1343,7 @@ function updateTotalOpening() {
 
 async function autoCarryPreviousClosing() {
     try {
-        notify('⚡ Fetching previous shift closing balance...', 'info');
+        notify('Fetching the previous day closing stock...', 'info');
         const res = await fetch(`/api/stock/previous-closing/?date_suffix=${currentStockDateSuffix}`);
         const data = await res.json();
 
@@ -1403,9 +1365,9 @@ async function autoCarryPreviousClosing() {
             if (typeof calcEditLedgerTotals === 'function') calcEditLedgerTotals();
             if (typeof updateTotalOpening === 'function') updateTotalOpening();
 
-            notify(`⚡ Auto-carried closing balances from shift ${d.from_shift_suffix || 'previous'}: PSV ${psvVal}, PMO ${pmoVal}.`, 'success');
+            notify(`Opening filled from ${d.from_shift_suffix || 'the previous day'}: PSV ${psvVal}, PMO ${pmoVal}.`, 'success');
         } else {
-            notify('No previous shift closing balance available.', 'warning');
+            notify('No closing stock found for the previous day.', 'warning');
         }
     } catch (e) {
         notify(`Error: ${e.message}`, 'error');
@@ -1444,7 +1406,7 @@ async function saveLedgerTargets() {
         }
 
         closeLedgerTargetModal();
-        notify('✓ Shift opening balances & target saved successfully!', 'success');
+        notify('Opening stock and target saved.', 'success');
         await refreshStockLedger();
     } catch (e) {
         notify(`Failed to save targets: ${e.message}`, 'error');
@@ -1457,19 +1419,19 @@ async function saveLedgerTargets() {
 
 async function syncStock() {
     if (isSyncingStock) {
-        notify('Sync is already running...', 'warning');
+        notify('Sync is already running.', 'warning');
         return;
     }
 
     isSyncingStock = true;
-    notify('⟳ Starting unified sync (ITMS Installation Kits & Shift Orders)...', 'info');
+    notify('Syncing kits and orders with ITMS...', 'info');
 
     try {
         const res = await fetch('/api/stock/kits/sync/', { method: 'POST' });
         const data = await res.json();
 
         if (data.success) {
-            notify('✓ Unified ITMS sync complete!', 'success');
+            notify('Synced with ITMS.', 'success');
             await refreshStockLedger();
         } else {
             notify(`Sync warning: ${data.error || 'Server error'}`, 'warning');
@@ -1526,9 +1488,9 @@ async function downloadCsvFile(url, fallbackFilename) {
         document.body.removeChild(a);
 
         if (typeof notify === 'function') {
-            notify(`📥 Downloaded ${filename}`, 'success');
+            notify(`Downloaded ${filename}`, 'success');
         } else if (typeof showToast === 'function') {
-            showToast(`📥 Downloaded ${filename}`, 'success');
+            showToast(`Downloaded ${filename}`, 'success');
         }
     } catch (err) {
         console.warn('Direct fetch download failed, falling back to direct navigation:', err);
@@ -1609,7 +1571,7 @@ async function refreshStockTab() {
     if (spinner) spinner.classList.add('rotating');
     if (btn) btn.disabled = true;
 
-    notify('🔄 Refreshing entire stock tab (ledger, subtabs, and KPIs)...', 'info');
+    notify('Refreshing plate stock...', 'info');
     try {
         await refreshStockLedger();
         if (typeof fetchStockDetails === 'function') {
@@ -1618,7 +1580,7 @@ async function refreshStockTab() {
         if (typeof checkShiftBlockedPlates === 'function') {
             await checkShiftBlockedPlates(true, false);
         }
-        notify('✓ Stock tab refreshed successfully!', 'success');
+        notify('Plate stock is up to date.', 'success');
     } catch (e) {
         notify(`Refresh error: ${e.message}`, 'error');
     } finally {
@@ -1657,6 +1619,12 @@ async function fetchStockDetails() {
             renderDispatchesTable(data.dispatches);
             renderMovementsTable(data.movements);
             renderAuditsTable(data.audits);
+        } else {
+            const msg = escapeHtml(stockPlain(data.error || 'Could not load this list.')).replace(/Tab 2/g, 'ITMS orders');
+            [['#table-stock-dispatch', 7], ['#table-stock-movements', 7], ['#table-stock-audit', 6]].forEach(([sel, cols]) => {
+                const tb = document.querySelector(`${sel} tbody`);
+                if (tb) tb.innerHTML = `<tr><td colspan="${cols}" class="stock-empty">${msg}</td></tr>`;
+            });
         }
     } catch (e) {
         console.error('fetchStockDetails error:', e);
@@ -1688,11 +1656,11 @@ function updateDashboard(recon) {
     const closingSub = document.getElementById('kpi-sub-closing');
     const closingVal = document.getElementById('kpi-val-closing');
     if ((tot.closing_stock || 0) < 0) {
-        if (closingSub) { closingSub.textContent = '⚠ Shortfall: record missing deliveries'; closingSub.style.color = '#f87171'; }
-        if (closingVal) closingVal.style.color = '#f87171';
+        if (closingSub) { closingSub.textContent = 'Shortfall: record missing deliveries'; closingSub.classList.add('bad'); }
+        if (closingVal) closingVal.classList.add('bad');
     } else {
-        if (closingSub) { closingSub.textContent = 'Calculated Balance'; closingSub.style.color = 'rgba(255,255,255,0.6)'; }
-        if (closingVal) closingVal.style.color = '#ffffff';
+        if (closingSub) { closingSub.textContent = 'Calculated balance'; closingSub.classList.remove('bad'); }
+        if (closingVal) closingVal.classList.remove('bad');
     }
     setTextSafe('kpi-val-physical', physCount.toLocaleString());
     setTextSafe('kpi-sub-physical', `Variance: ${varText}`);
@@ -1730,7 +1698,7 @@ function updateDashboard(recon) {
         <span class="badge ${unallocCount > 0 ? 'badge-red' : 'badge-green'}">Unallocated: ${unallocCount}</span>
     `;
     if (spikedCount > 0) {
-        stripHtml += `<span class="badge badge-warning" style="cursor:pointer;" onclick="exportCategoryFromStock('spiked')" title="Click to export spiked undispatched plates CSV">⚠️ Spiked Undispatched: ${spikedCount}</span>`;
+        stripHtml += `<span class="badge" onclick="exportCategoryFromStock('spiked')" title="Export spiked plates not dispatched">Spiked, not dispatched: ${spikedCount}</span>`;
     }
 
     const stripEl = document.getElementById('stock-status-strip');
@@ -1744,12 +1712,13 @@ function updateDashboard(recon) {
         tbody.innerHTML = '';
         recon.report_table.rows.forEach(row => {
             const tr = document.createElement('tr');
+            const num = v => `<td class="num tnum${Number(v) < 0 ? ' bad' : ''}">${escapeHtml(v)}</td>`;
             tr.innerHTML = `
-                <td style="font-weight: 600;">${row.metric}</td>
-                <td style="font-family: var(--font-mono);">${row.pmo}</td>
-                <td style="font-family: var(--font-mono);">${row.psv}</td>
-                <td style="font-weight: 700; font-family: var(--font-mono);">${row.total}</td>
-                <td style="color: var(--ug-text-muted); font-size: 0.85em;">${row.note || '—'}</td>
+                <td class="stock-ledger-metric">${escapeHtml(stockPlain(row.metric))}</td>
+                ${num(row.pmo)}
+                ${num(row.psv)}
+                <td class="num tnum stock-ledger-total${Number(row.total) < 0 ? ' bad' : ''}">${escapeHtml(row.total)}</td>
+                <td class="muted">${escapeHtml(stockPlain(row.note || '-'))}</td>
             `;
             tbody.appendChild(tr);
         });
@@ -1758,7 +1727,7 @@ function updateDashboard(recon) {
     // Dispatch summary counter
     const dispSummary = document.getElementById('dispatch-summary');
     if (dispSummary) {
-        dispSummary.innerText = `Dispatched Today: ${tot.dispatched || 0} kits`;
+        dispSummary.innerText = `Taken to the line today: ${tot.dispatched || 0}`;
     }
 }
 
@@ -1769,14 +1738,13 @@ function filterDispatchTable(filterType) {
     currentDispatchFilter = filterType || 'all';
     document.querySelectorAll('.stock-table-filter-pill').forEach(btn => {
         btn.classList.remove('active');
-        btn.classList.remove('btn-primary');
-        btn.classList.add('btn-secondary');
+        btn.setAttribute('aria-selected', 'false');
     });
-    const activeBtn = document.getElementById(`btn-filter-disp-${filterType}`);
+    const filterIds = { all: 'all', valid: 'valid', blocked: 'blocked', unallocated: 'unalloc' };
+    const activeBtn = document.getElementById(`btn-filter-disp-${filterIds[currentDispatchFilter] || currentDispatchFilter}`);
     if (activeBtn) {
-        activeBtn.classList.remove('btn-secondary');
-        activeBtn.classList.add('btn-primary');
         activeBtn.classList.add('active');
+        activeBtn.setAttribute('aria-selected', 'true');
     }
     applyDispatchFilter();
 }
@@ -1787,7 +1755,7 @@ function applyDispatchFilter() {
     tbody.innerHTML = '';
 
     if (!cachedDispatchesList || cachedDispatchesList.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="8" class="text-center" style="padding: 30px; color: var(--ug-text-muted);">No plates dispatched today yet.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="stock-empty">Nothing taken to the line yet on this day. Add plates above to start.</td></tr>';
         return;
     }
 
@@ -1801,7 +1769,7 @@ function applyDispatchFilter() {
     });
 
     if (filtered.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="8" class="text-center" style="padding: 30px; color: var(--ug-text-muted);">No records matching '${currentDispatchFilter}' filter.</td></tr>`;
+        tbody.innerHTML = '<tr><td colspan="7" class="stock-empty">No plates in this group.</td></tr>';
         return;
     }
 
@@ -1809,18 +1777,18 @@ function applyDispatchFilter() {
         const tr = document.createElement('tr');
         const isBlocked = d.status_code === 'NOT_ON_STOCK' || (d.status_label || '').includes('NOT ON STOCK') || (d.badge_class || '').includes('badge-red');
         const badgeClass = isBlocked ? 'badge-red' : (d.badge_class || (d.status_code === 'NOT_ON_STOCK' ? 'badge-red' : 'badge-green'));
-        const statusLabel = d.status_label || d.status || (isBlocked ? '⚠️ NOT ON STOCK' : 'ON LINE');
+        const statusLabel = stockPlain(d.status_label || d.status || (isBlocked ? 'Not on stock' : 'On the line'));
+        const statusTone = /red|danger/.test(badgeClass) ? 'bad' : '';
         tr.innerHTML = `
-            <td>${idx + 1}</td>
-            <td class="text-muted" style="font-family: var(--font-mono);">${(d.dispatched_at || '').substring(11, 19)}</td>
-            <td style="font-weight: 800; font-family: var(--font-mono); color: var(--ug-yellow);">${d.registration_number}</td>
-            <td><span class="badge ${d.plate_category === 'PMO' ? 'badge-yellow' : 'badge-muted'}">${d.plate_category}</span></td>
-            <td style="font-family: var(--font-mono); color: #fff;">IK-${d.registration_number}</td>
-            <td style="font-family: var(--font-mono); color: var(--ug-cyan);">${d.gps_tracker || '—'}</td>
-            <td><span class="badge ${badgeClass}">${statusLabel}</span></td>
-            <td class="text-muted">${d.operator_name || d.operator_username || 'Operator'}</td>
+            <td class="muted tnum">${escapeHtml((d.dispatched_at || '').substring(11, 16))}</td>
+            <td>${stockPlateChip(d.registration_number, d.plate_category, isBlocked ? 'bad' : '')}</td>
+            <td>${escapeHtml(stockCatLabel(d.plate_category))}</td>
+            <td class="tnum">IK-${escapeHtml(d.registration_number)}</td>
+            <td class="tnum">${escapeHtml(d.gps_tracker || '-')}</td>
+            <td class="${statusTone}">${escapeHtml(statusLabel)}</td>
+            <td class="muted">${escapeHtml(d.operator_name || d.operator_username || '-')}</td>
         `;
-        tr.style.cursor = 'pointer';
+        tr.className = 'stock-click';
         tr.onclick = () => inspectPlate(d.registration_number);
         tbody.appendChild(tr);
     });
@@ -1856,23 +1824,27 @@ function renderMovementsTable(movements) {
     tbody.innerHTML = '';
 
     if (!movements || movements.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="8" class="text-center" style="padding: 30px; color: var(--ug-text-muted);">No stock movements recorded for this shift yet.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="stock-empty">No deliveries, returns or transfers on this day.</td></tr>';
         return;
     }
 
     movements.forEach((m, idx) => {
         const tr = document.createElement('tr');
+        const typeNames = { DELIVERY: 'Delivery in', RETURN: 'Line return', TRANSFER_IN: 'Bond transfer in', TRANSFER_OUT: 'Bond transfer out' };
+        const samples = String(m.sample_plates || '').split(',').map(x => x.trim()).filter(Boolean);
+        const sampleHtml = samples.length
+            ? samples.slice(0, 3).map(x => stockPlateChip(x, m.category)).join(' ') + (samples.length > 3 ? ` <span class="muted">+${samples.length - 3}</span>` : '')
+            : '<span class="muted">-</span>';
         tr.innerHTML = `
-            <td>${idx + 1}</td>
-            <td class="text-muted" style="font-family: var(--font-mono);">${m.time}</td>
-            <td style="font-weight: 700; color: #fff;">${m.type}</td>
-            <td><span class="badge ${m.category === 'PMO' ? 'badge-yellow' : 'badge-muted'}">${m.category}</span></td>
-            <td>${m.partner}</td>
-            <td style="font-family: var(--font-mono);">${m.ref || '—'}</td>
-            <td style="font-weight: 800; font-family: var(--font-mono);">${m.count}</td>
-            <td class="text-muted" style="font-size: 0.85em; font-family: var(--font-mono);">${m.sample_plates || '—'}</td>
+            <td class="muted tnum">${escapeHtml(m.time)}</td>
+            <td>${escapeHtml(typeNames[m.type] || stockPlain(m.type))}</td>
+            <td>${escapeHtml(stockCatLabel(m.category))}</td>
+            <td>${escapeHtml(stockPlain(m.partner || '-'))}</td>
+            <td class="tnum">${escapeHtml(m.ref || '-')}</td>
+            <td class="tnum num">${escapeHtml(m.count)}</td>
+            <td class="stock-samples">${sampleHtml}</td>
         `;
-        tr.style.cursor = 'pointer';
+        tr.className = 'stock-click';
         if (m.sample_plates) {
             const firstPlate = m.sample_plates.split(',')[0].trim();
             if (firstPlate) tr.onclick = () => inspectPlate(firstPlate);
@@ -1887,22 +1859,21 @@ function renderAuditsTable(audits) {
     tbody.innerHTML = '';
 
     if (!audits || audits.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center" style="padding: 30px; color: var(--ug-text-muted);">No physical stock audited for this shift yet.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="stock-empty">No plates counted on this day yet. Choose Count in the safe room above and scan.</td></tr>';
         return;
     }
 
     audits.forEach((a, idx) => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
-            <td>${idx + 1}</td>
-            <td style="font-weight: 800; font-family: var(--font-mono); color: var(--ug-yellow);">${a.plate}</td>
-            <td><span class="badge badge-green">✓ AUDITED</span></td>
-            <td style="font-family: var(--font-mono); color: #fff;">${a.kit_code || `IK-${a.plate}`}</td>
-            <td style="font-family: var(--font-mono); color: var(--ug-cyan);">${a.gps_tracker || '—'}</td>
-            <td class="text-muted" style="font-family: var(--font-mono);">${a.front_ble || '—'}</td>
-            <td class="text-muted" style="font-family: var(--font-mono);">${a.rear_ble || '—'}</td>
+            <td>${stockPlateChip(a.plate, a.category)}</td>
+            <td>Counted</td>
+            <td class="tnum">${escapeHtml(a.kit_code || `IK-${a.plate}`)}</td>
+            <td class="tnum">${escapeHtml(a.gps_tracker || '-')}</td>
+            <td class="tnum muted">${escapeHtml(a.front_ble || '-')}</td>
+            <td class="tnum muted">${escapeHtml(a.rear_ble || '-')}</td>
         `;
-        tr.style.cursor = 'pointer';
+        tr.className = 'stock-click';
         tr.onclick = () => inspectPlate(a.plate);
         tbody.appendChild(tr);
     });
@@ -2094,7 +2065,7 @@ async function submitQuickDelivery() {
     try {
         if (submitBtn) {
             submitBtn.disabled = true;
-            submitBtn.innerText = 'Ingesting Delivery...';
+            submitBtn.innerText = 'Saving...';
         }
 
         const res = await fetch('/api/stock/delivery/', {
@@ -2105,12 +2076,8 @@ async function submitQuickDelivery() {
         const data = await res.json();
 
         if (data.success) {
-            notify(`📦 Inbound delivery of ${data.plates_count || quantity} ${payload.plate_category} plates recorded!`, 'success');
-            const feedback = document.getElementById('stock-feedback-alert');
-            if (feedback) {
-                feedback.className = 'alert alert-success';
-                feedback.innerHTML = `📦 INBOUND DELIVERY SAVED: ${data.plates_count || quantity} ${payload.plate_category} plates recorded under ${data.delivery_number || 'DN'}.`;
-            }
+            notify(`Delivery of ${data.plates_count || quantity} ${stockCatLabel(payload.plate_category)} plates recorded.`, 'success');
+            setStockFeedback(`Delivery of ${data.plates_count || quantity} ${stockCatLabel(payload.plate_category)} plates recorded under ${data.delivery_number || 'a delivery note'}.`, 'good');
             closeQuickDeliveryModal();
             await refreshStockLedger();
         } else {
@@ -2121,7 +2088,7 @@ async function submitQuickDelivery() {
     } finally {
         if (submitBtn) {
             submitBtn.disabled = false;
-            submitBtn.innerText = '📦 Ingest Inbound Delivery';
+            submitBtn.innerHTML = `${typeof icon === 'function' ? icon('add') : ''} Record delivery`;
         }
     }
 }
@@ -2301,7 +2268,7 @@ async function submitEditLedger() {
     try {
         if (submitBtn) {
             submitBtn.disabled = true;
-            submitBtn.innerText = 'Saving Overrides...';
+            submitBtn.innerText = 'Saving...';
         }
 
         const res = await fetch('/api/stock/ledger/entry/', {
@@ -2315,7 +2282,7 @@ async function submitEditLedger() {
         const data = await res.json();
 
         if (data.success) {
-            notify('✏️ Daily stock ledger overrides saved successfully!', 'success');
+            notify('Ledger saved.', 'success');
             closeEditLedgerModal();
             await refreshStockLedger();
         } else {
@@ -2326,7 +2293,7 @@ async function submitEditLedger() {
     } finally {
         if (submitBtn) {
             submitBtn.disabled = false;
-            submitBtn.innerText = '💾 Save 9-Row Ledger Overrides';
+            submitBtn.innerText = 'Save ledger';
         }
     }
 }
@@ -2394,7 +2361,7 @@ async function submitEmailStockReport() {
     try {
         if (submitBtn) {
             submitBtn.disabled = true;
-            submitBtn.innerText = 'Dispatching Email...';
+            submitBtn.innerText = 'Sending...';
         }
 
         const res = await fetch('/api/stock/report/email/', {
@@ -2406,7 +2373,7 @@ async function submitEmailStockReport() {
 
         if (data.success) {
             const count = (data.recipients && data.recipients.length) ? data.recipients.length : 1;
-            notify(`📧 Stock reconciliation report emailed to ${count} recipient(s)!`, 'success');
+            notify(`Stock report emailed to ${count} ${count === 1 ? 'person' : 'people'}.`, 'success');
             closeEmailStockReportModal();
         } else {
             notify(`Failed to send report email: ${data.error || 'Server error'}`, 'error');
@@ -2416,7 +2383,7 @@ async function submitEmailStockReport() {
     } finally {
         if (submitBtn) {
             submitBtn.disabled = false;
-            submitBtn.innerText = '📤 Send Report Email';
+            submitBtn.innerHTML = `${typeof icon === 'function' ? icon('mail') : ''} Send email`;
         }
     }
 }
@@ -2428,7 +2395,7 @@ async function submitEmailStockReport() {
 
 function copyCurrentInspectorPlate() {
     const el = document.getElementById('ins-plate');
-    if (el && el.innerText && el.innerText !== 'SCAN PLATE') {
+    if (el && el.innerText && el.innerText.trim()) {
         copyTextToClipboard(el.innerText.trim(), 'Plate Number');
     }
 }
@@ -2437,7 +2404,7 @@ function copyTextToClipboard(text, label = 'Text') {
     if (!text || text === '-' || text === '---') return;
     if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(() => {
-            if (typeof notify === 'function') notify(`📋 ${label} copied to clipboard!`, 'info');
+            if (typeof notify === 'function') notify(`${label} copied.`, 'info');
         }).catch(() => {
             fallbackCopy(text, label);
         });
@@ -2456,7 +2423,7 @@ function fallbackCopy(text, label) {
         ta.select();
         document.execCommand('copy');
         document.body.removeChild(ta);
-        if (typeof notify === 'function') notify(`📋 ${label} copied to clipboard!`, 'info');
+        if (typeof notify === 'function') notify(`${label} copied.`, 'info');
     } catch (e) {
         console.error('Copy fallback failed:', e);
     }

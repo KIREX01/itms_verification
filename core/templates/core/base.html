@@ -163,7 +163,7 @@
             </details>
             <div class="side-user">
                 <span class="avatar" aria-hidden="true">{{ current_user.username|default:"?"|slice:":2" }}</span>
-                <div class="who">
+                <div class="who" title="Signed in as {{ current_user.username }}">
                     <strong>{{ current_user.get_full_name|default:current_user.username|default:"Operator" }}</strong>
                     <span id="gov-role-badge" class="gov-role-badge gov-hidden" title="Your role at the active bond"></span>
                 </div>

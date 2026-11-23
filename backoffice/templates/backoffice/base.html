@@ -1,4 +1,4 @@
-{% load static %}<!DOCTYPE html>
+{% load static close_ui %}<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -6,14 +6,19 @@
     <meta name="robots" content="noindex, nofollow">
     <title>{% block title %}Backoffice{% endblock %} - CLOSE Copilot</title>
     <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
-    <link rel="stylesheet" href="{% static 'backoffice/backoffice.css' %}?v=1">
+    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=1">
+    <link rel="stylesheet" href="{% static 'backoffice/backoffice.css' %}?v=3">
+    <meta name="theme-color" content="#F2F3F0">
 </head>
 <body class="bo">
 <div class="bo-shell">
     <aside class="bo-side">
-        <div class="bo-brand">CLOSE <span>BACKOFFICE</span></div>
+        <div class="bo-brand">
+            <span class="mark" aria-hidden="true"></span>
+            <span class="name">CLOSE Backoffice</span>
+        </div>
         <div class="bo-sub">{{ request.user.username }} · {{ deployment_role|upper }}</div>
-        <nav class="bo-nav">
+        <nav class="bo-nav" aria-label="Backoffice">
             <a href="{% url 'backoffice:overview' %}" class="{% if active == 'overview' %}active{% endif %}">Overview</a>
             <a href="{% url 'backoffice:access_list' %}" class="{% if active == 'access' %}active{% endif %}">Access requests {% if nav_pending_requests %}<span class="bo-count">{{ nav_pending_requests }}</span>{% endif %}</a>
             <a href="{% url 'backoffice:people_list' %}" class="{% if active == 'people' %}active{% endif %}">People</a>
@@ -29,11 +34,12 @@
             <a href="{% url 'backoffice:technical' %}" class="{% if active == 'technical' %}active{% endif %}">Technical</a>
         </nav>
         <div class="bo-side-foot">
-            <a href="/logout/">Sign out</a>
+            <a href="/">{% icon "chevron-left" %}Operator app</a>
+            <a href="/logout/">{% icon "logout" %}Sign out</a>
         </div>
     </aside>
     <main class="bo-main">
-        {% if managed_edge %}<div class="bo-msg info">🔒 Read-only: this install is managed by {{ enrollment.central_url }}. Make changes there.</div>{% endif %}
+        {% if managed_edge %}<div class="bo-msg info">{% icon "lock" %}Read-only: this install is managed by {{ enrollment.central_url }}. Make changes there.</div>{% endif %}
         {% for m in messages %}<div class="bo-msg {{ m.tags }}">{{ m }}</div>{% endfor %}
         {% block content %}{% endblock %}
     </main>

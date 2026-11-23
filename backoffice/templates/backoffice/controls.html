@@ -27,7 +27,7 @@
 <div class="bo-card">
     <h2>Identity &amp; onboarding policy</h2>
     {% for p in policy %}
-    <form method="post" class="bo-inline" style="padding:10px 0; border-bottom:1px solid #172033;">{% csrf_token %}
+    <form method="post" class="bo-inline" style="padding:10px 0; border-bottom:1px solid var(--c-line-soft);">{% csrf_token %}
         <input type="hidden" name="action" value="policy"><input type="hidden" name="key" value="{{ p.key }}">
         <div class="bo-field" style="min-width:260px;"><label>{{ p.key }}</label>
             <input type="text" name="value" value="{% if p.is_list %}{{ p.value|join:', ' }}{% else %}{{ p.value }}{% endif %}">

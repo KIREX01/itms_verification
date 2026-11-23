@@ -1,27 +1,32 @@
-{% load static %}<!DOCTYPE html>
+{% load static close_ui %}<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
     <title>2-step sign-in - CLOSE Copilot</title>
-    <link rel="stylesheet" href="{% static 'backoffice/backoffice.css' %}?v=2">
+    <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
+    {% include "governance/_auth_head.html" %}
 </head>
-<body class="bo">
-<main class="bo-main" style="max-width:420px; margin:0 auto;">
-    {% for m in messages %}<div class="bo-msg {{ m.tags }}">{{ m }}</div>{% endfor %}
-    <div class="bo-card" style="text-align:center;">
-        <img src="{% static 'core/logos/android-chrome-192x192.png' %}" alt="CLOSE Copilot" width="56" height="56" style="border-radius:12px; display:block; margin:0 auto 10px;">
-        <h2 style="margin-top:0;">2-step sign-in</h2>
-        <p>Enter the 6-digit code from your authenticator app.</p>
-        <form method="post" style="display:flex; flex-direction:column; gap:10px; align-items:center;">{% csrf_token %}
-            <input type="hidden" name="next" value="{{ next }}">
-            <input type="text" id="code" name="code" required autofocus autocomplete="off" maxlength="9" aria-label="Code"
-                   placeholder="••••••" style="font-size:24px; letter-spacing:6px; text-align:center; width:220px;">
-            <button class="bo-btn primary">Continue</button>
-        </form>
-        <p class="bo-muted" style="margin:14px 0 0;">Lost your phone? Use a recovery code. · <a href="/logout/">Sign out</a></p>
-    </div>
-</main>
+<body class="auth-ui">
+    <main class="a-page">
+        <div class="a-card">
+            {% include "governance/_auth_brand.html" with subtitle="2-step sign-in" lead="Enter the 6-digit code from your authenticator app." %}
+            <div class="a-body">
+                {% for m in messages %}<div class="a-alert {% if m.tags == 'error' %}error{% elif m.tags == 'success' %}success{% endif %}">{% if m.tags == 'error' %}{% icon "alert" %}{% else %}{% icon "info" %}{% endif %}<span>{{ m }}</span></div>{% endfor %}
+                <form method="post" class="a-form">{% csrf_token %}
+                    <input type="hidden" name="next" value="{{ next }}">
+                    <label class="c-field" for="code">Code
+                        <input type="text" id="code" name="code" class="c-input a-otp" required autofocus autocomplete="one-time-code" maxlength="9" placeholder="------">
+                    </label>
+                    <button class="c-btn primary a-full" type="submit">Continue</button>
+                </form>
+            </div>
+            <div class="a-foot split">
+                <span>Lost your phone? Use a recovery code.</span>
+                <a href="/logout/">Sign out</a>
+            </div>
+        </div>
+    </main>
 </body>
 </html>

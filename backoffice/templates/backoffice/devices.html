@@ -10,7 +10,7 @@
     {% for d in page %}
     <tr>
         <td><strong>{{ d.device_name|default:"—"|truncatechars:30 }}</strong>
-            <div><code style="color:var(--bo-accent);">{{ d.code }}</code> <span class="bo-muted">{{ d.device_type }}</span></div>
+            <div><code>{{ d.code }}</code> <span class="bo-muted">{{ d.device_type }}</span></div>
             {% if d.user %}<div>for <a href="{% url 'backoffice:person_detail' d.user.pk %}">{{ d.user.username }}</a></div>{% endif %}</td>
         <td>{{ d.request_name|default:"—" }}<div class="bo-muted">{{ d.request_email }}</div>
             {% if d.request_note %}<div class="bo-muted">"{{ d.request_note|truncatechars:80 }}"</div>{% endif %}
@@ -36,14 +36,14 @@
             {% if d.status != "BLOCKED" %}
             <form method="post" class="bo-inline">{% csrf_token %}
                 <input type="hidden" name="device_pk" value="{{ d.pk }}"><input type="hidden" name="action" value="block_device">
-                <input type="text" name="reason" placeholder="reason" style="max-width:120px; background:#0b1220; color:#fff; border:1px solid #263244; border-radius:6px; padding:4px 6px;">
+                <input type="text" name="reason" placeholder="reason" style="max-width:120px; min-height:34px;">
                 <button class="bo-btn danger small">Block</button>
             </form>{% endif %}
         </td>
     </tr>
     {% empty %}<tr><td colspan="6" class="bo-muted">{% if status == "PENDING" %}No device requests waiting.{% else %}No devices.{% endif %}</td></tr>{% endfor %}
 </table>
-<div class="bo-pager">{% if page.has_previous %}<a href="?status={{ status }}&page={{ page.previous_page_number }}">← Previous</a>{% endif %} Page {{ page.number }} of {{ page.paginator.num_pages }} {% if page.has_next %}<a href="?status={{ status }}&page={{ page.next_page_number }}">Next →</a>{% endif %}</div>
+<div class="bo-pager">{% if page.has_previous %}<a href="?status={{ status }}&page={{ page.previous_page_number }}">Previous</a>{% endif %} Page {{ page.number }} of {{ page.paginator.num_pages }} {% if page.has_next %}<a href="?status={{ status }}&page={{ page.next_page_number }}">Next</a>{% endif %}</div>
 </div>
 
 <div class="bo-card">

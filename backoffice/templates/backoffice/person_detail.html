@@ -1,4 +1,5 @@
 {% extends "backoffice/base.html" %}
+{% load close_ui %}
 {% block title %}{{ person.username }}{% endblock %}
 {% block content %}
 <div class="bo-head">
@@ -7,31 +8,21 @@
             <span class="pill {% if state.status == 'ACTIVE' %}ok{% elif state.status == 'SUSPENDED' %}warn{% else %}danger{% endif %}">{{ state.get_status_display }}</span>
             {% if person.is_superuser %}<span class="pill warn">Administrator</span>{% endif %}
             {% for g in person.groups.all %}<a class="pill" href="{% url 'backoffice:roles' %}">{{ g.name }}</a>{% endfor %}</p></div>
-    <a class="bo-btn" href="{% url 'backoffice:people_list' %}">← People</a>
+    <a class="bo-btn" href="{% url 'backoffice:people_list' %}">{% icon "chevron-left" %}People</a>
 </div>
 
 {% if state.status != 'ACTIVE' and state.reason %}<div class="bo-msg {% if state.status == 'BURNED' %}error{% else %}warning{% endif %}">{{ state.get_status_display }}: {{ state.reason }} ({{ state.changed_at|date:"Y-m-d H:i" }})</div>{% endif %}
-{% for w in warnings %}<div class="bo-msg warning">⚠️ {{ w }}</div>{% endfor %}
+{% for w in warnings %}<div class="bo-msg warning">{% icon "alert" %}<span>{{ w }}</span></div>{% endfor %}
 
 <div class="bo-two">
 <div class="bo-card">
     <h2>Roles</h2>
-    <style>
-        .role-switch { display:flex; flex-wrap:wrap; gap:6px; }
-        .role-switch label { cursor:pointer; }
-        .role-switch input { position:absolute; opacity:0; width:1px; height:1px; }
-        .role-switch span { display:inline-block; padding:6px 12px; border-radius:999px; border:1px solid var(--bo-border, #334155);
-                            font-size:13px; user-select:none; }
-        .role-switch input:checked + span { background:var(--bo-accent, #2563eb); border-color:var(--bo-accent, #2563eb); color:#fff; font-weight:600; }
-        .role-switch input:focus-visible + span { outline:2px solid var(--bo-accent, #2563eb); outline-offset:2px; }
-        .role-row { padding:10px 0; border-bottom:1px solid var(--bo-border, #1e293b); }
-    </style>
     <form method="post" class="role-row">{% csrf_token %}
         <input type="hidden" name="action" value="set_person_roles">
         <div class="role-switch">{% for r in role_panel.roles %}
             <label><input type="checkbox" name="roles" value="{{ r.value }}" {% if r.on %}checked{% endif %} {% if state.status == 'BURNED' %}disabled{% endif %}><span>{{ r.label }}</span></label>{% endfor %}
         </div>
-        {% if state.status != 'BURNED' %}<div class="bo-inline" style="margin-top:8px;">{% include "backoffice/_confirm.html" %}<button class="bo-btn primary small">Save roles</button></div>{% endif %}
+        {% if state.status != 'BURNED' %}<div class="bo-inline" style="margin-top:10px;">{% include "backoffice/_confirm.html" %}<button class="bo-btn primary small">Save roles</button></div>{% endif %}
     </form>
 
     <h2 style="margin-top:16px;">Bonds</h2>
@@ -49,7 +40,7 @@
     {% empty %}<p class="bo-muted">{% if role_panel.has_roles %}No bonds yet: they appear when the person connects ITMS.{% else %}Assign a role first.{% endif %}</p>{% endfor %}
     {% if state.status != 'BURNED' and role_panel.has_roles %}
     <form method="post" class="role-row">{% csrf_token %}<input type="hidden" name="action" value="add_manual_bond">
-        <div class="bo-field" style="margin-bottom:6px;"><label>Add a bond by hand (e.g. Helpers without ITMS)</label>
+        <div class="bo-field" style="margin-bottom:8px;"><label>Add a bond by hand (e.g. Helpers without ITMS)</label>
             <select name="bond_code" required><option value="">Choose a bond…</option>{% for code, name in bonds %}<option value="{{ code }}">{{ name }} ({{ code }})</option>{% endfor %}</select></div>
         <div class="bo-inline">{% include "backoffice/_confirm.html" %}<button class="bo-btn small">Add bond</button></div>
     </form>
@@ -98,7 +89,7 @@
             {% endif %}
         </div>
         <div>
-            <details class="bo-confirm"><summary><strong style="color:#fca5a5;">Burn this account (permanent)</strong></summary>
+            <details class="bo-confirm"><summary><strong class="bad">Burn this account (permanent)</strong></summary>
             <p>Burning kills every session, revokes every device and ITMS session, removes all roles and bans
                <strong>{{ person.email|default:"(no email)" }}</strong>{% if company %} and <strong>{{ company.email }}</strong>{% endif %} forever. This cannot be undone.</p>
             <form method="post" class="bo-inline">{% csrf_token %}<input type="hidden" name="action" value="burn">

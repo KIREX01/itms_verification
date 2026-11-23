@@ -1,27 +1,28 @@
 {% extends "backoffice/base.html" %}
+{% load close_ui %}
 {% block title %}Installs{% endblock %}
 {% block content %}
 <div class="bo-head"><div><h1>Installs</h1><p>Laptops and workstations that take their accounts, roles and switches from this server. Policy version {{ policy_version }}.</p></div></div>
 
 {% if new_code %}
-<div class="bo-card" style="border-color:var(--bo-accent);">
+<div class="bo-card">
     <h2>Enroll "{{ new_code.name }}"</h2>
     <p>On that machine, run this once within 24 hours. The code works only once.</p>
-    <pre style="background:#0b1220; padding:12px; border-radius:8px; overflow-x:auto;">itms enroll {{ central_url }} {{ new_code.code }}</pre>
+    <pre>itms enroll {{ central_url }} {{ new_code.code }}</pre>
     <p class="bo-muted" style="margin-bottom:0;">Or: <code>python manage.py itms_enroll {{ central_url }} {{ new_code.code }}</code></p>
 </div>
 {% endif %}
 
 {% if new_token %}
-<div class="bo-card" style="border-color:var(--bo-accent);">
+<div class="bo-card">
     <h2>Install link: {{ new_token.token.label|default:new_token.token.bond_code|default:"new" }}</h2>
     <p>Run one of these on each laptop. It downloads CLOSE Copilot from this server and enrolls automatically
        ({{ new_token.token.max_seats }} seat{{ new_token.token.max_seats|pluralize }}, until {{ new_token.token.expires_at|date:"Y-m-d H:i" }}).
        <strong>Copy it now: it is shown only once.</strong></p>
     <p class="bo-muted" style="margin:6px 0 2px;">Windows (PowerShell)</p>
-    <pre style="background:#0b1220; padding:12px; border-radius:8px; overflow-x:auto;">{{ new_token.commands.windows }}</pre>
+    <pre>{{ new_token.commands.windows }}</pre>
     <p class="bo-muted" style="margin:6px 0 2px;">Linux / macOS</p>
-    <pre style="background:#0b1220; padding:12px; border-radius:8px; overflow-x:auto;">{{ new_token.commands.linux }}</pre>
+    <pre>{{ new_token.commands.linux }}</pre>
     <p class="bo-muted" style="margin-bottom:0;">Already installed? <code>itms enroll {{ central_url }} {{ new_token.code }}</code></p>
 </div>
 {% endif %}
@@ -57,8 +58,8 @@
     <p class="bo-muted">This server runs v{{ policy.latest_version }}. Manifest: <code>{{ central_url }}/backoffice/api/v1/installs/manifest/</code></p>
     <form method="post">{% csrf_token %}<input type="hidden" name="action" value="release_policy">
         <div class="bo-field"><label>Minimum allowed version</label><input name="min_version" value="{{ policy.min_version }}" placeholder="1.3.0"></div>
-        <div class="bo-field"><label>Pinned update archive SHA-256 (optional)</label><input name="zip_sha256" value="{{ policy.zip_sha256 }}" placeholder="64 hex characters" style="width:100%;"></div>
-        <label style="display:block; margin:8px 0;"><input type="checkbox" name="auto_update" {% if policy.auto_update_outdated %}checked{% endif %}> Automatically update installs below the minimum version</label>
+        <div class="bo-field" style="margin-top:8px;"><label>Pinned update archive SHA-256 (optional)</label><input name="zip_sha256" value="{{ policy.zip_sha256 }}" placeholder="64 hex characters" style="width:100%;"></div>
+        <label style="display:flex; align-items:center; gap:8px; margin:10px 0;"><input type="checkbox" name="auto_update" {% if policy.auto_update_outdated %}checked{% endif %}> Automatically update installs below the minimum version</label>
         <div class="bo-inline">{% include "backoffice/_confirm.html" %}<button class="bo-btn primary">Save policy</button></div>
     </form>
 </div>
@@ -79,7 +80,7 @@
     {% for r in rows %}
     <tr>
         <td><strong>{{ r.inst.name }}</strong><div class="bo-muted">{{ r.inst.last_ip|default:"—" }} · machine {{ r.inst.machine_fingerprint|slice:":12"|default:"—" }}</div>
-            {% if r.inst.clone_detected_at %}<div><span class="pill danger">⚠ Copied to another computer {{ r.inst.clone_detected_at|date:"Y-m-d H:i" }}</span>
+            {% if r.inst.clone_detected_at %}<div><span class="pill danger">{% icon "alert" %}Copied to another computer {{ r.inst.clone_detected_at|date:"Y-m-d H:i" }}</span>
             <span class="bo-muted">(machine {{ r.inst.clone_fingerprint|slice:":12" }}) - revoked automatically</span></div>{% endif %}</td>
         <td><span class="pill {% if r.inst.status == 'ACTIVE' %}ok{% elif r.inst.status == 'PENDING' %}warn{% else %}danger{% endif %}">{{ r.inst.get_status_display }}</span>
             {% if r.inst.locked %}<span class="pill danger">Locked</span>{% endif %}</td>

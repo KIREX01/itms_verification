@@ -1,9 +1,10 @@
 {% extends "backoffice/base.html" %}
+{% load close_ui %}
 {% block title %}Overview{% endblock %}
 {% block content %}
 <div class="bo-head"><div><h1>Overview</h1><p>What needs your attention across every bond.</p></div></div>
-{% for f in failing_services %}<div class="bo-msg error">⚠ {{ f.machine }}: {{ f.services|join:", " }} failing. <a href="{% url 'backoffice:services' %}">Services →</a></div>{% endfor %}
-{% for c in clones %}<div class="bo-msg error">⚠ Install "{{ c.name }}" was copied to another computer (detected {{ c.clone_detected_at|date:"Y-m-d H:i" }} from {{ c.last_ip|default:"unknown IP" }}). It was revoked automatically. <a href="{% url 'backoffice:installs' %}">Installs →</a></div>{% endfor %}
+{% for f in failing_services %}<div class="bo-msg error">{% icon "alert" %}<span>{{ f.machine }}: {{ f.services|join:", " }} failing. <a href="{% url 'backoffice:services' %}">Services</a></span></div>{% endfor %}
+{% for c in clones %}<div class="bo-msg error">{% icon "alert" %}<span>Install "{{ c.name }}" was copied to another computer (detected {{ c.clone_detected_at|date:"Y-m-d H:i" }} from {{ c.last_ip|default:"unknown IP" }}). It was revoked automatically. <a href="{% url 'backoffice:installs' %}">Installs</a></span></div>{% endfor %}
 
 <div class="bo-grid">
     <a class="bo-stat {% if stats.needs_role %}warn{% endif %}" href="{% url 'backoffice:people_list' %}?needs_role=1"><div class="n">{{ stats.needs_role }}</div><div class="l">New sign-ups waiting for a role</div></a>
@@ -23,7 +24,7 @@
             <div class="bo-switch"><div><strong>{{ s.label }}</strong></div>
                 <span class="pill {% if s.danger %}danger{% elif s.value %}ok{% else %}muted{% endif %}">{{ s.value|yesno:"ON,OFF" }}</span></div>
         {% endfor %}
-        <p style="margin:10px 0 0;"><a href="{% url 'backoffice:controls' %}">Change switches →</a></p>
+        <p style="margin:10px 0 0;"><a href="{% url 'backoffice:controls' %}">Change switches</a></p>
     </div>
     <div class="bo-card">
         <h2>Company email still missing</h2>

@@ -248,7 +248,7 @@ class VaultLifecycleTests(TestCase):
             # Test GET /upload/
             resp_get = self.client.get("/upload/")
             self.assertEqual(resp_get.status_code, 200)
-            self.assertContains(resp_get, "ITMS Evidence Vault Ingestion")
+            self.assertContains(resp_get, "Upload evidence photos")
 
             # Test POST /api/upload/
             img_file = SimpleUploadedFile("api_cam.jpg", b"api photo bytes", content_type="image/jpeg")

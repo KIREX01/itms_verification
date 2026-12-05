@@ -1,4 +1,5 @@
 {% extends "backoffice/base.html" %}
+{% load close_ui %}
 {% block title %}Roles & permissions{% endblock %}
 {% block content %}
 <div class="bo-head"><div><h1>Roles &amp; permissions</h1>
@@ -12,7 +13,7 @@
             {% if col.differs %}<span class="pill warn">customised</span>{% endif %}</th>{% endfor %}</tr>
     {% for row in rows %}
     <tr><td>{{ row.label }}<div class="bo-muted"><code>{{ row.cap }}</code></div></td>
-        {% for has in row.cells %}<td style="text-align:center;">{% if has %}<span class="pill ok">✓</span>{% else %}<span class="bo-muted">—</span>{% endif %}</td>{% endfor %}</tr>
+        {% for has in row.cells %}<td style="text-align:center;">{% if has %}<span class="pill ok" title="Allowed">{% icon "yes" %}<span class="sr-only">Allowed</span></span>{% else %}<span class="bo-muted" title="Not allowed">—<span class="sr-only">Not allowed</span></span>{% endif %}</td>{% endfor %}</tr>
     {% endfor %}
 </table>
 </div>

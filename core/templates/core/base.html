@@ -32,28 +32,28 @@
     <meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'core/logos/android-chrome-512x512.png' %}">
     
     <!-- Dedicated Modular Stylesheets (Uganda National Flag Design System) -->
-    <link rel="stylesheet" href="{% static 'core/css/uganda_theme.css' %}?v=27">
-    <link rel="stylesheet" href="{% static 'core/css/app_layout.css' %}?v=29">
-    <link rel="stylesheet" href="{% static 'core/css/tab_dashboard.css' %}?v=27">
-    <link rel="stylesheet" href="{% static 'core/css/tab_itms.css' %}?v=29">
-    <link rel="stylesheet" href="{% static 'core/css/tab_batches.css' %}?v=27">
-    <link rel="stylesheet" href="{% static 'core/css/tab_queue.css' %}?v=29">
-    <link rel="stylesheet" href="{% static 'core/css/tab_history.css' %}?v=27">
-    <link rel="stylesheet" href="{% static 'core/css/tab_settings.css' %}?v=27">
-    <link rel="stylesheet" href="{% static 'core/css/tab_reports.css' %}?v=27">
-    <link rel="stylesheet" href="{% static 'core/css/tab_stock.css' %}?v=30">
-    <link rel="stylesheet" href="{% static 'core/css/modals.css' %}?v=28">
-    <link rel="stylesheet" href="{% static 'core/css/governance.css' %}?v=1">
-    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=1">
-    <link rel="stylesheet" href="{% static 'core/css/r_today.css' %}?v=1">
-    <link rel="stylesheet" href="{% static 'core/css/r_review.css' %}?v=1">
-    <link rel="stylesheet" href="{% static 'core/css/r_batches.css' %}?v=1">
-    <link rel="stylesheet" href="{% static 'core/css/r_stock.css' %}?v=1">
-    <link rel="stylesheet" href="{% static 'core/css/r_orders.css' %}?v=1">
-    <link rel="stylesheet" href="{% static 'core/css/r_reports.css' %}?v=1">
-    <link rel="stylesheet" href="{% static 'core/css/r_history.css' %}?v=1">
-    <link rel="stylesheet" href="{% static 'core/css/r_settings.css' %}?v=1">
-    <link rel="stylesheet" href="{% static 'core/css/r_dialogs.css' %}?v=1">
+    <link rel="stylesheet" href="{% static 'core/css/uganda_theme.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/app_layout.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/tab_dashboard.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/tab_itms.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/tab_batches.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/tab_queue.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/tab_history.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/tab_settings.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/tab_reports.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/tab_stock.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/modals.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/governance.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/r_today.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/r_review.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/r_batches.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/r_stock.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/r_orders.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/r_reports.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/r_history.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/r_settings.css' %}?v=r1">
+    <link rel="stylesheet" href="{% static 'core/css/r_dialogs.css' %}?v=r1">
     <meta name="theme-color" content="#FFFFFF">
     <meta name="csrf-token" content="{{ csrf_token }}">
     <style>
@@ -191,25 +191,25 @@
     {% include "core/modals.html" %}
 
     <!-- Client Application Modular JavaScript -->
-    <script src="{% static 'core/js/vendor/qrcode.min.js' %}?v=27"></script>
-    <script src="{% static 'core/js/state.js' %}?v=29"></script>
-    <script src="{% static 'core/js/utils.js' %}?v=29"></script>
-    <script src="{% static 'core/js/day_bar.js' %}?v=2"></script>
-    <script src="{% static 'core/js/navigation.js' %}?v=28"></script>
-    <script src="{% static 'core/js/tab_dashboard.js' %}?v=28"></script>
-    <script src="{% static 'core/js/tab_itms.js' %}?v=31"></script>
-    <script src="{% static 'core/js/tab_orders.js' %}?v=27"></script>
-    <script src="{% static 'core/js/tab_batches.js' %}?v=31"></script>
-    <script src="{% static 'core/js/tab_queue.js' %}?v=34"></script>
-    <script src="{% static 'core/js/tab_history.js' %}?v=28"></script>
-    <script src="{% static 'core/js/tab_settings.js' %}?v=27"></script>
-    <script src="{% static 'core/js/tab_reports.js' %}?v=28"></script>
-    <script src="{% static 'core/js/tab_stock.js' %}?v=34"></script>
-    <script src="{% static 'core/js/pipeline.js' %}?v=32"></script>
-    <script src="{% static 'core/js/governance.js' %}?v=2"></script>
-    <script src="{% static 'core/js/device_report.js' %}?v=1"></script>
-    <script src="{% static 'core/js/app.js' %}?v=28"></script>
-    <script src="{% static 'core/js/shell.js' %}?v=1"></script>
+    <script src="{% static 'core/js/vendor/qrcode.min.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/state.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/utils.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/day_bar.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/navigation.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/tab_dashboard.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/tab_itms.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/tab_orders.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/tab_batches.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/tab_queue.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/tab_history.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/tab_settings.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/tab_reports.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/tab_stock.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/pipeline.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/governance.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/device_report.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/app.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/shell.js' %}?v=r1"></script>
 
     {% block extra_js %}{% endblock %}
 </body>

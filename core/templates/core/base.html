@@ -31,30 +31,19 @@
     <meta name="twitter:description" content="Depot plate audit, vehicle evidence inspection, and hardware inventory management.">
     <meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'core/logos/android-chrome-512x512.png' %}">
     
-    <!-- Dedicated Modular Stylesheets (Uganda National Flag Design System) -->
-    <link rel="stylesheet" href="{% static 'core/css/uganda_theme.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/app_layout.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/tab_dashboard.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/tab_itms.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/tab_batches.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/tab_queue.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/tab_history.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/tab_settings.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/tab_reports.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/tab_stock.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/modals.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/governance.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/r_today.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/r_review.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/r_batches.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/r_stock.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/r_orders.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/r_reports.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/r_history.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/r_settings.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'core/css/r_dialogs.css' %}?v=r1">
-    <meta name="theme-color" content="#FFFFFF">
+    <!-- CLOSE Copilot Unified Design System -->
+    <script>(function(){try{var t=localStorage.getItem("close-theme");document.documentElement.dataset.theme=(t==="light"?"light":"dark");}catch(e){document.documentElement.dataset.theme="dark";}})();</script>
+    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'core/css/r_today.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'core/css/r_review.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'core/css/r_batches.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'core/css/r_stock.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'core/css/r_orders.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'core/css/r_reports.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'core/css/r_history.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'core/css/r_settings.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'core/css/r_dialogs.css' %}?v=r2">
+    <meta name="theme-color" content="#0E1013">
     <meta name="csrf-token" content="{{ csrf_token }}">
     <style>
         @media (min-width: 769px) {
@@ -141,11 +130,13 @@
             </button>
             <button type="button" class="badge" id="header-itms-badge" onclick="switchNavTab(2)">Checking ITMS…</button>
             <div class="row">
-                <span class="badge {% if dry_run %}badge-yellow{% else %}badge-red{% endif %}" id="header-dryrun-badge">{% if dry_run %}● Dry Run{% else %}● Live{% endif %}</span>
+                <span class="badge {% if dry_run %}badge-yellow{% else %}badge-red{% endif %}" id="header-dryrun-badge">{% if dry_run %}Dry Run{% else %}Live{% endif %}</span>
                 <button type="button" class="linkish muted" onclick="toggleDryRun()" style="margin-left:auto">Switch</button>
             </div>
             <button type="button" class="badge" id="header-mobile-badge" onclick="openMobileConnectModal()">{% icon "phone" %} Open on phone</button>
             <a class="linkish" href="{% url 'core:mobile_companion' %}?view=mobile" data-cap="capture.upload stock.scan">{% icon "camera" %} Capture on this phone</a>
+            <a class="linkish gov-hidden" href="/backoffice/" data-cap="platform.admin">{% icon "lock" %} Backoffice</a>
+            <button type="button" class="linkish" id="btn-theme-toggle" data-theme-toggle aria-pressed="true">{% icon "sun" %}<span data-theme-label>Light theme</span></button>
             <details class="kbd-help">
                 <summary>{% icon "keyboard" %} Keyboard shortcuts</summary>
                 <dl>
@@ -191,6 +182,7 @@
     {% include "core/modals.html" %}
 
     <!-- Client Application Modular JavaScript -->
+    <script src="{% static 'core/js/theme.js' %}?v=r2"></script>
     <script src="{% static 'core/js/vendor/qrcode.min.js' %}?v=r1"></script>
     <script src="{% static 'core/js/state.js' %}?v=r1"></script>
     <script src="{% static 'core/js/utils.js' %}?v=r1"></script>

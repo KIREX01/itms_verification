@@ -1,5 +1,9 @@
-<div class="a-head">
-    <div class="a-brand"><span class="a-mark" aria-hidden="true"></span><span class="a-name">CLOSE Copilot</span></div>
+{% load close_ui %}<div class="a-head">
+    <div class="a-brand">
+        <span class="a-mark" aria-hidden="true"></span>
+        <span class="a-name">CLOSE Copilot</span>
+        <button type="button" class="c-btn icon sm ghost" data-theme-toggle aria-pressed="true" title="Switch theme" style="margin-left:auto">{% icon "sun" %}</button>
+    </div>
     {% if subtitle %}<h1 class="a-title">{{ subtitle }}</h1>{% endif %}
     {% if lead %}<p class="a-lead">{{ lead }}</p>{% endif %}
 </div>

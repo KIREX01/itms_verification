@@ -101,6 +101,7 @@
 
                 <div class="stock-add-actions">
                     <button type="button" class="c-btn" onclick="openMobileConnectModal()">{% icon "phone" %} Scan with a phone</button>
+                    <button type="button" class="c-btn" onclick="openQuickDeliveryModal()" data-cap="stock.edit" title="Record a delivery by count, without plate numbers">{% icon "add" %} Delivery by count</button>
                     <button type="button" class="c-btn" id="btn-paste-check-stock" onclick="checkStockPasteAvailability()" title="Check these plates against stock without dispatching">Check availability</button>
                     <button type="button" class="c-btn bad-outline" id="btn-view-blocked-stock" onclick="openNotOnStockModal()" style="display:none;" title="Plates not on stock that need an ITMS transfer">
                         {% icon "alert" %} Not on stock <span class="tnum" id="lbl-blocked-stock-count">0</span>
@@ -331,13 +332,13 @@
 </div>
 
 <!-- Edit the day ledger (opening, targets, overrides, notes) -->
-<div class="modal-overlay stock-dialog" id="modal-edit-ledger" role="dialog" aria-modal="true" aria-labelledby="edit-ledger-title">
-    <div class="modal-box">
-        <div class="modal-header">
-            <h3 class="modal-title" id="edit-ledger-title">Edit the day ledger</h3>
-            <button type="button" class="modal-close" onclick="closeEditLedgerModal()" aria-label="Close">{% icon "no" %}</button>
-        </div>
-        <div class="modal-body">
+<div class="modal-overlay c-dialog stock-dialog" id="modal-edit-ledger">
+    <div class="c-sheet w-lg" role="dialog" aria-modal="true" aria-labelledby="edit-ledger-title">
+        <header class="c-sheet-head">
+            <h2 id="edit-ledger-title">Edit the day ledger</h2>
+            <button type="button" class="c-btn icon ghost" onclick="closeEditLedgerModal()" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
             <div class="ledger-meta">
                 <label class="c-field">
                     <span>Day</span>
@@ -401,6 +402,7 @@
                     <label class="c-field"><span>Closing, PMO</span><input type="number" id="edit-ledger-close-pmo" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
                     <label class="c-field"><span>Closing, total</span><input type="number" id="edit-ledger-close-total" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
                 </div>
+                <label class="c-field"><span>Returned to safe room</span><input type="number" id="edit-ledger-returned" class="c-input tnum" placeholder="e.g. 3"></label>
                 <label class="c-field"><span>Counted in the safe room</span><input type="number" id="edit-ledger-physical" class="c-input tnum"></label>
             </details>
 
@@ -409,9 +411,11 @@
                 <textarea id="edit-ledger-notes" class="c-textarea" rows="3" placeholder="For example: opening stock confirmed with the safe room officer."></textarea>
             </label>
         </div>
-        <div class="modal-footer">
-            <button type="button" class="c-btn" onclick="closeEditLedgerModal()">Cancel</button>
-            <button type="button" class="c-btn primary" id="btn-submit-edit-ledger" onclick="submitEditLedger()">Save ledger</button>
-        </div>
+        <footer class="c-sheet-foot">
+            <div class="c-sheet-actions">
+                <button type="button" class="c-btn" onclick="closeEditLedgerModal()">Cancel</button>
+                <button type="button" class="c-btn primary" id="btn-submit-edit-ledger" onclick="submitEditLedger()">Save ledger</button>
+            </div>
+        </footer>
     </div>
 </div>

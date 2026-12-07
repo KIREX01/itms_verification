@@ -511,7 +511,7 @@ async function selectPair(pairId, opts = {}) {
             const viaWords = { VISION: "by plate reading", ORDER_PRIOR: "guided by the order", MANUAL: "typed by hand", REPAIR: "re-paired by hand", MOBILE_CONVEYOR: "paired on the phone" };
             const via = viaWords[p.matched_via] || (p.match_type || p.matched_via || "");
             setText("qcomp-score", p.match_score !== null && p.match_score !== undefined ? `${p.match_score.toFixed(0)}%${via ? ", " + via : ""}` : "Not matched");
-            setText("qcomp-vin", p.order ? (p.order.vin || "—") : "—");
+            setText("hw-vin", p.order ? (p.order.vin || "—") : "—");
             setText("qcomp-warehouse", p.order ? (p.order.warehouse_name || "Uganda Hub") : "—");
             setText("qcomp-officer", p.order ? (p.order.installation_officer || "Station Officer") : "—");
             setText("qcomp-complete", p.is_complete ? "Front and rear" : "One photo missing");

@@ -3,7 +3,10 @@
 <div class="tab-pane c-page" id="pane-settings">
     <div class="c-page-inner">
         <div class="c-page-head">
-            <h1>Team and settings</h1>
+            <div>
+                <h1>Team and settings</h1>
+                <p>Manage team invites, active bond, and ITMS submission preferences.</p>
+            </div>
         </div>
 
         <div class="set-grid">
@@ -68,10 +71,24 @@
                 </div>
             </section>
 
+            <!-- Right column: stacked account, bond, submission, and version cards -->
+            <div class="set-col">
             <!-- My account and roles (everyone) -->
             <section class="c-panel set-card" id="gov-account-card" aria-labelledby="set-acct-h">
                 <h2 id="set-acct-h">My account</h2>
                 <div id="gov-account-body" class="set-account">Loading…</div>
+            </section>
+
+            <!-- Appearance (everyone) -->
+            <section class="c-panel set-card" aria-labelledby="set-theme-h">
+                <div class="set-card-head">
+                    <h2 id="set-theme-h">Appearance</h2>
+                    <div class="c-seg" role="radiogroup" aria-label="Color theme">
+                        <button type="button" role="radio" class="active" aria-checked="true" data-theme-choice="dark">{% icon "moon" %} Dark</button>
+                        <button type="button" role="radio" aria-checked="false" data-theme-choice="light">{% icon "sun" %} Light</button>
+                    </div>
+                </div>
+                <p class="muted set-hint">Dark theme is the default. Your choice is saved on this device across all screens.</p>
             </section>
 
             <!-- Bond -->
@@ -137,12 +154,13 @@
             <!-- Version and updates (administrator) -->
             <section class="c-panel set-card" data-cap="platform.admin" aria-labelledby="set-ver-h">
                 <div class="set-card-head">
-                    <h2 id="set-ver-h">Version</h2>
+                    <h2 id="set-ver-h">Administration &amp; version</h2>
                     <span class="tnum" id="settings-version-badge">v{{ app_version|default:"1.0.8" }}</span>
                     <span class="set-status is-good" id="settings-update-badge">Up to date</span>
                 </div>
                 <p class="muted set-hint" id="settings-update-desc">Running CLOSE Copilot v{{ app_version|default:"1.0.8" }}.</p>
                 <div class="c-actions">
+                    <a class="c-btn primary" href="/backoffice/">{% icon "lock" %}Open Backoffice</a>
                     <button class="c-btn" type="button" id="btn-check-updates" onclick="checkForUpdates(true)">{% icon "refresh" %}Check for updates</button>
                     <button class="c-btn primary" type="button" id="btn-apply-update" onclick="applySystemUpdate()" style="display:none;">{% icon "download" %}Update to <span id="btn-new-version-tag">Latest</span></button>
                 </div>
@@ -154,6 +172,7 @@
                     <div id="release-notes-content"></div>
                 </div>
             </section>
+            </div>
 
         </div>
     </div>

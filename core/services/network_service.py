@@ -65,7 +65,7 @@ def classify_interface(ip: str) -> Dict[str, Any]:
     if ip == WINDOWS_HOTSPOT_DEFAULT_IP:
         return {
             "mode": "LAPTOP_HOTSPOT",
-            "type": "💻 Laptop Hotspot (Hosted by Laptop)",
+            "type": "Laptop Hotspot (Hosted by Laptop)",
             "description": "Hosted by laptop; connect phone to laptop's Wi-Fi network",
             "badge": "Laptop Hotspot (192.168.137.1)",
             "is_hotspot": True,
@@ -75,7 +75,7 @@ def classify_interface(ip: str) -> Dict[str, Any]:
     elif ip.startswith("192.168.43.") or ip.startswith("192.168.42."):
         return {
             "mode": "PHONE_HOTSPOT",
-            "type": "📱 Phone Hotspot (Android AP)",
+            "type": "Phone Hotspot (Android AP)",
             "description": "Laptop connected to Android phone hotspot",
             "badge": "Phone Hotspot (Android)",
             "is_hotspot": True,
@@ -85,7 +85,7 @@ def classify_interface(ip: str) -> Dict[str, Any]:
     elif ip.startswith("172.20.10."):
         return {
             "mode": "PHONE_HOTSPOT",
-            "type": "📱 Phone Hotspot (iPhone AP)",
+            "type": "Phone Hotspot (iPhone AP)",
             "description": "Laptop connected to iPhone Personal Hotspot",
             "badge": "Phone Hotspot (iPhone)",
             "is_hotspot": True,
@@ -105,7 +105,7 @@ def classify_interface(ip: str) -> Dict[str, Any]:
     else:
         return {
             "mode": "WIFI_LAN",
-            "type": "🌐 Shared Wi-Fi LAN",
+            "type": "Shared Wi-Fi LAN",
             "description": "Local Wi-Fi router network; phone and laptop must be on same Wi-Fi",
             "badge": "Wi-Fi LAN",
             "is_hotspot": False,

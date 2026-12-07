@@ -6,9 +6,11 @@
     <meta name="robots" content="noindex, nofollow">
     <title>{% block title %}Backoffice{% endblock %} - CLOSE Copilot</title>
     <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
-    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r1">
-    <link rel="stylesheet" href="{% static 'backoffice/backoffice.css' %}?v=r1">
-    <meta name="theme-color" content="#F2F3F0">
+    <script>(function(){try{var t=localStorage.getItem("close-theme");document.documentElement.dataset.theme=(t==="light"?"light":"dark");}catch(e){document.documentElement.dataset.theme="dark";}})();</script>
+    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'backoffice/backoffice.css' %}?v=r2">
+    <meta name="theme-color" content="#0E1013">
+    <script src="{% static 'core/js/theme.js' %}?v=r2" defer></script>
 </head>
 <body class="bo">
 <div class="bo-shell">
@@ -34,6 +36,7 @@
             <a href="{% url 'backoffice:technical' %}" class="{% if active == 'technical' %}active{% endif %}">Technical</a>
         </nav>
         <div class="bo-side-foot">
+            <button type="button" data-theme-toggle aria-pressed="true">{% icon "sun" %}<span data-theme-label>Light theme</span></button>
             <a href="/">{% icon "chevron-left" %}Operator app</a>
             <a href="/logout/">{% icon "logout" %}Sign out</a>
         </div>

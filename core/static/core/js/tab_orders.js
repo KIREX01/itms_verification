@@ -168,14 +168,20 @@
             const frontSerialInput = document.getElementById("order-install-front-serial");
             const rearSerialInput = document.getElementById("order-install-rear-serial");
             const gpsIdInput = document.getElementById("order-install-gps-id");
+            const fbIdInput = document.getElementById("order-install-fb-id");
+            const rbIdInput = document.getElementById("order-install-rb-id");
 
             const frontVal = o.front_plate_serial || (data.step1_form?.front_plate?.selected_text ? data.step1_form.front_plate.selected_text.split(" ")[0] : "") || data.step1_form?.front_plate?.selected_id || "";
             const rearVal = o.rear_plate_serial || (data.step1_form?.rear_plate?.selected_text ? data.step1_form.rear_plate.selected_text.split(" ")[0] : "") || data.step1_form?.rear_plate?.selected_id || "";
             const gpsVal = o.gps_tracker_id || data.step1_form?.tracker?.selected_text || data.step1_form?.tracker?.selected_id || "";
+            const fbVal = o.front_beacon_id || data.step1_form?.front_beacon?.selected_text || data.step1_form?.front_beacon?.selected_id || "";
+            const rbVal = o.rear_beacon_id || data.step1_form?.rear_beacon?.selected_text || data.step1_form?.rear_beacon?.selected_id || "";
 
             if (frontSerialInput) frontSerialInput.value = frontVal;
             if (rearSerialInput) rearSerialInput.value = rearVal;
             if (gpsIdInput) gpsIdInput.value = gpsVal;
+            if (fbIdInput) fbIdInput.value = fbVal;
+            if (rbIdInput) rbIdInput.value = rbVal;
 
             // Populate native datalists with available inventory options (Section 17.3)
             if (data.step1_form) {
@@ -255,6 +261,8 @@
         const frontSerial = (document.getElementById("order-install-front-serial")?.value || "").trim();
         const rearSerial = (document.getElementById("order-install-rear-serial")?.value || "").trim();
         const gpsId = (document.getElementById("order-install-gps-id")?.value || "").trim();
+        const fbId = (document.getElementById("order-install-fb-id")?.value || "").trim();
+        const rbId = (document.getElementById("order-install-rb-id")?.value || "").trim();
         const isDryRun = document.getElementById("order-install-dry-run-chk")?.checked ?? true;
 
         const btn = document.getElementById("btn-save-step1");
@@ -269,6 +277,8 @@
         fd.append("front_plate_id", frontSerial);
         fd.append("rear_plate_id", rearSerial);
         fd.append("tracker_id", gpsId);
+        if (fbId) fd.append("front_beacon_id", fbId);
+        if (rbId) fd.append("rear_beacon_id", rbId);
         fd.append("dry_run", isDryRun ? "true" : "false");
 
         try {
@@ -408,6 +418,8 @@
         const frontSerial = (document.getElementById("order-install-front-serial")?.value || "").trim();
         const rearSerial = (document.getElementById("order-install-rear-serial")?.value || "").trim();
         const gpsId = (document.getElementById("order-install-gps-id")?.value || "").trim();
+        const fbId = (document.getElementById("order-install-fb-id")?.value || "").trim();
+        const rbId = (document.getElementById("order-install-rb-id")?.value || "").trim();
 
         const progBanner = document.getElementById("order-install-progress-banner");
         const progTitle = document.getElementById("order-install-progress-title");
@@ -421,6 +433,8 @@
         fd.append("front_plate_id", frontSerial);
         fd.append("rear_plate_id", rearSerial);
         fd.append("tracker_id", gpsId);
+        if (fbId) fd.append("front_beacon_id", fbId);
+        if (rbId) fd.append("rear_beacon_id", rbId);
 
         if (session.frontPhotoFile) {
             fd.append("front_photo", session.frontPhotoFile);

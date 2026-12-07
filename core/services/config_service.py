@@ -752,14 +752,9 @@ def generate_maintenance_html(base_dir: Optional[Path] = None, write_files: bool
     <meta http-equiv="refresh" content="{retry_after}">
     <title>{title}</title>
     <style>
-        @font-face {{
-            font-family: "Archivo";
-            font-style: normal;
-            font-weight: 100 900;
-            font-stretch: 62% 125%;
-            font-display: swap;
-            src: url("/static/core/vendor/archivo/archivo-latin.woff2") format("woff2");
-        }}
+        @font-face {{ font-family: "Poppins"; font-weight: 400; font-display: swap; src: url("/static/core/vendor/poppins/poppins-400-latin.woff2") format("woff2"); }}
+        @font-face {{ font-family: "Poppins"; font-weight: 600; font-display: swap; src: url("/static/core/vendor/poppins/poppins-600-latin.woff2") format("woff2"); }}
+        @font-face {{ font-family: "Poppins"; font-weight: 700; font-display: swap; src: url("/static/core/vendor/poppins/poppins-700-latin.woff2") format("woff2"); }}
         :root {{
             --c-ground: #F2F3F0;
             --c-surface: #FFFFFF;
@@ -769,7 +764,7 @@ def generate_maintenance_html(base_dir: Optional[Path] = None, write_files: bool
             --c-line: #DADDD6;
             --c-line-soft: #ECEEE9;
             --c-plate: #F6C400;
-            --f-sans: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+            --f-sans: "Poppins", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
         }}
         * {{ box-sizing: border-box; }}
         body {{

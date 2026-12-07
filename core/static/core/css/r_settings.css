@@ -6,8 +6,10 @@
 #pane-settings p { margin: 0; }
 #pane-settings .muted { color: var(--c-muted); }
 
-.set-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: 18px; align-items: start; }
-#pane-settings .set-team { grid-row: span 4; overflow: hidden; }
+.set-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.set-grid:has(> .set-team.gov-hidden) { grid-template-columns: minmax(0, 720px); }
+.set-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+#pane-settings .set-team { overflow: hidden; }
 
 /* Cards */
 .set-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
@@ -57,7 +59,7 @@
 .set-form { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; }
 .set-form + .set-form, .set-invites + .set-form { border-top: 1px solid var(--c-line); }
 .set-form-row { display: flex; flex-wrap: wrap; gap: 12px; }
-.set-form-row .c-field { flex: 1 1 160px; min-width: 0; }
+.set-form-row .c-field { flex: 1 1 200px; min-width: 0; }
 .set-form-row .c-input, .set-form-row .c-select { width: 100%; box-sizing: border-box; font-weight: 400; }
 .set-form-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .set-form-foot p { font-size: 13px; flex: 1 1 200px; }
@@ -79,21 +81,8 @@
 .set-good { color: var(--c-good); font-weight: 500; }
 .set-warn { display: flex; align-items: flex-start; gap: 8px; padding-top: 6px; border-top: 1px solid var(--c-line-soft); }
 
-@media (max-width: 900px) {
-    #pane-settings .set-team { grid-row: auto; }
+@media (max-width: 960px) {
+    .set-grid { grid-template-columns: 1fr; }
     .set-form-foot .c-btn, .set-bond-row .c-btn, .set-itms .c-btn { width: 100%; }
 }
-
-/* Beat the legacy dark control and badge rules (uganda_theme.css uses !important) */
-#pane-settings select.c-select {
-    color: var(--c-ink) !important; background-color: var(--c-surface) !important; border: 1px solid var(--c-line) !important;
-    border-radius: var(--r-md) !important; box-shadow: none !important; min-height: 44px; font-size: 15px; font-weight: 400;
-    padding: 0 34px 0 12px; text-overflow: ellipsis;
-    background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2316181B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e") !important;
-}
-#pane-settings select.c-select:hover, #pane-settings select.c-select:focus { border-color: var(--c-ink) !important; background-color: var(--c-surface) !important; box-shadow: none !important; }
-#pane-settings select.c-select option { background-color: var(--c-surface) !important; color: var(--c-ink) !important; font-weight: 400; }
-#pane-settings input.c-input { color: var(--c-ink) !important; background-color: var(--c-surface) !important; border: 1px solid var(--c-line) !important; border-radius: var(--r-md) !important; font-size: 15px; }
-#pane-settings input.c-input:focus { border-color: var(--c-ink) !important; box-shadow: none !important; }
-#pane-settings .c-input::placeholder { color: var(--c-muted) !important; opacity: 1; }
-#pane-settings .badge, #pane-settings .badge-muted { color: var(--c-ink) !important; }
+#pane-settings .badge, #pane-settings .badge-muted { color: var(--c-ink); }

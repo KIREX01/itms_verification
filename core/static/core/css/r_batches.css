@@ -10,11 +10,7 @@
 #pane-batches .bt-search { flex: 1; min-width: 0; }
 #pane-batches .bt-search .ico { color: var(--c-muted); }
 #pane-batches .bt-search input::-webkit-search-cancel-button { cursor: pointer; }
-/* Old global input styles paint search boxes dark; keep this one plain. */
-#pane-batches .bt-search input { background: transparent !important; color: var(--c-ink) !important; border: none !important;
-    box-shadow: none !important; padding: 0 !important; min-height: 40px; height: auto; font-size: 15px; outline: none; }
-#pane-batches .bt-search input::placeholder { color: var(--c-muted) !important; opacity: 1; }
-#pane-batches .bt-search:focus-within { border-color: var(--c-ink); }
+#pane-batches .bt-search input { min-height: 40px; height: auto; font-size: 15px; }
 #pane-batches .bt-drawer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #pane-batches .bt-drawer .c-btn.sm { min-height: 42px; }
 #pane-batches .bt-drawer .c-btn.icon.sm { width: 42px; }
@@ -59,7 +55,7 @@
 #pane-batches .bt-tool { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; border-radius: var(--r-sm);
     border: 1px solid var(--c-line); background: var(--c-surface); color: var(--c-ink); font: inherit; font-size: 13px; cursor: pointer; }
 #pane-batches .bt-tool:hover { border-color: var(--c-ink); }
-#pane-batches .bt-tool[aria-pressed="true"] { background: var(--c-ink); border-color: var(--c-ink); color: #FFFFFF; }
+#pane-batches .bt-tool[aria-pressed="true"] { background: var(--c-ink); border-color: var(--c-ink); color: var(--c-ink-on); }
 
 #pane-batches .bt-cap { display: flex; flex-direction: column; gap: 10px; padding: 12px; font-size: 14px; flex: 1; }
 #pane-batches .bt-plate-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 28px; }
@@ -91,8 +87,6 @@
 
 /* ---------- Phone ---------- */
 @media (max-width: 768px) {
-    #pane-batches .c-page-head .c-actions { width: 100%; }
-    #pane-batches .c-page-head .c-actions .c-btn { flex: 1 1 auto; }
     #pane-batches .bt-search-row { flex-basis: 100%; }
     #pane-batches .bt-search { min-height: 44px; }
     #pane-batches .bt-filter-btn { display: inline-flex; flex: none; }

@@ -5,8 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Upload Photos - CLOSE Copilot</title>
     <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
-    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r1">
-    <meta name="theme-color" content="#F2F3F0">
+    <script>(function(){try{var t=localStorage.getItem("close-theme");document.documentElement.dataset.theme=(t==="light"?"light":"dark");}catch(e){document.documentElement.dataset.theme="dark";}})();</script>
+    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r2">
+    <meta name="theme-color" content="#0E1013">
+    <script src="{% static 'core/js/theme.js' %}?v=r2" defer></script>
     <style>
         * { box-sizing: border-box; }
         body.upload-ui {
@@ -22,7 +24,7 @@
         .up-wrap { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
         .up-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
         .up-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-        .up-brand .mark { width: 26px; height: 18px; background: var(--c-plate); border: 2px solid var(--c-ink); border-radius: 4px; }
+        .up-brand .mark { width: 26px; height: 18px; background: var(--c-plate); border: 2px solid var(--c-plate-ink); border-radius: 4px; }
         .up-brand .name { font-weight: 800; font-stretch: 115%; font-size: 17px; }
         .up-head h1 { margin: 0; font-size: 28px; font-weight: 760; font-stretch: 110%; line-height: 1.15; }
         .up-head p { margin: 4px 0 0; color: var(--c-muted); }
@@ -79,7 +81,7 @@
             padding: 10px 14px; border-radius: var(--r-md);
             border: 1px solid var(--c-line); background: var(--c-surface); font-size: 14px;
         }
-        .up-alert.error, .up-alert.bad { color: var(--c-bad); background: #FBEDEC; border-color: #F1C9C5; }
+        .up-alert.error, .up-alert.bad { color: var(--c-bad); background: var(--c-bad-bg); border-color: var(--c-bad-line); }
         .up-code {
             background: var(--c-ground); border: 1px solid var(--c-line); border-radius: var(--r-md);
             padding: 12px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -95,7 +97,10 @@
             <h1>Upload evidence photos</h1>
             <p>Upload front and rear motorcycle photos into the evidence vault with SHA-256 deduplication.</p>
         </div>
-        <a href="/" class="c-btn">{% icon "chevron-left" %}Operator app</a>
+        <div class="c-actions">
+            <button type="button" class="c-btn icon" data-theme-toggle aria-pressed="true" title="Switch theme">{% icon "sun" %}</button>
+            <a href="/" class="c-btn">{% icon "chevron-left" %}Operator app</a>
+        </div>
     </header>
 
     {% if messages %}

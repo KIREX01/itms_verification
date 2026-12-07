@@ -3,13 +3,6 @@
 /* ---------- Page ---------- */
 #pane-itms .itms-page { max-width: 1240px; gap: 16px; }
 #pane-itms h2, #pane-itms h3 { color: var(--c-ink); }
-/* Old tab_itms.css paints these two ids orange / dark with !important */
-#pane-itms #btn-itms-sync-all, #pane-itms #btn-itms-central-refresh {
-    background: var(--c-surface) !important; border: 1px solid var(--c-line) !important; color: var(--c-ink) !important;
-    box-shadow: none !important; font-weight: 500 !important; transform: none !important; }
-#pane-itms #btn-itms-sync-all.primary { background: var(--c-ink) !important; border-color: var(--c-ink) !important; color: #FFFFFF !important; font-weight: 600 !important; }
-#pane-itms #btn-itms-sync-all:hover, #pane-itms #btn-itms-central-refresh:hover { border-color: var(--c-ink) !important; }
-#pane-itms #btn-itms-sync-all:disabled, #pane-itms #btn-itms-central-refresh:disabled { color: var(--c-faint) !important; background: var(--c-surface) !important; border-color: var(--c-line) !important; }
 #pane-itms .spin-animation { animation: itms-spin 0.8s linear infinite; }
 @keyframes itms-spin { to { transform: rotate(360deg); } }
 
@@ -99,8 +92,6 @@
 
 /* ---------- Narrow screens ---------- */
 @media (max-width: 900px) {
-    #pane-itms .c-page-head .c-actions { width: 100%; }
-    #pane-itms .c-page-head .c-actions .c-btn { flex: 1 1 auto; }
     #pane-itms .itms-conn { padding: 14px; }
     #pane-itms .itms-conn-bond { flex: 1 1 100%; }
     #pane-itms .itms-conn-bond .c-select { min-height: 44px; }
@@ -120,9 +111,10 @@
 /* ============================================================================
    Quick install dialog
    ============================================================================ */
-#order-install-modal.qi-overlay { background: rgba(22, 24, 27, 0.45); backdrop-filter: none; font-family: var(--f-sans); color: var(--c-ink); }
+#order-install-modal.qi-overlay { background: var(--c-overlay); backdrop-filter: none; font-family: var(--f-sans); color: var(--c-ink); }
 #order-install-modal .qi-box { width: 760px; max-width: calc(100vw - 32px); max-height: calc(100dvh - 48px); display: flex; flex-direction: column;
-    background: var(--c-ground); border: 1px solid var(--c-line); border-radius: var(--r-lg); overflow: hidden; box-shadow: 0 18px 48px rgba(22, 24, 27, 0.25);
+    background: var(--c-ground); border: 1px solid var(--c-line); border-radius: var(--r-lg); overflow: hidden;
+    box-shadow: var(--shadow-pop);
     font-size: 15px; line-height: 1.45; }
 #order-install-modal .qi-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 20px; background: var(--c-surface); border-bottom: 1px solid var(--c-line); }
 #order-install-modal .qi-head h2 { margin: 0; font-size: 18px; font-weight: 700; color: var(--c-ink); }
@@ -145,8 +137,8 @@
 #order-install-modal .qi-step h3 { margin: 0; font-size: 16px; font-weight: 680; display: flex; align-items: center; gap: 8px; color: var(--c-ink); }
 #order-install-modal .qi-num { width: 24px; height: 24px; flex: none; border-radius: 12px; background: var(--c-sunken); color: var(--c-ink);
     font-size: 13px; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; }
-#order-install-modal .qi-num.is-active { background: var(--c-ink); color: #FFFFFF; }
-#order-install-modal .qi-num.is-done { background: var(--c-good); color: #FFFFFF; }
+#order-install-modal .qi-num.is-active { background: var(--c-ink); color: var(--c-ink-on); }
+#order-install-modal .qi-num.is-done { background: var(--c-good); color: var(--c-ink-on); }
 #order-install-modal .qi-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 #order-install-modal .qi-fields .c-input { width: 100%; box-sizing: border-box; font-size: 15px; }
 #order-install-modal .qi-save { align-self: flex-start; min-height: 40px; border-color: var(--c-ink); font-weight: 600; }
@@ -199,20 +191,6 @@
     #order-install-modal .qi-cancel { display: none; }
     #order-install-modal .qi-foot-hint { justify-content: center; order: 0; }
 }
-
-/* ---------- Light form controls (old theme paints every input and select dark with !important) ---------- */
-#pane-itms .c-input, #pane-itms .c-select, #pane-itms .c-search input,
-#order-install-modal .c-input {
-    background-color: var(--c-surface) !important; color: var(--c-ink) !important; border: 1px solid var(--c-line) !important;
-    border-radius: var(--r-md) !important; box-shadow: none !important; font-family: var(--f-sans) !important; font-size: 15px; font-weight: 400; }
-#pane-itms .c-search input { border: none !important; background-color: transparent !important; min-height: 0; padding: 0; }
-#pane-itms .c-input::placeholder, #order-install-modal .c-input::placeholder, #pane-itms .c-search input::placeholder { color: var(--c-muted) !important; opacity: 1 !important; }
-#pane-itms .c-input:focus, #pane-itms .c-select:focus, #order-install-modal .c-input:focus { outline: none !important; border-color: var(--c-ink) !important; box-shadow: none !important; }
-#pane-itms .c-input[readonly] { background-color: var(--c-ground) !important; color: var(--c-muted) !important; }
-#pane-itms .c-select { padding: 0 34px 0 12px !important; font-size: 14px !important; font-weight: 500 !important;
-    background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2316181B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e") !important; }
-#pane-itms .c-select:hover { background-color: var(--c-surface) !important; border-color: var(--c-ink) !important; }
-#pane-itms .c-select option { background-color: var(--c-surface) !important; color: var(--c-ink) !important; font-weight: 400; }
 
 /* ---------- Table fit ---------- */
 #pane-itms .itms-plate-cell { display: inline-flex; align-items: center; white-space: nowrap; }

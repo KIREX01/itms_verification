@@ -3873,7 +3873,7 @@ function resetMobileOrderPhotoDropzone(angle) {
         img.style.display = "none";
     }
     if (status) {
-        status.className = "badge badge-dark";
+        status.className = "badge badge-secondary";
         status.innerText = "Not taken";
     }
     if (input) input.value = "";

@@ -129,10 +129,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 closeEditLedgerModal();
                 return;
             }
-            if (document.getElementById('stock-target-modal')?.classList.contains('active')) {
-                closeLedgerTargetModal();
-                return;
-            }
             if (isEditing) {
                 document.activeElement.blur();
             }
@@ -1333,8 +1329,11 @@ function closeLedgerTargetModal() {
 }
 
 function updateTotalOpening() {
-    const psv = Number.parseInt(document.getElementById('ledger-opening-psv').value || '0', 10);
-    const pmo = Number.parseInt(document.getElementById('ledger-opening-pmo').value || '0', 10);
+    const psvEl = document.getElementById('ledger-opening-psv');
+    const pmoEl = document.getElementById('ledger-opening-pmo');
+    if (!psvEl || !pmoEl) return;
+    const psv = Number.parseInt(psvEl.value || '0', 10);
+    const pmo = Number.parseInt(pmoEl.value || '0', 10);
     const totEl = document.getElementById('ledger-opening-total');
     if (totEl) {
         totEl.innerText = (psv + pmo).toLocaleString();
@@ -1375,10 +1374,18 @@ async function autoCarryPreviousClosing() {
 }
 
 async function saveLedgerTargets() {
-    const psv = document.getElementById('ledger-opening-psv').value;
-    const pmo = document.getElementById('ledger-opening-pmo').value;
-    const target = document.getElementById('ledger-target-total').value;
-    const remarks = document.getElementById('ledger-remarks').value;
+    const psvEl = document.getElementById('ledger-opening-psv');
+    const pmoEl = document.getElementById('ledger-opening-pmo');
+    const targetEl = document.getElementById('ledger-target-total');
+    const remarksEl = document.getElementById('ledger-remarks');
+    if (!psvEl || !pmoEl || !targetEl || !remarksEl) {
+        openEditLedgerModal();
+        return;
+    }
+    const psv = psvEl.value;
+    const pmo = pmoEl.value;
+    const target = targetEl.value;
+    const remarks = remarksEl.value;
 
     try {
         if (psv !== '') {
@@ -2172,6 +2179,7 @@ function prefillEditLedgerFromCurrent() {
     setField('edit-ledger-close-psv', closeRow.psv);
     setField('edit-ledger-close-total', closeRow.total);
 
+    setField('edit-ledger-returned', lastReconData.returned_count !== undefined ? lastReconData.returned_count : (lastReconData.total ? lastReconData.total.returned : ''));
     setField('edit-ledger-physical', physRow.total !== undefined ? physRow.total : (lastReconData.total ? lastReconData.total.physical_count : ''));
 
     const notesEl = document.getElementById('edit-ledger-notes');
@@ -2261,6 +2269,7 @@ async function submitEditLedger() {
         closing_balance_pmo: optInt('edit-ledger-close-pmo'),
         closing_balance_psv: optInt('edit-ledger-close-psv'),
         closing_stock: optInt('edit-ledger-close-total'),
+        returned_count: optInt('edit-ledger-returned'),
         physical_count: optInt('edit-ledger-physical'),
         notes: (document.getElementById('edit-ledger-notes') || {}).value || '',
     };

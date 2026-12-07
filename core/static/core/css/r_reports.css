@@ -4,22 +4,20 @@
 #pane-reports .c-page-head > div:first-child { display: flex; flex-direction: column; gap: 2px; }
 #pane-reports .rp-updated { margin: 0; font-size: 13px; }
 
-/* Actions (the old phone drawer class is not used here, so they always show) */
+/* Actions */
 #pane-reports .rp-actions { align-items: center; }
 #pane-reports .rp-actions .c-btn { white-space: nowrap; }
-#pane-reports #btn-sync-report-shift { background: var(--c-surface) !important; border: 1px solid var(--c-line) !important; color: var(--c-ink) !important; box-shadow: none !important; }
-#pane-reports #btn-sync-report-shift:hover { border-color: var(--c-ink) !important; }
-#pane-reports #btn-sync-report-shift:disabled { color: var(--c-faint); }
 
 /* Export menu */
 #pane-reports .rp-menu-wrap { position: relative; }
 #pane-reports #shift-csv-dropdown { position: absolute; right: 0; top: 100%; margin-top: 6px; z-index: 100; min-width: 280px;
-    background: var(--c-surface) !important; border: 1px solid var(--c-line) !important; border-radius: var(--r-md);
-    box-shadow: 0 8px 24px rgba(22, 24, 27, 0.12); overflow: hidden; padding: 4px 0; }
+    background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-md);
+    box-shadow: var(--shadow-pop); overflow: hidden; padding: 4px 0; }
 #pane-reports #shift-csv-dropdown a { display: flex; align-items: center; min-height: 44px; padding: 0 16px; box-sizing: border-box;
-    color: var(--c-ink) !important; text-decoration: none; font-size: 15px; font-weight: 400; border: none; background: none; }
+    color: var(--c-ink); text-decoration: none; font-size: 15px; font-weight: 400; border: none; background: none;
+    transition: background-color var(--ease); }
 #pane-reports #shift-csv-dropdown a:hover,
-#pane-reports #shift-csv-dropdown a:focus-visible { background: var(--c-line-soft) !important; color: var(--c-ink) !important; }
+#pane-reports #shift-csv-dropdown a:focus-visible { background: var(--c-line-soft); color: var(--c-ink); }
 
 /* Where every plate is */
 #pane-reports .rp-cats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); overflow: hidden; }
@@ -52,9 +50,9 @@
 #pane-reports .rp-kv tr.rp-problem.is-bad > * { color: var(--c-bad); }
 
 /* Lists of plates */
-#pane-reports .rp-filter { padding: 12px 18px 4px; }
+#pane-reports .rp-filter { padding: 12px 18px 8px; }
 #pane-reports .rp-filter .c-search { max-width: 420px; }
-#pane-reports .c-search input { background: transparent !important; color: var(--c-ink) !important; border: none !important; box-shadow: none !important; padding: 0 !important; min-height: 40px; font-size: 15px; }
+#pane-reports .c-search input { min-height: 40px; font-size: 15px; }
 #pane-reports .rp-list td { vertical-align: top; }
 #pane-reports .rp-list td:first-child { white-space: nowrap; }
 #pane-reports .rp-list { min-width: 520px; }
@@ -78,9 +76,10 @@
 #pane-reports .rp-wh th[scope="row"] { font-weight: 400; }
 
 @media (max-width: 900px) {
+    #pane-reports .c-page-head { flex-wrap: wrap; }
     #pane-reports .rp-two { grid-template-columns: minmax(0, 1fr); }
-    #pane-reports .rp-actions { width: 100%; }
-    #pane-reports .rp-actions .c-btn:not(.icon) { flex: 1 1 auto; }
+    #pane-reports .rp-actions { width: 100%; flex-wrap: wrap; }
+    #pane-reports .rp-actions .c-btn:not(.icon):not(.primary) { flex: 1 1 auto; }
     #pane-reports .rp-menu-wrap { flex: 1 1 auto; display: flex; }
     #pane-reports .rp-menu-wrap > .c-btn { flex: 1; }
     #pane-reports #shift-csv-dropdown { left: auto; right: 0; min-width: min(300px, calc(100vw - 32px)); }
@@ -91,4 +90,3 @@
     #pane-reports .rp-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #pane-reports .rp-filter .c-search { max-width: none; min-height: 44px; }
 }
-#pane-reports .c-search input::placeholder { color: var(--c-muted) !important; opacity: 1; }

@@ -1,24 +1,162 @@
 {% extends "backoffice/base.html" %}
+{% load close_ui bo_text %}
 {% block title %}Technical{% endblock %}
 {% block content %}
-<div class="bo-head"><div><h1>Technical</h1><p>Version, database and housekeeping for this server.</p></div></div>
+<div class="bo-head"><div><h1>Technical</h1><p>Health, services, logs, version and housekeeping for this server.</p></div></div>
+
+{# ---------------- Server health ---------------- #}
+<section class="bo-card" aria-labelledby="health-h" id="server-health-card">
+    <div class="bo-card-head">
+        <h2 id="health-h">Server health</h2>
+        <button type="button" class="bo-btn small" id="btn-refresh-health">{% icon "refresh" %}Refresh</button>
+    </div>
+    <div class="bo-meters">
+        <div class="bo-meter" id="meter-disk">
+            <span class="lbl">Disk</span>
+            <span class="val tnum">{{ server_health.disk.used_gb }} of {{ server_health.disk.total_gb }} GB used</span>
+            <span class="bar{% if server_health.disk.percent_used >= 85 %} high{% endif %}" aria-hidden="true"><span style="width: {{ server_health.disk.percent_used|default:0 }}%"></span></span>
+            <span class="sub tnum">{{ server_health.disk.free_gb }} GB free ({{ server_health.disk.percent_used }}% used)</span>
+        </div>
+        <div class="bo-meter" id="meter-memory">
+            <span class="lbl">Memory</span>
+            {% if server_health.memory.total_mb %}
+            <span class="val tnum">{{ server_health.memory.percent_used }}% used</span>
+            <span class="bar{% if server_health.memory.percent_used >= 85 %} high{% endif %}" aria-hidden="true"><span style="width: {{ server_health.memory.percent_used|default:0 }}%"></span></span>
+            <span class="sub tnum">{{ server_health.memory.available_mb|floatformat:0 }} of {{ server_health.memory.total_mb|floatformat:0 }} MB free</span>
+            {% else %}
+            <span class="val">Not available here</span><span class="bar" aria-hidden="true"><span style="width:0"></span></span>
+            <span class="sub">Memory figures come from Linux servers only.</span>
+            {% endif %}
+        </div>
+        <div class="bo-meter" id="meter-load">
+            <span class="lbl">Processor load</span>
+            <span class="val tnum">{% if server_health.load_avg %}{{ server_health.load_avg|join:", " }}{% else %}Not available here{% endif %}</span>
+            <span class="sub">Average over 1, 5 and 15 minutes</span>
+        </div>
+    </div>
+    <ul class="bo-rows bo-units" id="health-units">
+        {% for u in server_health.units %}
+        <li><div><strong>{{ u.label }}</strong> <span class="bo-muted">{{ u.unit }}</span></div>
+            <span class="pill {% if u.ok %}ok{% elif u.state == 'unavailable' %}muted{% else %}danger{% endif %}">{% if u.ok %}Running{% elif u.state == 'unavailable' %}Not on this computer{% else %}{{ u.state|capfirst }}{% endif %}</span></li>
+        {% endfor %}
+    </ul>
+    <p class="bo-muted bo-card-foot tnum" id="health-meta">Process {{ server_health.pid }} on {{ server_health.platform }}</p>
+</section>
+
+{# ---------------- Service controls ---------------- #}
+<section class="bo-card" aria-labelledby="ctl-h">
+    <h2 id="ctl-h">Service controls</h2>
+    <p class="bo-muted bo-note">These act on the server itself. Each one asks for a reason, which goes to the audit log.</p>
+    <ul class="bo-rows">
+        {% for a in host_actions %}
+        <li>
+            <div><strong>{{ a.label }}</strong>
+                {% if a.requires_maintenance %}<div class="bo-muted">Turn maintenance mode on first (<a href="{% url 'backoffice:controls' %}">Kill switches and policy</a>), or people lose work mid-task.</div>{% endif %}</div>
+            <details class="bo-confirm"><summary>{% if a.key == 'stop_web' %}Stop{% elif a.key == 'reload_nginx' %}Reload{% else %}Restart{% endif %}</summary>
+                <form method="post" class="bo-inline">{% csrf_token %}
+                    <input type="hidden" name="action" value="host_action"><input type="hidden" name="host_action" value="{{ a.key }}">
+                    {% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
+                    <button class="bo-btn {% if a.key == 'stop_web' %}danger{% endif %} small">{{ a.label }}</button>
+                </form>
+            </details>
+        </li>
+        {% empty %}<li class="bo-muted">No server actions are available.</li>{% endfor %}
+    </ul>
+</section>
+
+{# ---------------- Server log ---------------- #}
+<section class="bo-card" aria-labelledby="log-h" id="server-log-card">
+    <div class="bo-card-head">
+        <h2 id="log-h">Server log</h2>
+        <form method="get" class="bo-log-controls" id="log-form">
+            <label class="sr-only" for="log-source">Log</label>
+            <select name="log" id="log-source">
+                {% for s in log_sources %}<option value="{{ s.key }}" {% if s.key == selected_log %}selected{% endif %}>{{ s.label }}</option>{% endfor %}
+            </select>
+            <button type="button" class="bo-btn small" id="btn-refresh-log">{% icon "refresh" %}Refresh</button>
+        </form>
+    </div>
+    <p class="bo-muted bo-note tnum" id="log-path">{{ log_tail.path }}{% if not log_tail.exists %}: not found on this server{% else %}, last {{ log_tail.lines|length }} lines{% endif %}</p>
+    <pre class="bo-log" id="log-view" tabindex="0" aria-label="Log lines">{% for ln in log_tail.lines %}{{ ln }}
+{% empty %}{% if log_tail.exists %}The log is empty.{% else %}This log file does not exist on this server.{% endif %}{% endfor %}</pre>
+</section>
+
 <div class="bo-two">
     <div class="bo-card"><h2>System</h2>
         <dl class="bo-kv">
             <dt>Version</dt><dd>{{ version.version_tag }}</dd>
             <dt>Deployment</dt><dd>{{ deployment_role|title }}</dd>
-            <dt>Database</dt><dd>{{ db.display|default:db.vendor }}</dd>
+            <dt>Database</dt><dd>{{ db.display|default:db.vendor|plain }}</dd>
             <dt>Role enforcement</dt><dd><span class="pill {% if governance_enforced %}ok{% else %}danger{% endif %}">{{ governance_enforced|yesno:"On,OFF (legacy)" }}</span></dd>
-            <dt>Burned identities</dt><dd>{{ burned }}</dd>
+            <dt>Banned identities</dt><dd>{{ burned }}</dd>
         </dl>
     </div>
     <div class="bo-card"><h2>Housekeeping</h2>
-        <form method="post" style="display:flex; flex-wrap:wrap; gap:8px;">{% csrf_token %}
+        <form method="post" class="bo-actions-row">{% csrf_token %}
             <button class="bo-btn" name="action" value="check_updates">Check for updates</button>
             <button class="bo-btn" name="action" value="optimize_db">Optimise database</button>
-            <button class="bo-btn" name="action" value="clean_storage">Clean old crops &amp; exports</button>
+            <button class="bo-btn" name="action" value="clean_storage">Clean old crops and exports</button>
         </form>
         <p class="bo-muted">Applying updates and rollbacks stays on the server command line (<code>itms update</code>, <code>itms rollback</code>) so a broken update can always be recovered.</p>
     </div>
 </div>
+
+<script>
+(function () {
+    var healthUrl = "{% url 'backoffice:api_server_health' %}";
+    var logsUrl = "{% url 'backoffice:api_server_logs' %}";
+    function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+    function setMeter(id, val, sub, pct) {
+        var m = document.getElementById(id); if (!m) return;
+        var v = m.querySelector(".val"), s = m.querySelector(".sub"), b = m.querySelector(".bar > span");
+        if (v) v.textContent = val;
+        if (s && sub !== null) s.textContent = sub;
+        if (b) { b.style.width = (pct || 0) + "%"; b.parentElement.classList.toggle("high", (pct || 0) >= 85); }
+    }
+    function unitPill(u) {
+        if (u.ok) return '<span class="pill ok">Running</span>';
+        if (u.state === "unavailable") return '<span class="pill muted">Not on this computer</span>';
+        var st = String(u.state || "stopped");
+        return '<span class="pill danger">' + esc(st.charAt(0).toUpperCase() + st.slice(1)) + "</span>";
+    }
+    async function refreshHealth() {
+        var btn = document.getElementById("btn-refresh-health"); if (btn) btn.disabled = true;
+        try {
+            var d = await (await fetch(healthUrl, { headers: { Accept: "application/json" } })).json();
+            if (!d.success) throw new Error("no data");
+            setMeter("meter-disk", d.disk.used_gb + " of " + d.disk.total_gb + " GB used", d.disk.free_gb + " GB free (" + d.disk.percent_used + "% used)", d.disk.percent_used);
+            if (d.memory && d.memory.total_mb) setMeter("meter-memory", d.memory.percent_used + "% used", Math.round(d.memory.available_mb) + " of " + Math.round(d.memory.total_mb) + " MB free", d.memory.percent_used);
+            setMeter("meter-load", d.load_avg ? d.load_avg.join(", ") : "Not available here", null, 0);
+            var ul = document.getElementById("health-units");
+            if (ul) ul.innerHTML = (d.units || []).map(function (u) {
+                return "<li><div><strong>" + esc(u.label) + '</strong> <span class="bo-muted">' + esc(u.unit) + "</span></div>" + unitPill(u) + "</li>";
+            }).join("");
+            var meta = document.getElementById("health-meta");
+            if (meta) meta.textContent = "Process " + d.pid + " on " + d.platform + ". Checked " + new Date().toLocaleTimeString();
+        } catch (e) {
+            var meta2 = document.getElementById("health-meta");
+            if (meta2) meta2.textContent = "Could not reach the server to check health. Try again.";
+        } finally { if (btn) btn.disabled = false; }
+    }
+    async function refreshLog() {
+        var sel = document.getElementById("log-source"), view = document.getElementById("log-view"), path = document.getElementById("log-path");
+        var btn = document.getElementById("btn-refresh-log"); if (btn) btn.disabled = true;
+        try {
+            var d = await (await fetch(logsUrl + "?log=" + encodeURIComponent(sel.value) + "&lines=120", { headers: { Accept: "application/json" } })).json();
+            if (!d.success) throw new Error(d.error || "Could not read the log.");
+            var lines = d.lines || [];
+            view.textContent = lines.length ? lines.join("\n") : (d.exists ? "The log is empty." : "This log file does not exist on this server.");
+            path.textContent = d.path + (d.exists ? ", last " + lines.length + " lines. Read " + new Date().toLocaleTimeString() : ": not found on this server");
+            view.scrollTop = view.scrollHeight;
+            history.replaceState(null, "", "?log=" + encodeURIComponent(sel.value));
+        } catch (e) {
+            path.textContent = e.message || "Could not read the log.";
+        } finally { if (btn) btn.disabled = false; }
+    }
+    var hb = document.getElementById("btn-refresh-health"); if (hb) hb.addEventListener("click", refreshHealth);
+    var lb = document.getElementById("btn-refresh-log"); if (lb) lb.addEventListener("click", refreshLog);
+    var ls = document.getElementById("log-source"); if (ls) ls.addEventListener("change", refreshLog);
+    var lv = document.getElementById("log-view"); if (lv) lv.scrollTop = lv.scrollHeight;
+})();
+</script>
 {% endblock %}

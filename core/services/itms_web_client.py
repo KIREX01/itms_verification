@@ -558,36 +558,29 @@ class _WarehouseHTMLParser(HTMLParser):
 
 
 def _derive_facility_code(name_clean: str, existing_codes: Iterable[str]) -> str:
-    """Derives a concise facility code and avoids collision with existing codes."""
+    """Derives a clean, deterministic short facility code from an ITMS warehouse name."""
     upper_name = name_clean.upper()
-    if "STORAGE" in upper_name:
+    if "AGM" in upper_name and "STORAGE" in upper_name:
         code = "AGM_STORAGE"
-    elif "INSTALLATION" in upper_name or ("AGM" in upper_name and "STORAGE" not in upper_name) or "SPIRO" in upper_name:
+    elif "AGM" in upper_name:
         code = "AGM"
-    elif "NAGURU" in upper_name:
-        code = "NAGURU"
-    elif "EAGLE" in upper_name or "HAOJUE" in upper_name:
-        code = "EAGLE"
-    elif "CFAO" in upper_name:
-        code = "CFAO"
-    elif "MOTOR CENTER" in upper_name:
-        code = "MOTOR_CENTER"
-    elif "MOWT" in upper_name:
-        code = "MOWT"
-    elif "YUVRAJ" in upper_name:
-        code = "YUVRAJ"
-    elif "KAWEMPE" in upper_name:
-        code = "KAWEMPE"
-    elif "MARKH" in upper_name:
-        code = "MARKH"
-    elif "MAYBACH" in upper_name:
-        code = "MAYBACH"
-    elif "BOND" in upper_name:
-        bm = re.search(r"BOND\s*([0-9A-Z]+)", upper_name)
-        code = f"BOND{bm.group(1)}" if bm else "BOND"
     else:
-        words = [w for w in re.split(r"[^A-Za-z0-9]+", upper_name) if w]
-        code = "".join(w[0] for w in words)[:8] if words else upper_name[:6]
+        noise = {
+            "SOLUTIONS", "SOLUTION", "UGANDA", "LIMITED", "LTD", "BONDED",
+            "WAREHOUSE", "INSTALLATION", "INSTALLATIONS", "STORAGE", "MAIN",
+            "BRANCH", "DEPOT", "CO", "COMPANY", "INC", "PLC", "SMC",
+            "THE", "AND", "OF", "FOR", "SPIRO",
+        }
+        tokens = [w for w in re.split(r"[^A-Z0-9]+", upper_name) if w and w not in noise]
+        if not tokens:
+            tokens = [w for w in re.split(r"[^A-Z0-9]+", upper_name) if w]
+        if len(tokens) == 1:
+            code = tokens[0][:16]
+        elif len(tokens) >= 2:
+            joined = "_".join(tokens[:2])
+            code = joined if len(joined) <= 16 else "".join(w[0] for w in tokens)[:8]
+        else:
+            code = upper_name[:6] or "BOND"
 
     original_code = code
     suffix = 2
@@ -1895,22 +1888,25 @@ class ITMSWebClient:
                     "itms_url": "",
                 })
 
-        for name_val, id_val in self._collect_db_warehouses():
-            clean_n = _html.unescape(str(name_val or "")).strip()
-            if clean_n and not any(w["name"].strip().upper() == clean_n.upper() for w in discovered_raw):
-                discovered_raw.append({
-                    "warehouse_uuid": id_val or _derive_facility_code(clean_n, []).lower(),
-                    "name": clean_n,
-                    "address": "",
-                    "zip_code": "",
-                    "city": "Kampala",
-                    "designation_number": "",
-                    "company": "VGS LTD",
-                    "status": "Active",
-                    "group_name": "",
-                    "created_date_itms": "",
-                    "itms_url": "",
-                })
+        # Only fall back to DB-discovered warehouses if live ITMS returned nothing,
+        # so one bond's local DB records never leak into another account's live warehouse list.
+        if not discovered_raw:
+            for name_val, id_val in self._collect_db_warehouses():
+                clean_n = _html.unescape(str(name_val or "")).strip()
+                if clean_n and not any(w["name"].strip().upper() == clean_n.upper() for w in discovered_raw):
+                    discovered_raw.append({
+                        "warehouse_uuid": id_val or _derive_facility_code(clean_n, []).lower(),
+                        "name": clean_n,
+                        "address": "",
+                        "zip_code": "",
+                        "city": "Kampala",
+                        "designation_number": "",
+                        "company": "VGS LTD",
+                        "status": "Active",
+                        "group_name": "",
+                        "created_date_itms": "",
+                        "itms_url": "",
+                    })
 
         # 4. Default bonds fallback if completely empty
         if not discovered_raw:
@@ -1960,10 +1956,10 @@ class ITMSWebClient:
             wh_uuid = str(item.get("warehouse_uuid") or "").strip()
             upper_name = raw_name.upper()
 
-            # Assign normalized code
-            if "STORAGE" in upper_name:
+            # Assign normalized code (never hijack other bonds that happen to contain "INSTALLATION")
+            if "AGM" in upper_name and "STORAGE" in upper_name:
                 code = "AGM_STORAGE"
-            elif "INSTALLATION" in upper_name or ("AGM" in upper_name and "STORAGE" not in upper_name) or "SPIRO" in upper_name:
+            elif "AGM" in upper_name or ("SPIRO" in upper_name and "EAGLE" not in upper_name):
                 code = "AGM"
             else:
                 code = _derive_facility_code(raw_name, existing_codes)
@@ -2030,16 +2026,18 @@ class ITMSWebClient:
                 "source": "ITMS_LIVE",
             })
 
-        # If no active warehouse was explicitly matched by code, check user profile or single warehouse
+        discovered_codes = {f["code"].upper() for f in facility_list}
+
+        # If no active warehouse was matched, check user profile ONLY if it is among discovered ITMS warehouses
         if not active_wh_instance and self.user and getattr(self.user, "is_authenticated", False):
             try:
                 prof = OperatorProfile.objects.filter(user=self.user).first()
-                if prof and prof.active_facility:
+                if prof and prof.active_facility and prof.active_facility.strip().upper() in discovered_codes:
                     active_wh_instance = Warehouse.objects.filter(code__iexact=prof.active_facility).first()
             except Exception:
                 pass
 
-        if not active_wh_instance and len(facility_list) == 1:
+        if not active_wh_instance and facility_list:
             active_wh_instance = Warehouse.objects.filter(code=facility_list[0]["code"]).first()
 
         # Sort with active bond first

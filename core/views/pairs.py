@@ -165,6 +165,11 @@ def api_pairs_list(request: HttpRequest) -> JsonResponse:
             | Q(facility_code="")
             | Q(facility_code__isnull=True)
         )
+    else:
+        from core.services import bond_service
+        user_bond = bond_service.get_user_scoped_bond_code(request.user)
+        if user_bond:
+            qs = qs.filter(Q(facility_code__iexact=user_bond) | Q(order__facility_code__iexact=user_bond))
 
     # Base shift pairs across ALL batches for the selected shift date
     shift_all_batches_qs = _filter_pairs_to_shift(qs, shift)
@@ -1086,6 +1091,11 @@ def api_batch_submit(request: HttpRequest) -> JsonResponse:
             | Q(facility_code="")
             | Q(facility_code__isnull=True)
         )
+    else:
+        from core.services import bond_service
+        user_bond = bond_service.get_user_scoped_bond_code(request.user)
+        if user_bond:
+            qs = qs.filter(Q(facility_code__iexact=user_bond) | Q(order__facility_code__iexact=user_bond))
 
     # Same date -> batch funnel as the queue list, so submit sends what the operator sees
     shift = _resolve_shift_scope(date_param, scope)

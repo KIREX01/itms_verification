@@ -2136,3 +2136,106 @@ The Backend & DevOps team has completed and verified the core backend services, 
 
 
 
+
+---
+
+## 33. Redesign Frontend Parity & Missing Elements Audit - [OPEN]
+
+Audit of `itms_redesign` templates and client-side JavaScript against the baseline split app (`itms_verification`) identified missing in-page logos, dropped UI elements in `mobile_companion.html` and `tab_dashboard.html`, and stale `getElementById` / `#id` selectors in `core/static/core/js/`.
+
+### 33.1 Restore In-Page Brand Logos & Auth Head Icons
+- **Files**:
+  - `core/templates/core/base.html`
+  - `governance/templates/governance/_auth_brand.html`
+  - `governance/templates/governance/_auth_head.html`
+  - `core/templates/core/mobile_companion.html`
+- **Requirements**:
+  1. **`base.html` (`.side-brand`)**: Replace `<span class="mark" aria-hidden="true"></span>` with `<img src="{% static 'core/logos/favicon-32x32.png' %}" alt="CLOSE Copilot Logo" class="brand-logo-img">` (or render the logo image alongside `.mark`).
+  2. **`governance/_auth_brand.html` (`.a-brand`)**: Replace `<span class="a-mark" aria-hidden="true"></span>` with `<img src="{% static 'core/logos/android-chrome-192x192.png' %}" alt="CLOSE Copilot Logo" class="a-logo-img">` so `login.html`, `signup.html`, `signup_verify.html`, and `access_request.html` display the brand logo.
+  3. **`governance/_auth_head.html`**: Add missing `<link rel="shortcut icon">`, `favicon-32x32.png`, `favicon-16x16.png`, `apple-touch-icon.png`, `site.webmanifest`, and Open Graph / Twitter image meta tags (`android-chrome-512x512.png`) so `access_request.html` and governance auth pages have full icon/share metadata.
+  4. **`mobile_companion.html` (`.mc-head-title`)**: Restore the `favicon-32x32.png` brand logo in the mobile capture header.
+
+### 33.2 Restore Missing Mobile Companion Elements (`mobile_companion.html` / `mobile_companion.js`)
+- **Files**:
+  - `core/templates/core/mobile_companion.html`
+  - `core/static/core/js/mobile_companion.js`
+- **Requirements**:
+  1. `mobile_companion.js` queries 14 DOM IDs that are currently absent from `mobile_companion.html`. Either restore the corresponding UI elements in `mobile_companion.html` or update `mobile_companion.js` to bind to the redesigned markup:
+     - Conveyor/capture status & batch limits: `#conveyor-smart-sub`, `#badge-pair-progress`, `#batch-capacity-bar`, `#batch-rollover-banner`, `#shutter-counter`
+     - Network, signal & toast feedback: `#network-alert-banner`, `#signal-pill`, `#signal-text`, `#mobile-toast`
+     - Stock live inspector card: `#stock-live-inspector-card`, `#mobile-ins-plate`, `#mobile-ins-cat`, `#mobile-ins-status`, `#mobile-ins-desc`
+  2. Verify whether `#device-limit-active-box` (present in `itms_verification/core/templates/core/mobile_companion.html`) is still needed for mobile slot-limit feedback.
+
+### 33.3 Reconcile Stale JS-to-DOM ID References Across Tabs & Modals
+- **Files & Missing DOM IDs**:
+  1. **`core/static/core/js/tab_queue.js` & `core/templates/core/modals.html`**:
+     - `tab_queue.js` references `#btn-modal-unlink` and `#linker-current-order-text`, which are missing from `modals.html`. Restore the unlink button and current-order display in the order-linker modal or update `tab_queue.js` to match the redesigned modal IDs.
+  2. **`core/static/core/js/tab_stock.js` & `core/templates/core/tabs/tab_stock.html`**:
+     - `modal-edit-ledger` was inlined into `tab_stock.html` using `edit-ledger-*` IDs, but `tab_stock.js` still references `#ledger-opening-pmo`, `#ledger-opening-psv`, `#ledger-opening-total`, `#ledger-remarks`, `#ledger-target-total`, and `#stock-date-display`. Align `tab_stock.js` to use the `edit-ledger-*` IDs and `_day_bar.html`.
+  3. **`core/static/core/js/pipeline.js`**:
+     - References `#activity-drawer`, `#activity-stream`, `#settings-active-shift-badge`, `#settings-manual-date-input`, `#settings-shift-mode-select`, and `#stock-date-display`, none of which exist in `itms_redesign` templates. Wire pipeline activity feedback to the redesigned UI and `_day_bar.html`.
+  4. **`core/static/core/js/tab_dashboard.js` & `core/static/core/js/utils.js` & `core/templates/core/tabs/tab_dashboard.html`**:
+     - `tab_dashboard.html` removed the inline Mobile QR/IP selector card (`#dash-mobile-qr-section`, `#dash-qr-canvas`, `#dash-mobile-ip-select`, `#dash-mobile-direct-url`), device pills (`#dash-mobile-devices-pill`, `#dash-mobile-device-names`, `#dash-mobile-photos-counter`), and `#dash-itms-status` / `#dash-vault-status`.
+     - `utils.js` still references `#dash-mobile-device-names`, `#dash-mobile-devices-pill`, `#dash-mobile-photos-counter`, and `tab_itms.js` still references `#dash-itms-status`. Either restore a compact device/status summary on Today or clean up those selectors.
+  5. **`navigation.js`, `tab_batches.js`, `tab_history.js`, `tab_reports.js`, `tab_settings.js`**:
+     - Remove or migrate legacy per-tab date/shift scope selectors superseded by `partials/_day_bar.html` (`#drawer-global-shift-select`, `#batches-scope-summary-tag`, `#btn-bscope-*`, `#btn-hscope-*`, `#btn-toggle-report-scope`, `#report-date-select`, `#report-scope-badge`, `#settings-manual-date-input`, `#settings-shift-mode-select`).
+
+---
+
+## 34. Feature: Backoffice Server Control, Health, Log Tail & Logo - [OPEN]
+
+Backend support for host service control, server health metrics, and whitelisted log tailing has been implemented in `backoffice/server_ops.py`, `backoffice/views.py`, and `backoffice/urls.py`. Additionally, `MaintenanceModeMiddleware` now keeps `/backoffice/` and `Platform Admin` users accessible during maintenance mode.
+
+### 34.1 Backoffice Brand Logo (`backoffice/templates/backoffice/base.html`)
+- **File**: `backoffice/templates/backoffice/base.html`
+- **Requirements**:
+  - Replace `<span class="mark" aria-hidden="true"></span>` in `.bo-brand` with `<img src="{% static 'core/logos/favicon-32x32.png' %}" alt="CLOSE Backoffice Logo" class="brand-logo-img">` so the backoffice sidebar displays the official brand logo.
+
+### 34.2 Technical Screen: Host Service Controls, Health & Log Viewer (`backoffice/templates/backoffice/technical.html`)
+- **File**: `backoffice/templates/backoffice/technical.html`
+- **Available Context & Endpoints**:
+  - `server_health`: `{ platform, pid, disk: { total_gb, used_gb, free_gb, percent_used }, memory: { total_mb, available_mb, percent_used }, load_avg, units: [{ unit, label, state, ok, detail }] }`
+  - `host_actions`: `[{ key, label, requires_maintenance }]` (`restart_web`, `reload_nginx`, `stop_web`)
+  - `log_sources`: `[{ key, label, path }]` (`web`, `app`, `nginx_error`, `deploy`)
+  - `selected_log` & `log_tail`: `{ key, label, path, exists, lines }`
+  - `POST /backoffice/technical/` with `action=host_action`, `host_action=<key>`, `reason=<text>`, and step-up password confirmation (`_confirm.html` with `reason_required=1`)
+  - JSON polling endpoints:
+    - `GET /backoffice/api/server/health/`
+    - `GET /backoffice/api/server/logs/?log=<key>&lines=120`
+- **Requirements**:
+  1. **Server Health & Systemd Units Card**: Display `server_health.disk`, `server_health.memory`, `server_health.load_avg`, and status pills for `server_health.units` (`itms.service`, `nginx.service`, `postgresql.service`), with an optional refresh button polling `/backoffice/api/server/health/`.
+  2. **Host Service Control Card**: Render step-up-confirmed forms (`{% include "backoffice/_confirm.html" %}`) for `host_actions` (`restart_web`, `reload_nginx`, `stop_web` with a note that `stop_web` requires maintenance mode to be ON first).
+  3. **Server Log Tail Card**: Render a log-source selector (`log_sources`) and `<pre>` log viewer showing `log_tail.lines`, with a refresh button calling `/backoffice/api/server/logs/?log=<key>&lines=120`.
+
+---
+
+## 35. Feature: Remove Hardcoded AGM/SPIRO Bond Names & Support Multi-Bond Switching - [OPEN]
+
+Backend multi-bond isolation has been updated so `GET /api/itms/status/`, `GET/POST /api/itms/warehouses/`, `GET /api/pairs/`, and `GET /api/itms/orders/explorer/` scope to the logged-in user's authorized bond(s) (e.g., `EAGLE` / `EAGLES` vs `AGM`), and `fetch_warehouses_from_itms` no longer maps any warehouse containing `"INSTALLATION"` to `"AGM"`.
+
+To complete multi-bond support (including when an Eagles Team Leader is temporarily granted access to assist AGM and switches bonds via the ITMS Connect warehouse dropdown), remove all hardcoded `"AGM"` / `"SPIRO"` fallback strings in the frontend templates and JS:
+
+### 35.1 Templates (`core/templates/core/`)
+1. **`tabs/tab_itms.html`**:
+   - Line 36 (`#itms-bond-select`): Remove hardcoded `<option value="AGM">AGM Bonded Warehouse (AGM)</option>` fallback or populate dynamically from `GET /api/itms/warehouses/` (showing a neutral `"Loading bonds..."` option until loaded).
+   - Line 52 (`#itms-active-bond-badge`): Replace `"AGM Bonded Warehouse (AGM)"` with `{{ active_bond.name|default:active_bond.code|default:"No bond selected" }}`.
+2. **`tabs/tab_stock.html`**:
+   - Lines 350–351: Replace hardcoded `<option value="AGM / SPIRO">` and `<option value="SPIRO MAIN">` with dynamic options populated from `warehouses` returned by `/api/itms/warehouses/` (plus the active bond).
+3. **`tabs/tab_settings.html`**:
+   - Line 98 (`#settings-bond-badge`): Replace `{{ active_bond.code|default:"AGM" }}` with `{{ active_bond.code|default:"—" }}`.
+4. **`modals.html`**:
+   - Line 418 (`#shift-modal-bond-badge`): Replace `"AGM Bond"` with `{{ active_bond.code|default:"—" }}` and update dynamically when the user switches bonds.
+   - Line 507 (`#sync-kits-wh-name`): Replace `"AGM SPIRO"` with `{{ active_bond.name|default:active_bond.code|default:"—" }}` and update dynamically.
+5. **`mobile_companion.html`**:
+   - Line 350 (`#m-order-warehouse-badge`): Replace `"AGM Bond"` with `"—"` until populated from the order/bond response.
+
+### 35.2 Client-Side JavaScript (`core/static/core/js/`)
+1. **`tab_itms.js`**:
+   - Line 213: Remove `"AGM"` fallback (`let bondCode = selBond ? selBond.value : "";`).
+   - When the user selects a bond in the ITMS Connect warehouse dropdown (`POST /api/itms/warehouses/`), refresh **all** bond-scoped views (`fetchPairs()`, `fetchOrders()`, `refreshStockTab()`, `fetchDashboardStats()`, and update `#itms-active-bond-badge`, `#settings-bond-badge`, `#shift-modal-bond-badge`, `#sync-kits-wh-name`) so switching between `EAGLES` and `AGM` (when assisting) immediately updates every screen.
+2. **`tab_stock.js`**:
+   - Line 501: Replace `'AGM Bonded Warehouse'` fallback with `kit.warehouse || activeBondName || '—'`.
+   - Line 2177: Replace `'AGM / SPIRO'` fallback with the active bond's name/code.
+3. **`mobile_companion.js`**:
+   - Line 1686: Replace hardcoded `` `Facility: AGM SPIRO` `` with the active bond/warehouse name from mobile status.
+   - Line 3623: Replace `"AGM Bond"` fallback with `o.warehouse_name || "—"`.

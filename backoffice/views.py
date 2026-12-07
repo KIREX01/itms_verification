@@ -605,6 +605,7 @@ def audit_log(request: HttpRequest) -> HttpResponse:
 @admin_required
 @require_http_methods(["GET", "POST"])
 def technical(request: HttpRequest) -> HttpResponse:
+    from backoffice import server_ops
     from core.services import config_service, maintenance_service
     from core.version import get_version_info
 
@@ -617,6 +618,23 @@ def technical(request: HttpRequest) -> HttpResponse:
         elif action == "check_updates":
             from core.services import update_service
             result = update_service.check_for_updates(force=True)
+        elif action == "host_action":
+            # Same 15-minute confirmation window as every other backoffice action (no extra password prompts).
+            if not _step_up_ok(request):
+                return redirect("backoffice:technical")
+            host_action = (request.POST.get("host_action") or "").strip()
+            try:
+                result = server_ops.run_host_action(host_action)
+                audit.record(
+                    request.user, f"technical.host.{host_action}",
+                    target_type="system", target_label=host_action,
+                    reason=request.POST.get("reason", "").strip(),
+                    after=result, request=request,
+                )
+                (messages.success if result.get("ok") else messages.error)(request, result.get("message", "Done."))
+            except ValueError as exc:
+                messages.error(request, str(exc))
+            return redirect("backoffice:technical")
         else:
             result = {"error": "Unknown action."}
         audit.record(request.user, f"technical.{action}", target_type="system", target_label=action,
@@ -625,11 +643,50 @@ def technical(request: HttpRequest) -> HttpResponse:
         return redirect("backoffice:technical")
 
     db = config_service.get_active_database_info()
+    selected_log = (request.GET.get("log") or "web").strip()
+    try:
+        log_tail = server_ops.read_log_tail(selected_log, lines=120)
+    except ValueError:
+        selected_log = "web"
+        log_tail = server_ops.read_log_tail("web", lines=120)
+    host_actions = [
+        {"key": k, "label": v["label"], "requires_maintenance": v["requires_maintenance"]}
+        for k, v in server_ops.HOST_ACTIONS.items()
+    ]
     return render(request, "backoffice/technical.html", _ctx(
         request, "technical", version=get_version_info(), db=db,
         burned=BurnedIdentity.objects.count(),
         governance_enforced=authz.enforcement_enabled(),
+        server_health=server_ops.get_server_health(),
+        log_sources=server_ops.list_log_sources(),
+        selected_log=selected_log,
+        log_tail=log_tail,
+        host_actions=host_actions,
     ))
+
+
+@admin_required
+def api_server_health(request: HttpRequest) -> HttpResponse:
+    from django.http import JsonResponse
+    from backoffice import server_ops
+
+    return JsonResponse({"success": True, **server_ops.get_server_health()})
+
+
+@admin_required
+def api_server_logs(request: HttpRequest) -> HttpResponse:
+    from django.http import JsonResponse
+    from backoffice import server_ops
+
+    log_key = (request.GET.get("log") or "web").strip()
+    try:
+        lines = int(request.GET.get("lines", 120))
+    except (ValueError, TypeError):
+        lines = 120
+    try:
+        return JsonResponse({"success": True, **server_ops.read_log_tail(log_key, lines=lines)})
+    except ValueError as exc:
+        return JsonResponse({"success": False, "error": str(exc)}, status=400)
 
 
 # ---------------------------------------------------------------------------

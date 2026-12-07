@@ -23,7 +23,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from core.models import EvidenceImage, InstallationOrder, VehicleInstallationPair
-from core.services import config_service, date_service, vault_service
+from core.services import bond_service, config_service, date_service, vault_service
 from core.services.pipeline_runner import runner as pipeline_runner
 from core.services.update_service import update_service
 from core.version import __version__
@@ -568,7 +568,7 @@ def api_settings(request: HttpRequest) -> JsonResponse:
         "developer_mode": config_service.is_developer_mode() if is_admin else False,
         "user_settings": config_service.get_user_settings(),
         "developer_settings": config_service.get_developer_settings() if is_admin else {},
-        "active_bond": config_service.get_active_bond(),
+        "active_bond": bond_service.get_user_active_bond(request.user),
         "active_shift_date": date_service.get_active_shift_info(),
         "database": db_info.get("display", "SQLite") if is_admin else "Connected & Synchronized",
         "active_engine": db_info.get("vendor", "sqlite") if is_admin else "connected",

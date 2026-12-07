@@ -320,3 +320,24 @@ details.bo-confirm summary { cursor: pointer; font-weight: 500; }
     .bo-avatar { width: 44px; height: 44px; font-size: 16px; }
     .bo-rows li { flex-wrap: wrap; }
 }
+
+/* Brand logo (replaces the yellow mark) */
+.bo-brand .brand-logo-img { width: 28px; height: 28px; flex: none; border-radius: 6px; object-fit: contain; }
+
+/* Technical: health meters, units, log viewer */
+.bo-meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin: 6px 0 10px; }
+.bo-meter { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bo-meter .lbl { font-size: 13px; color: var(--c-muted); }
+.bo-meter .val { font-size: 18px; font-weight: 650; }
+.bo-meter .bar { display: block; height: 8px; border-radius: 4px; background: var(--c-sunken); overflow: hidden; }
+.bo-meter .bar > span { display: block; height: 100%; background: var(--c-ink); border-radius: 4px; }
+.bo-meter .bar.high > span { background: var(--c-bad); }
+.bo-meter .sub { font-size: 13px; color: var(--c-muted); }
+.bo-units { margin-top: 4px; }
+.bo-log-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bo-log-controls select { min-height: 36px; }
+.bo-log { margin: 0; max-height: 420px; overflow: auto; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid var(--c-line);
+          background: var(--c-sunken); color: var(--c-ink); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+          white-space: pre-wrap; overflow-wrap: anywhere; }
+.bo-actions-row { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 860px) { .bo-log { max-height: 60vh; font-size: 11px; } }

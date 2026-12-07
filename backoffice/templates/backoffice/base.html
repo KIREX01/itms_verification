@@ -8,7 +8,7 @@
     <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
     <script>(function(){try{var t=localStorage.getItem("close-theme");document.documentElement.dataset.theme=(t==="light"?"light":"dark");}catch(e){document.documentElement.dataset.theme="dark";}})();</script>
     <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r2">
-    <link rel="stylesheet" href="{% static 'backoffice/backoffice.css' %}?v=r6">
+    <link rel="stylesheet" href="{% static 'backoffice/backoffice.css' %}?v=r7">
     <meta name="theme-color" content="#0E1013">
     <script src="{% static 'core/js/theme.js' %}?v=r2" defer></script>
 </head>
@@ -16,7 +16,7 @@
 <div class="bo-shell">
     <aside class="bo-side">
         <div class="bo-brand">
-            <span class="mark" aria-hidden="true"></span>
+            <img src="{% static 'core/logos/favicon-32x32.png' %}" alt="CLOSE Backoffice logo" class="brand-logo-img" width="28" height="28">
             <span class="name">CLOSE Backoffice</span>
             <button type="button" class="bo-side-close" onclick="document.body.classList.remove('bo-menu-open')" aria-label="Close menu">{% icon "no" %}</button>
         </div>

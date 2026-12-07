@@ -90,3 +90,9 @@ def device_label(user_agent):
         browser = ""
     label = " · ".join(p for p in (os_name, browser) if p)
     return label or "Unknown device"
+
+
+@register.filter
+def plain(text):
+    """Strip terminal colour markup such as '[bold green]SQLite[/bold green]' from text shared with the TUI."""
+    return re.sub(r"\[/?[a-z ]+\]", "", str(text or "")).strip()

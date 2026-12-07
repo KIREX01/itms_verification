@@ -14,20 +14,26 @@ from typing import Callable
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from core.services import config_service
 
-# Paths that stay reachable during maintenance (assets + admin sign-in).
+# Paths that stay reachable during maintenance (assets, admin sign-in, and backoffice).
 MAINTENANCE_ALLOWED_PREFIXES = (
     "/static/",
     "/favicon.ico",
     "/login/",
     "/logout/",
-    # Installs must keep checking in during central maintenance (policy, locks, unlocks).
-    "/backoffice/api/v1/installs/",
+    # Backoffice has its own @admin_required + 2FA gate and must stay reachable to toggle maintenance off.
+    "/backoffice/",
 )
 
 
 def _is_maintenance_admin(request: HttpRequest) -> bool:
     user = getattr(request, "user", None)
-    return bool(user and getattr(user, "is_authenticated", False) and getattr(user, "is_superuser", False))
+    if not (user and getattr(user, "is_authenticated", False)):
+        return False
+    try:
+        from governance.services import authz
+        return authz.is_platform_admin(user)
+    except Exception:
+        return bool(getattr(user, "is_superuser", False))
 
 
 class MaintenanceModeMiddleware:

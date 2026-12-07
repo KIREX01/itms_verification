@@ -105,6 +105,41 @@ class LifecycleMaintenanceTests(TestCase):
         self.http_client.force_login(operator)
         self.assertEqual(self.http_client.get("/").status_code, 503)
 
+    def test_maintenance_allows_backoffice_and_platform_admin(self):
+        from governance.models import AccountState
+
+        config_service.set_maintenance_mode(enabled=True)
+
+        # Backoffice routes (including 2FA) must never return 503 during maintenance.
+        self.assertNotEqual(self.http_client.get("/backoffice/").status_code, 503)
+        self.assertNotEqual(self.http_client.get("/backoffice/2fa/").status_code, 503)
+
+        # Active platform admin (superuser) bypasses 503, while a suspended one does not.
+        padmin = User.objects.create_superuser("platform_admin_maint", "pa@example.com", "pw-Strong-123")
+        self.http_client.force_login(padmin)
+        self.assertNotEqual(self.http_client.get("/").status_code, 503)
+
+        AccountState.objects.update_or_create(user=padmin, defaults={"status": AccountState.Status.SUSPENDED})
+        self.assertEqual(self.http_client.get("/").status_code, 503)
+
+    def test_server_ops_health_logs_and_stop_guard(self):
+        from backoffice import server_ops
+
+        health = server_ops.get_server_health()
+        self.assertIn("disk", health)
+        self.assertGreater(health["disk"]["total_gb"], 0)
+        self.assertIn("units", health)
+
+        log_res = server_ops.read_log_tail("web", lines=50)
+        self.assertEqual(log_res["key"], "web")
+        with self.assertRaises(ValueError):
+            server_ops.read_log_tail("../../etc/passwd", lines=10)
+
+        # Stopping web service must be blocked unless maintenance mode is enabled.
+        config_service.set_maintenance_mode(False)
+        with self.assertRaises(ValueError):
+            server_ops.run_host_action("stop_web")
+
     def test_maintenance_request_does_not_rewrite_template_files(self):
         from unittest.mock import patch
         config_service.set_maintenance_mode(enabled=True)

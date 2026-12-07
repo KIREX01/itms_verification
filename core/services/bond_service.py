@@ -34,6 +34,102 @@ def set_active_bond(code: str, name: Optional[str] = None) -> bool:
     return config_service.set_active_bond(code, name)
 
 
+def get_user_allowed_bond_codes(user) -> Optional[Set[str]]:
+    """
+    Returns the set of bond codes a user is authorized to access, or None if
+    the user is unrestricted (platform admin or legacy user with no bond bindings).
+    """
+    if not (user and getattr(user, "is_authenticated", False)):
+        return None
+    try:
+        from governance.services import authz, identity
+        if authz.is_platform_admin(user):
+            return None
+        member_bonds = authz.bonds_for(user, authz.ANY_MEMBER)
+        if member_bonds:
+            return {b.upper() for b in member_bonds}
+        from governance.models import BondMembership
+        raw_bonds = set(
+            BondMembership.objects.filter(user=user, status=BondMembership.Status.ACTIVE)
+            .values_list("bond_code", flat=True)
+        )
+        comp_email = identity.verified_company_email(user)
+        if comp_email:
+            itms_bonds = identity.itms_bonds_for_email(comp_email)
+            if itms_bonds is not None:
+                return {b.upper() for b in itms_bonds}
+        if raw_bonds:
+            return {b.strip().upper() for b in raw_bonds if b}
+    except Exception:
+        pass
+
+    try:
+        from core.models import OperatorITMSSession
+        sess_code = (
+            OperatorITMSSession.objects.filter(user=user)
+            .exclude(active_bond_code="")
+            .values_list("active_bond_code", flat=True)
+            .first()
+        )
+        if sess_code:
+            return {sess_code.strip().upper()}
+    except Exception:
+        pass
+    return None
+
+
+def get_user_scoped_bond_code(user) -> str:
+    """
+    Returns the active bond code for `user` when they are bound to specific bond(s),
+    or "" when unrestricted.
+    """
+    allowed = get_user_allowed_bond_codes(user)
+    if allowed is None:
+        return ""
+    if not allowed:
+        return ""
+    try:
+        from governance.services import authz
+        cand = authz.active_bond_code(user)
+        if cand and cand.upper() in allowed:
+            return cand.upper()
+    except Exception:
+        pass
+    return sorted(allowed)[0]
+
+
+def get_user_active_bond(user) -> Dict[str, str]:
+    """
+    Returns {"code": ..., "name": ...} for the logged-in user's active bond,
+    falling back to the global bond only when the user has no bond restriction.
+    """
+    scoped = get_user_scoped_bond_code(user)
+    if not scoped:
+        return get_active_bond()
+    name = scoped
+    try:
+        from core.models import Warehouse, OperatorITMSSession
+        wh = Warehouse.objects.filter(code__iexact=scoped).first()
+        if wh and wh.name:
+            name = wh.name
+        else:
+            sess = OperatorITMSSession.objects.filter(user=user, active_bond_code__iexact=scoped).first()
+            if sess and sess.active_bond_name:
+                name = sess.active_bond_name
+    except Exception:
+        pass
+    return {"code": scoped, "name": name}
+
+
+def get_user_allowed_warehouses(user) -> List[Dict[str, Any]]:
+    """Returns discovered warehouses filtered to the user's allowed bonds."""
+    all_wh = get_all_discovered_warehouses()
+    allowed = get_user_allowed_bond_codes(user)
+    if allowed is None:
+        return all_wh
+    return [w for w in all_wh if str(w.get("code", "")).strip().upper() in allowed]
+
+
 def get_all_discovered_warehouses() -> List[Dict[str, Any]]:
     """
     Returns unified list of bonded warehouse facilities by combining:

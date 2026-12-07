@@ -17,7 +17,7 @@ from core.models import (
     SubmissionAuditLog,
     VehicleInstallationPair,
 )
-from core.services import auth_service, config_service, date_service, device_service
+from core.services import auth_service, bond_service, config_service, date_service, device_service
 from core.version import __version__
 
 logger = logging.getLogger(__name__)
@@ -53,8 +53,8 @@ def dashboard_view(request: HttpRequest) -> HttpResponse:
         "user_settings": config_service.get_user_settings(),
         "developer_settings": config_service.get_developer_settings(),
         "developer_mode": config_service.is_developer_mode(),
-        "active_bond": config_service.get_active_bond(),
-        "available_bonds": config_service.get_available_bonds(),
+        "active_bond": bond_service.get_user_active_bond(request.user),
+        "available_bonds": bond_service.get_user_allowed_warehouses(request.user),
         "is_mobile_device": is_mobile,
         "device_type": device_type,
     }

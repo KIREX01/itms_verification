@@ -228,3 +228,116 @@ class WarehouseSyncTestCase(TestCase):
         meta = FacilitySyncMetadata.objects.get(facility_code="AGM")
         self.assertEqual(meta.warehouse_uuid, wh.warehouse_uuid)
         self.assertEqual(meta.warehouse, wh)
+
+
+class MultiBondIsolationTests(TestCase):
+    def test_eagles_team_leader_does_not_see_agm_data_or_bond(self):
+        from django.contrib.auth.models import User
+        from core.models import IngestionBatch, InstallationOrder, OperatorProfile, VehicleInstallationPair, Warehouse
+        from core.services import config_service
+        from governance.capabilities import Role
+        from governance.models import BondMembership
+
+        # Global config & DB have AGM as default/existing bond
+        config_service.set_itms_enabled(True)
+        config_service.set_active_bond("AGM", "AGM (INSTALLATION) SOLUTIONS UGANDA LIMITED (SPIRO)")
+        Warehouse.objects.create(warehouse_uuid="wh-agm", code="AGM", name="AGM Bonded Warehouse", is_active_bond=True)
+        Warehouse.objects.create(warehouse_uuid="wh-eagles", code="EAGLES", name="EAGLES Bonded Warehouse", is_active_bond=False)
+
+        agm_batch = IngestionBatch.objects.create(batch_id="B-AGM-1", facility_code="AGM")
+        eagles_batch = IngestionBatch.objects.create(batch_id="B-EAGLES-1", facility_code="EAGLES")
+
+        agm_order = InstallationOrder.objects.create(
+            order_number="PO-AGM-001", registration_number="UMA111AA",
+            status=InstallationOrder.Status.PENDING, facility_code="AGM", warehouse_name="AGM Bonded Warehouse",
+        )
+        eagles_order = InstallationOrder.objects.create(
+            order_number="PO-EAG-001", registration_number="UMA222BB",
+            status=InstallationOrder.Status.PENDING, facility_code="EAGLES", warehouse_name="EAGLES Bonded Warehouse",
+        )
+
+        VehicleInstallationPair.objects.create(
+            registration_number_detected="UMA111AA", order=agm_order, facility_code="AGM", is_complete=True,
+        )
+        VehicleInstallationPair.objects.create(
+            registration_number_detected="UMA222BB", order=eagles_order, facility_code="EAGLES", is_complete=True,
+        )
+
+        # Eagles Team Leader whose OperatorProfile defaulted to AGM
+        tl = User.objects.create_user("eagles_tl", "eagles@kirex.online", "pw-Strong-123")
+        OperatorProfile.objects.create(user=tl, active_facility="AGM", allowed_facilities=["EAGLES"])
+        BondMembership.objects.create(user=tl, bond_code="EAGLES", role=Role.TEAM_LEADER, status=BondMembership.Status.ACTIVE)
+        self.client.force_login(tl)
+
+        # 1. ITMS status & warehouses must report EAGLES, not AGM
+        sys_resp = self.client.get("/api/itms/status/")
+        self.assertEqual(sys_resp.status_code, 200)
+        self.assertEqual(sys_resp.json()["active_bond"]["code"], "EAGLES")
+
+        wh_resp = self.client.get("/api/itms/warehouses/")
+        self.assertEqual(wh_resp.status_code, 200)
+        wh_data = wh_resp.json()
+        self.assertEqual(wh_data["active_bond"]["code"], "EAGLES")
+        self.assertEqual([w["code"] for w in wh_data["warehouses"]], ["EAGLES"])
+
+        # 2. Pairs & orders must only return EAGLES items
+        pairs_resp = self.client.get("/api/pairs/?batch=ALL&date=ALL")
+        self.assertEqual(pairs_resp.status_code, 200)
+        plates = [p["registration_number_detected"] for p in pairs_resp.json()["pairs"]]
+        self.assertEqual(plates, ["UMA222BB"])
+
+        orders_resp = self.client.get("/api/itms/orders/explorer/?source=local&tab=active&date=ALL")
+        self.assertEqual(orders_resp.status_code, 200)
+        order_nums = [o["order_number"] for o in orders_resp.json()["orders"]]
+        self.assertEqual(order_nums, ["PO-EAG-001"])
+
+    def test_sync_warehouses_does_not_map_eagles_installation_to_agm(self):
+        from unittest.mock import MagicMock, patch
+        from django.contrib.auth.models import User
+        from core.models import OperatorITMSSession, OperatorProfile, Warehouse
+        from core.services.itms_web_client import ITMSWebClient
+
+        Warehouse.objects.create(warehouse_uuid="wh-agm-existing", code="AGM", name="AGM Bonded Warehouse", is_active_bond=True)
+        user = User.objects.create_user("eagles_sync", "eagles_sync@kirex.online", "pw-Strong-123")
+        OperatorProfile.objects.create(user=user, active_facility="AGM", allowed_facilities=["AGM"])
+        OperatorITMSSession.objects.create(
+            user=user,
+            itms_email="eagles_sync@kirex.online",
+            is_authenticated=True,
+            cookies={"_identity-frontend": "dummy_cookie_val"},
+        )
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.text = """
+        <div id="w4" class="grid-view">
+        <table class="table"><tbody>
+        <tr data-key="wh-eag-99">
+            <td class="text-center">1</td>
+            <td>EAGLES (INSTALLATION) UGANDA LTD</td>
+            <td>Kampala</td><td></td><td>Kampala</td><td></td>
+            <td>EAGLES LTD</td><td><span class="badge badge-success">Active</span></td>
+            <td>MC DEALER</td><td>2026-01-01</td>
+        </tr>
+        </tbody></table></div>
+        """
+
+        mock_ajax = MagicMock()
+        mock_ajax.status_code = 200
+        mock_ajax.json.return_value = {
+            "results": [{"id": "wh-eag-99", "text": "EAGLES (INSTALLATION) UGANDA LTD"}]
+        }
+
+        client = ITMSWebClient(user=user)
+        with patch.object(
+            client,
+            "_request_with_retry",
+            side_effect=lambda method, url, **kw: mock_ajax if "ajax-search" in url else mock_resp,
+        ):
+            res = client.fetch_warehouses_from_itms()
+
+        self.assertTrue(res["success"])
+        codes = [w["code"] for w in res["warehouses"]]
+        self.assertEqual(codes, ["EAGLES"])
+        prof = OperatorProfile.objects.get(user=user)
+        self.assertEqual(prof.active_facility, "EAGLES")

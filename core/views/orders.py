@@ -186,7 +186,7 @@ def api_itms_status(request: HttpRequest) -> JsonResponse:
     return JsonResponse({
         "success": True,
         "status": status,
-        "active_bond": bond_service.get_active_bond(),
+        "active_bond": bond_service.get_user_active_bond(request.user),
     })
 
 
@@ -254,14 +254,14 @@ def api_itms_warehouses(request: HttpRequest) -> JsonResponse:
 
         return JsonResponse({
             "success": ok,
-            "active_bond": bond_service.get_active_bond(),
+            "active_bond": bond_service.get_user_active_bond(request.user),
             "message": f"Active bond set to {code}.",
         })
 
     return JsonResponse({
         "success": True,
-        "active_bond": bond_service.get_active_bond(),
-        "warehouses": bond_service.get_all_discovered_warehouses(),
+        "active_bond": bond_service.get_user_active_bond(request.user),
+        "warehouses": bond_service.get_user_allowed_warehouses(request.user),
     })
 
 
@@ -607,6 +607,9 @@ def api_itms_orders_explorer(request: HttpRequest) -> JsonResponse:
 
     # Fallback to Local Database query
     qs = InstallationOrder.objects.filter(is_archived=is_archive)
+    user_bond = bond_service.get_user_scoped_bond_code(request.user)
+    if user_bond:
+        qs = qs.filter(Q(facility_code__iexact=user_bond) | Q(warehouse_name__icontains=user_bond))
     target_date = request.GET.get("date") or request.GET.get("date_suffix") or request.GET.get("suffix")
     if target_date and str(target_date).strip().upper() != "ALL":
         from core.services import date_service

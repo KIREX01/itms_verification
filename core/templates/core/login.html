@@ -6,27 +6,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sign In - CLOSE Copilot</title>
 
-    <!-- Favicon & Touch Icons -->
-    <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
-    <link rel="icon" type="image/x-icon" href="{% static 'core/logos/favicon.ico' %}">
-    <link rel="icon" type="image/png" sizes="32x32" href="{% static 'core/logos/favicon-32x32.png' %}">
-    <link rel="icon" type="image/png" sizes="16x16" href="{% static 'core/logos/favicon-16x16.png' %}">
-    <link rel="apple-touch-icon" sizes="180x180" href="{% static 'core/logos/apple-touch-icon.png' %}">
-    <link rel="manifest" href="{% static 'core/logos/site.webmanifest' %}">
 
-    <!-- Open Graph & Link Sharing Metadata -->
-    <meta property="og:site_name" content="CLOSE Copilot">
     <meta property="og:title" content="Sign In - CLOSE Copilot">
-    <meta property="og:description" content="Depot plate audit, vehicle evidence inspection, and hardware inventory management.">
-    <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'core/logos/android-chrome-512x512.png' %}">
-    <meta property="og:type" content="website">
-    <meta property="og:url" content="{{ request.build_absolute_uri }}">
 
-    <!-- Twitter Card Metadata -->
-    <meta name="twitter:card" content="summary">
     <meta name="twitter:title" content="Sign In - CLOSE Copilot">
-    <meta name="twitter:description" content="Depot plate audit, vehicle evidence inspection, and hardware inventory management.">
-    <meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'core/logos/android-chrome-512x512.png' %}">
     {% include "governance/_auth_head.html" %}
 </head>
 <body class="auth-ui">

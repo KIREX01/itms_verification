@@ -9,6 +9,11 @@
             <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-edit-plate')" aria-label="Close">{% icon "no" %}</button>
         </header>
         <div class="c-sheet-body">
+            <div class="linker-current" aria-live="polite">
+                <span class="linker-current-label">Linked now</span>
+                <span class="linker-current-text" id="linker-current-order-text">No order currently linked</span>
+                <button type="button" class="c-btn sm danger" id="btn-modal-unlink" style="display:none" onclick="unlinkOrderFromSelectedPair()">{% icon "unlink" %}Unlink</button>
+            </div>
             <label class="c-field">
                 <span>Plate, order number or VIN</span>
                 <span class="c-search">

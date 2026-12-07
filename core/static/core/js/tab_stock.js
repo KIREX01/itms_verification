@@ -1323,23 +1323,6 @@ function openLedgerTargetModal() {
     openEditLedgerModal();
 }
 
-function closeLedgerTargetModal() {
-    // Consolidated into unified Edit Ledger modal
-    closeEditLedgerModal();
-}
-
-function updateTotalOpening() {
-    const psvEl = document.getElementById('ledger-opening-psv');
-    const pmoEl = document.getElementById('ledger-opening-pmo');
-    if (!psvEl || !pmoEl) return;
-    const psv = Number.parseInt(psvEl.value || '0', 10);
-    const pmo = Number.parseInt(pmoEl.value || '0', 10);
-    const totEl = document.getElementById('ledger-opening-total');
-    if (totEl) {
-        totEl.innerText = (psv + pmo).toLocaleString();
-    }
-}
-
 async function autoCarryPreviousClosing() {
     try {
         notify('Fetching the previous day closing stock...', 'info');
@@ -1356,13 +1339,7 @@ async function autoCarryPreviousClosing() {
             if (editPsv) editPsv.value = psvVal;
             if (editPmo) editPmo.value = pmoVal;
 
-            const legPsv = document.getElementById('ledger-opening-psv');
-            const legPmo = document.getElementById('ledger-opening-pmo');
-            if (legPsv) legPsv.value = psvVal;
-            if (legPmo) legPmo.value = pmoVal;
-
             if (typeof calcEditLedgerTotals === 'function') calcEditLedgerTotals();
-            if (typeof updateTotalOpening === 'function') updateTotalOpening();
 
             notify(`Opening filled from ${d.from_shift_suffix || 'the previous day'}: PSV ${psvVal}, PMO ${pmoVal}.`, 'success');
         } else {
@@ -1370,53 +1347,6 @@ async function autoCarryPreviousClosing() {
         }
     } catch (e) {
         notify(`Error: ${e.message}`, 'error');
-    }
-}
-
-async function saveLedgerTargets() {
-    const psvEl = document.getElementById('ledger-opening-psv');
-    const pmoEl = document.getElementById('ledger-opening-pmo');
-    const targetEl = document.getElementById('ledger-target-total');
-    const remarksEl = document.getElementById('ledger-remarks');
-    if (!psvEl || !pmoEl || !targetEl || !remarksEl) {
-        openEditLedgerModal();
-        return;
-    }
-    const psv = psvEl.value;
-    const pmo = pmoEl.value;
-    const target = targetEl.value;
-    const remarks = remarksEl.value;
-
-    try {
-        if (psv !== '') {
-            await fetch('/api/stock/opening/', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    opening_psv: Number.parseInt(psv || '0', 10),
-                    opening_pmo: Number.parseInt(pmo || '0', 10),
-                    notes: remarks,
-                    date_suffix: currentStockDateSuffix,
-                }),
-            });
-        }
-
-        if (target !== '') {
-            await fetch('/api/stock/scheduled/', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    scheduled_target: Number.parseInt(target, 10),
-                    date_suffix: currentStockDateSuffix,
-                }),
-            });
-        }
-
-        closeLedgerTargetModal();
-        notify('Opening stock and target saved.', 'success');
-        await refreshStockLedger();
-    } catch (e) {
-        notify(`Failed to save targets: ${e.message}`, 'error');
     }
 }
 
@@ -1642,10 +1572,6 @@ function updateDashboard(recon) {
     if (!recon) return;
 
     currentStockDateSuffix = recon.work_date_suffix || currentStockDateSuffix;
-    const dateDisplay = document.getElementById('stock-date-display');
-    if (dateDisplay) {
-        dateDisplay.innerText = `Shift: ${currentStockDateSuffix}`;
-    }
 
     const tot = recon.total || {};
     const unallocCount = (recon.unallocated_plates || []).length;
@@ -1974,10 +1900,6 @@ function updateStockActiveShiftDisplay(activeShift) {
     const badge = document.getElementById('stock-active-shift-badge');
     if (badge) {
         badge.textContent = activeShift.formatted_date ? `${activeShift.formatted_date} (${activeShift.suffix})` : (activeShift.display || activeShift.suffix || 'Live Shift');
-    }
-    const dateDisplay = document.getElementById('stock-date-display');
-    if (dateDisplay) {
-        dateDisplay.innerText = `Shift: ${activeShift.suffix || ''}`;
     }
 }
 

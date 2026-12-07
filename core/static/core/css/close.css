@@ -543,3 +543,18 @@ body.close-ui ::-webkit-scrollbar-thumb:hover { background: var(--c-faint); }
 /* Poppins is wider than the old narrow plate face: keep plate chips compact */
 .plate { letter-spacing: 0.02em; font-weight: 700; }
 .plate.lg { letter-spacing: 0.03em; font-weight: 800; }
+
+/* Brand logo in the menu (replaces the yellow mark) */
+.side-brand .brand-logo-img { width: 28px; height: 28px; flex: none; border-radius: 6px; object-fit: contain; }
+
+/* Day bar: latest background activity (pipeline stages, uploads, ITMS sync) */
+.close-ui .day-bar-activity { margin-left: auto; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                              font-size: 13px; color: var(--c-muted); }
+.close-ui .day-bar-activity[hidden] { display: none; }
+.close-ui .day-bar-activity.success { color: var(--c-good); }
+.close-ui .day-bar-activity.error { color: var(--c-bad); font-weight: 600; }
+.close-ui .day-bar-activity.warning { color: var(--c-ink); }
+@media (max-width: 900px) {
+    .close-ui .day-bar { flex-wrap: wrap; }
+    .close-ui .day-bar-activity { order: 10; flex-basis: 100%; max-width: none; margin-left: 0; }
+}

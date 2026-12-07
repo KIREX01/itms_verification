@@ -881,22 +881,20 @@ function startPipelinePolling() {
 }
 
 function appendConsoleLog(message, type = "info") {
+    // Latest background activity (pipeline stages, uploads, ITMS sync) shows as one line in the day bar.
     const timeStr = new Date().toTimeString().split(" ")[0];
-    const stream = document.getElementById("activity-stream");
-    if (stream) {
-        const div = document.createElement("div");
-        div.className = "stream-line";
-        div.innerHTML = `<span class="stream-time">[${timeStr}]</span> <span class="stream-${type}">${escapeHtml(message)}</span>`;
-        stream.appendChild(div);
-        stream.scrollTop = stream.scrollHeight;
-    } else {
-        console.log(`[${timeStr}] [${type.toUpperCase()}] ${message}`);
+    console.log(`[${timeStr}] [${type.toUpperCase()}] ${message}`);
+    const line = document.getElementById("activity-stream");
+    if (!line) return;
+    line.textContent = message;
+    line.title = `${timeStr}: ${message}`;
+    line.className = `day-bar-activity ${type}`;
+    line.hidden = false;
+    clearTimeout(window._activityLineTimer);
+    // Final messages clear themselves; running stages stay until the next update.
+    if (type !== "info") {
+        window._activityLineTimer = setTimeout(() => { line.hidden = true; }, 10000);
     }
-}
-
-function toggleActivityConsole() {
-    const drawer = document.getElementById("activity-drawer");
-    if (drawer) drawer.classList.toggle("collapsed");
 }
 
 
@@ -1108,25 +1106,7 @@ window.syncAllDateSelectorsUI = function(shiftInfo) {
     if (stockBadge) {
         stockBadge.textContent = shiftLabel;
     }
-    const stockDisplay = document.getElementById("stock-date-display");
-    if (stockDisplay) {
-        stockDisplay.innerText = `Shift: ${sfx}`;
-    }
 
-    // Settings Tab
-    const setMode = document.getElementById("settings-shift-mode-select");
-    if (setMode) {
-        setMode.value = shiftInfo.mode || "today";
-    }
-    const setManual = document.getElementById("settings-manual-date-input");
-    if (setManual && shiftInfo.manual_date) {
-        setManual.value = shiftInfo.manual_date;
-    }
-    const setBadge = document.getElementById("settings-active-shift-badge");
-    if (setBadge) {
-        setBadge.textContent = `Active: ${shiftInfo.display}`;
-        setBadge.className = shiftInfo.is_today ? "badge badge-green" : "badge badge-yellow";
-    }
 };
 
 document.addEventListener("DOMContentLoaded", () => {

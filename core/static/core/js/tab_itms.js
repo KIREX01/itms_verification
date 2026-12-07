@@ -40,7 +40,6 @@ async function fetchItmsStatus(force = false) {
         if (data.success && data.status) {
             const st = data.status;
             const badge = document.getElementById("header-itms-badge");
-            const dashStatus = document.getElementById("dash-itms-status");
             const strip = document.getElementById("itms-conn-strip");
             const dot = document.getElementById("itms-conn-dot");
             const sessionBadge = document.getElementById("itms-session-badge");
@@ -59,7 +58,6 @@ async function fetchItmsStatus(force = false) {
                     badge.className = "badge badge-green";
                     badge.innerText = "ITMS connected";
                 }
-                if (dashStatus) dashStatus.textContent = `Connected (${st.user_email || "ITMS"})`;
                 if (strip) strip.dataset.state = "connected";
                 if (dot) dot.className = "c-dot good";
                 if (sessionBadge) sessionBadge.innerText = "Connected to ITMS";
@@ -85,7 +83,6 @@ async function fetchItmsStatus(force = false) {
                     badge.className = "badge badge-yellow";
                     badge.innerText = "ITMS not connected";
                 }
-                if (dashStatus) dashStatus.textContent = "Not connected";
                 if (strip) strip.dataset.state = "disconnected";
                 if (dot) dot.className = "c-dot bad";
                 if (sessionBadge) sessionBadge.innerText = "Not connected to ITMS";

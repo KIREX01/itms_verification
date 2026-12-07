@@ -19,10 +19,6 @@ if (typeof window !== "undefined") {
         currentHistoryFilter = window._pendingHistoryFilter;
         delete window._pendingHistoryFilter;
     }
-    if (window._pendingHistoryDateScope) {
-        currentHistoryDateScope = window._pendingHistoryDateScope;
-        delete window._pendingHistoryDateScope;
-    }
 }
 
 function setHistoryFilter(filter) {
@@ -47,30 +43,6 @@ function setHistoryFilter(filter) {
     historyCurrentPage = 1;
     applyHistoryFiltering();
     renderHistoryData();
-}
-
-function setHistoryDateScope(dateScope) {
-    currentHistoryDateScope = dateScope;
-    const btnToday = document.getElementById("btn-hscope-today");
-    const btnAll = document.getElementById("btn-hscope-all");
-    const btnTodayM = document.getElementById("btn-hscope-today-m");
-    const btnAllM = document.getElementById("btn-hscope-all-m");
-
-    if (btnToday) btnToday.classList.toggle("active", dateScope === "TODAY");
-    if (btnAll) btnAll.classList.toggle("active", dateScope === "ALL");
-    if (btnTodayM) btnTodayM.classList.toggle("active", dateScope === "TODAY");
-    if (btnAllM) btnAllM.classList.toggle("active", dateScope === "ALL");
-
-    historyCurrentPage = 1;
-    void fetchHistoryEvents();
-}
-
-function cycleHistoryDateScope() {
-    const nextScope = (currentHistoryDateScope === "TODAY") ? "ALL" : "TODAY";
-    setHistoryDateScope(nextScope);
-    if (typeof showToast === "function") {
-        showToast(`History: ${nextScope === "TODAY" ? "this day" : "all days"}`, "info");
-    }
 }
 
 function onHistorySearchInput(query) {
@@ -406,8 +378,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
 // Explicit global window bindings for inline HTML event handlers
 window.setHistoryFilter = setHistoryFilter;
-window.setHistoryDateScope = setHistoryDateScope;
-window.cycleHistoryDateScope = cycleHistoryDateScope;
 window.onHistorySearchInput = onHistorySearchInput;
 window.clearHistorySearch = clearHistorySearch;
 window.setHistoryPageSize = setHistoryPageSize;

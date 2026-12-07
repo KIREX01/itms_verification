@@ -70,22 +70,8 @@ document.addEventListener("DOMContentLoaded", () => {
             if (dayInput) {
                 dayInput.focus();
                 try { if (typeof dayInput.showPicker === "function") dayInput.showPicker(); } catch (err) { /* ignore */ }
-            } else if (activeNavTab === 7 && typeof toggleReportScope === "function") {
-                toggleReportScope();
-            } else if (activeNavTab === 4 && typeof cycleQueueDateScope === "function") {
-                cycleQueueDateScope();
-            } else if (activeNavTab === 3 && typeof cycleBatchesDateScope === "function") {
-                cycleBatchesDateScope();
-            } else if (activeNavTab === 5 && typeof cycleHistoryDateScope === "function") {
-                cycleHistoryDateScope();
-            } else if (activeNavTab === 1 && typeof setDashboardViewMode === "function") {
-                const nextMode = (dashboardViewMode === "SHIFT") ? "ALL_TIME" : "SHIFT";
-                setDashboardViewMode(nextMode);
-                if (typeof showToast === "function") {
-                    showToast(`Dashboard View: ${nextMode === "SHIFT" ? "Today's Shift" : "All-Time"}`, "info");
-                }
             }
-        } else if (key === "r" && activeNavTab === 7) {
+        } else if (key === "r" && activeNavTab === 6) {
             if (typeof fetchReportTotals === "function") {
                 fetchReportTotals();
             }

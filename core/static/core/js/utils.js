@@ -286,27 +286,7 @@ async function pollMobileCompanionStatus() {
             }
         }
 
-        // 2. Live Dashboard Panel Elements (Tab 1)
-        const dashCounter = document.getElementById("dash-mobile-photos-counter");
-        const dashDevPill = document.getElementById("dash-mobile-devices-pill");
-        const dashDevNames = document.getElementById("dash-mobile-device-names");
-
-        if (dashDevPill) {
-            if (devCount > 0) {
-                dashDevPill.className = "badge badge-green";
-                dashDevPill.textContent = `${devCount} of ${maxDev} phones connected`;
-            } else {
-                dashDevPill.className = "badge badge-yellow";
-                dashDevPill.textContent = "No phone connected";
-            }
-        }
-        if (dashDevNames) {
-            dashDevNames.textContent = devCount > 0 ? `(${devNames})` : `(ready to connect)`;
-        }
-        if (dashCounter) {
-            const pairsCount = Math.floor(batchPhotos / 2);
-            dashCounter.textContent = `${batchLabel}: ${batchPhotos} of ${batchLimit} photos (${pairsCount} pairs)`;
-        }
+        // Phones connected and batch capacity show in the menu badge (above) and the Open on phone dialog (below).
 
         // 4. Live update metrics and notify supervisor on laptop when new phone photos arrive
         if (lastKnownPhotosCount !== null && batchPhotos > lastKnownPhotosCount) {

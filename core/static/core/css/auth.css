@@ -106,3 +106,6 @@ body.auth-ui {
             padding-top: 14px; border-top: 1px solid var(--c-line-soft); font-size: 14px; }
 .a-resend form { margin: 0; display: flex; align-items: center; gap: 8px; }
 .a-resend a, .a-foot a { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; }
+
+/* Brand logo on sign-in pages (replaces the yellow mark) */
+.a-brand .a-logo-img { width: 36px; height: 36px; flex: none; border-radius: 8px; object-fit: contain; }

@@ -15,9 +15,6 @@
                     });
                 };
             }
-            if (typeof window.setHistoryDateScope === "undefined") {
-                window.setHistoryDateScope = function(scope) { window._pendingHistoryDateScope = scope; };
-            }
             if (typeof window.fetchHistoryEvents === "undefined") { window.fetchHistoryEvents = function() {}; }
             if (typeof window.clearHistorySearch === "undefined") { window.clearHistorySearch = function() {}; }
             if (typeof window.changeHistoryPage === "undefined") { window.changeHistoryPage = function() {}; }

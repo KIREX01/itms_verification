@@ -77,23 +77,6 @@ window.addEventListener('shiftDateChanged', (e) => {
     }
 });
 
-function toggleReportScope() {
-    reportCurrentScope = (reportCurrentScope === "ALL") ? "TODAY" : "ALL";
-    const badge = document.getElementById("report-scope-badge");
-    const btn = document.getElementById("btn-toggle-report-scope");
-    const isToday = (reportCurrentScope === "TODAY");
-
-    if (badge) {
-        badge.textContent = isToday ? "Today's Shift" : "All-Time";
-        badge.className = `badge ${isToday ? "badge-yellow" : "badge-green"}`;
-    }
-    if (btn) {
-        btn.textContent = isToday ? "This day" : "All days";
-    }
-
-    fetchReportTotals();
-}
-
 /** A plate number as a plate chip. */
 function reportPlateChip(item) {
     const txt = item.display_plate || item.plate || "";
@@ -186,15 +169,6 @@ function renderReportTotals(t) {
 function renderDateDrivenSection(dd) {
     if (!dd) return;
 
-    // Day picker from older layouts, if one is still on the page
-    const select = document.getElementById("report-date-select");
-    if (select && dd.available_dates && dd.available_dates.length > 0) {
-        if (select.options.length <= 1) {
-            select.innerHTML = `<option value="ALL">All work dates</option>` +
-                dd.available_dates.map(d => `<option value="${escapeHtml(d.suffix)}">${escapeHtml(d.label)} (${d.order_count} orders)</option>`).join("");
-        }
-        select.value = dd.selected_date_suffix || "ALL";
-    }
 
     // PO suffix date verification
     const suf = dd.selected_date_suffix || "ALL";
@@ -828,8 +802,7 @@ async function submitStockKitSync() {
  */
 async function syncReportShiftOrders() {
     const btn = document.getElementById("btn-sync-report-shift");
-    const dateSelect = document.getElementById("report-date-select");
-    const selectedDate = (dateSelect && dateSelect.value) ? dateSelect.value : (reportCurrentDate || "TODAY");
+    const selectedDate = reportCurrentDate || "TODAY";
 
     const origText = btn ? btn.innerHTML : "Sync day orders";
     if (btn) {

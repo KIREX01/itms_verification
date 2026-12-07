@@ -249,13 +249,13 @@ class RolesAndItmsBondsTests(TestCase):
         self._post({"action": "add_manual_bond", "bond_code": "agm"})
         self.assertEqual(self._bonds(), {("AGM", "HELPER")})
         page = self.c.get(f"/backoffice/people/{self.p.pk}/").content.decode()
-        self.assertIn("added by you", page)
+        self.assertIn("Added by you", page)
         self.assertTrue(re.search(r'value="HELPER"\s+checked', page))
         self._post({"action": "remove_manual_bond", "bond_code": "AGM"})
         self.assertEqual(self._bonds(), set())
 
     def test_needs_role_tile(self):
-        self.assertContains(self.c.get("/backoffice/"), "New sign-ups waiting for a role")
+        self.assertContains(self.c.get("/backoffice/"), "waiting for a role")
         self.assertContains(self.c.get("/backoffice/people/?needs_role=1"), "worker")
 
     def test_team_leader_without_bonds_can_connect_itms(self):

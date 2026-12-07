@@ -58,35 +58,8 @@ function initDropzones() {
 }
 window.initDropzones = initDropzones;
 
-currentBatchesDateScope = "SHIFT";
 
-function setBatchesScopeMode(mode) {
-    currentBatchesDateScope = (mode === "ALL") ? "ALL" : "SHIFT";
-    const btnShift = document.getElementById("btn-bscope-shift");
-    const btnAll = document.getElementById("btn-bscope-all");
-    const btnShiftMob = document.getElementById("btn-bscope-shift-mob");
-    const btnAllMob = document.getElementById("btn-bscope-all-mob");
 
-    if (btnShift) btnShift.classList.toggle("active", currentBatchesDateScope === "SHIFT");
-    if (btnAll) btnAll.classList.toggle("active", currentBatchesDateScope === "ALL");
-    if (btnShiftMob) btnShiftMob.classList.toggle("active", currentBatchesDateScope === "SHIFT");
-    if (btnAllMob) btnAllMob.classList.toggle("active", currentBatchesDateScope === "ALL");
-
-    fetchBatchesList();
-}
-window.setBatchesScopeMode = setBatchesScopeMode;
-
-function setBatchesDateScope(scope) {
-    setBatchesScopeMode(scope === "ALL" ? "ALL" : "SHIFT");
-}
-window.setBatchesDateScope = setBatchesDateScope;
-
-function cycleBatchesDateScope() {
-    setBatchesScopeMode(currentBatchesDateScope === "SHIFT" ? "ALL" : "SHIFT");
-    if (typeof showToast === "function") {
-        showToast(currentBatchesDateScope === "ALL" ? "Showing batches from every day" : "Showing batches from this day", "info");
-    }
-}
 
 /* ---- Small display helpers (batches screen) ---- */
 const BATCH_SOURCE_LABELS = {
@@ -145,7 +118,6 @@ function _batchToggleLabel(isExp, count) {
 async function fetchBatchesList(shiftDate = null) {
     const container = document.getElementById("batches-stream-container");
     const countBadge = document.getElementById("batches-count-badge");
-    const summaryTag = document.getElementById("batches-scope-summary-tag");
     try {
         const isAll = false;  // always one working day (v1.3.2)
         const currentShiftDate = shiftDate || (window.activeShiftDateInfo && (window.activeShiftDateInfo.date || window.activeShiftDateInfo.suffix)) || "";
@@ -162,10 +134,6 @@ async function fetchBatchesList(shiftDate = null) {
                 countBadge.innerText = batchesData.length
                     ? `${_batchPlural(batchesData.length, "batch", "batches")}, ${_batchPlural(photoTotal, "photo")} on this day`
                     : "No photos on this day yet";
-            }
-            if (summaryTag) {
-                const shiftLabel = window.activeShiftDateInfo?.formatted_date || window.activeShiftDateInfo?.display || currentShiftDate || "This day";
-                summaryTag.innerText = `${shiftLabel}: ${_batchPlural(batchesData.length, "batch", "batches")}`;
             }
 
             if (batchesData.length === 0) {

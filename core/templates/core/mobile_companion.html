@@ -37,8 +37,12 @@
     <header class="mc-header">
         <div class="mc-head-row">
             <div class="mc-head-title">
-                <h1 id="mc-title">Capture</h1>
-                <span class="mc-day" id="mc-day">{{ active_shift_date }}</span>
+                <img src="{% static 'core/logos/favicon-32x32.png' %}" alt="CLOSE Copilot" class="mc-logo" width="28" height="28">
+                <div class="mc-head-text">
+                    <h1 id="mc-title">Capture</h1>
+                    <span class="mc-day"><span id="mc-day">{{ active_shift_date }}</span>
+                        <span class="mc-signal" id="signal-pill" role="status" aria-live="polite"><span class="mc-signal-dot" aria-hidden="true"></span><span id="signal-text">Checking signal</span></span></span>
+                </div>
             </div>
             <div class="mc-head-actions">
                 <button type="button" class="mc-head-btn" data-theme-toggle data-theme-compact="1" aria-pressed="true" title="Switch theme">
@@ -59,6 +63,15 @@
     </header>
 
     <div class="mc-scroll" id="mc-scroll">
+
+        <!-- No signal: photos wait on the phone and send by themselves -->
+        <div class="mc-banner bad" id="network-alert-banner" role="alert" style="display:none;">
+            {% icon "wifi" %}
+            <div class="mc-banner-body">
+                <strong>No signal</strong>
+                <span>Keep taking photos. They are saved on this phone and send by themselves when the signal is back.</span>
+            </div>
+        </div>
 
         <!-- Camera needs a secure address on phones -->
         <div class="mc-banner" id="https-alert-banner" style="display:none;">
@@ -167,6 +180,7 @@
             <button type="button" class="smart-shutter-btn shutter-step-rear" id="btn-big-shutter" onclick="handleUturnShutterClick()">
                 <span class="smart-shutter-icon" id="shutter-icon">{% icon "camera" %}</span>
                 <span class="smart-shutter-title" id="shutter-main-text">Take photo</span>
+                <span class="smart-shutter-sub tnum" id="shutter-counter"></span>
             </button>
 
             <div class="turnaround-callout-card" id="turnaround-callout" style="display:none;">
@@ -280,6 +294,16 @@
                 <div id="mobile-resolved-banner" class="mobile-resolved-banner" style="display:none;"></div>
                 <div id="mobile-blocked-list" class="stock-blocked-list-box"></div>
             </div>
+
+            <!-- Last scanned plate: stays until the next scan -->
+            <section class="c-panel stock-last-scan" id="stock-live-inspector-card" aria-label="Last scanned plate" style="display:none;">
+                <div class="stock-last-row">
+                    <span class="plate" id="mobile-ins-plate"></span>
+                    <span class="badge" id="mobile-ins-cat"></span>
+                    <span class="badge" id="mobile-ins-status"></span>
+                </div>
+                <p class="stock-last-desc" id="mobile-ins-desc"></p>
+            </section>
 
             <!-- Recent scans -->
             <section class="c-panel scanner-activity-card" aria-labelledby="stock-activity-title">

@@ -1,4 +1,21 @@
-{% load static %}<link rel="icon" type="image/png" sizes="192x192" href="{% static 'core/logos/android-chrome-192x192.png' %}">
+{% load static %}<link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
+    <link rel="icon" type="image/x-icon" href="{% static 'core/logos/favicon.ico' %}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{% static 'core/logos/favicon-32x32.png' %}">
+    <link rel="icon" type="image/png" sizes="16x16" href="{% static 'core/logos/favicon-16x16.png' %}">
+    <link rel="icon" type="image/png" sizes="192x192" href="{% static 'core/logos/android-chrome-192x192.png' %}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{% static 'core/logos/apple-touch-icon.png' %}">
+    <link rel="manifest" href="{% static 'core/logos/site.webmanifest' %}">
+    <meta property="og:site_name" content="CLOSE Copilot">
+    <meta property="og:description" content="Depot plate audit, vehicle evidence inspection, and hardware inventory management.">
+    <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'core/logos/android-chrome-512x512.png' %}">
+    <meta property="og:image:width" content="512">
+    <meta property="og:image:height" content="512">
+    <meta property="og:image:alt" content="CLOSE Copilot logo">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="{{ request.build_absolute_uri }}">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:description" content="Depot plate audit, vehicle evidence inspection, and hardware inventory management.">
+    <meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'core/logos/android-chrome-512x512.png' %}">
     <script>(function(){try{var t=localStorage.getItem("close-theme");document.documentElement.dataset.theme=(t==="light"?"light":"dark");}catch(e){document.documentElement.dataset.theme="dark";}})();</script>
     <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r2">
     <link rel="stylesheet" href="{% static 'core/css/auth.css' %}?v=r2">

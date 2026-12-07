@@ -518,7 +518,7 @@ async function selectPair(pairId, opts = {}) {
             const compEl = document.getElementById("qcomp-complete");
             if (compEl) compEl.classList.toggle("bad", !p.is_complete);
             setText("qcomp-batch", p.batch_id || (p.batch ? p.batch.batch_id : "—"));
-            setText("qcomp-strategy", p.matched_via || "Joint Vision OCR");
+            // The match strategy is shown inside #qcomp-score ("86%, by chassis number").
         }
     } catch (err) {
         console.warn("Error selecting pair:", err);

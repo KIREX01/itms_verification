@@ -405,11 +405,8 @@ async function pingServer() {
 }
 
 function updateBatchCapacityUI(batchData) {
-    if (!batchData) return;
-    const bannerElem = document.getElementById("batch-rollover-banner");
-    if (bannerElem) {
-        bannerElem.style.display = "none";
-    }
+    // Batches roll over on the server without anything for the phone to show; kept as a hook for pingServer().
+    return batchData;
 }
 
 function showDeviceLimitModal(data) {
@@ -602,10 +599,6 @@ function updateUturnBatchIndicator() {
 // Mode Switching (Conveyor vs U-Turn vs Stock)
 // ============================================================================
 function switchMobileMode(mode) {
-    const batchBar = document.getElementById("batch-capacity-bar");
-    if (batchBar) {
-        batchBar.style.display = "none";
-    }
     if (mode !== "stock" && MobileState.stock && MobileState.stock.isScanning) {
         stopStockCameraScanner();
     }
@@ -797,6 +790,7 @@ function updateMobileStockStatusBadge(cleanPlate, stockStatus, category, isBlock
         insCard.style.display = "block";
         insCard.classList.toggle("bad", !!isBlocked);
         insPlate.textContent = cleanPlate;
+        insPlate.className = "plate" + (category === "PMO" ? " pmo" : "");
         if (insCat) {
             insCat.textContent = category || "PSV";
             insCat.className = `badge ${category === "PMO" ? "badge-yellow" : "badge-muted"}`;
@@ -2167,19 +2161,7 @@ function updateConveyorStepper() {
     const hasRear = !!MobileState.conveyor.rearBlob;
     const capturedCount = (hasFront ? 1 : 0) + (hasRear ? 1 : 0);
 
-    const progressBadge = document.getElementById("badge-pair-progress");
-    if (progressBadge) {
-        if (capturedCount === 0) {
-            progressBadge.textContent = "0 of 2 taken";
-            progressBadge.className = "badge badge-yellow";
-        } else if (capturedCount === 1) {
-            progressBadge.textContent = "1 of 2 taken";
-            progressBadge.className = "badge badge-yellow";
-        } else {
-            progressBadge.textContent = "Both taken";
-            progressBadge.className = "badge badge-green";
-        }
-    }
+    // Progress shows on the Front / Rear step marks (#pill-step-front, #pill-step-rear).
 
     // Step pills
     const pillFront = document.getElementById("pill-step-front");
@@ -2218,7 +2200,6 @@ function updateConveyorStepper() {
     const btnSmart = document.getElementById("btn-conveyor-smart");
     const smartIcon = document.getElementById("conveyor-smart-icon");
     const smartTitle = document.getElementById("conveyor-smart-title");
-    const smartSub = document.getElementById("conveyor-smart-sub");
 
     if (btnSmart) {
         btnSmart.classList.remove("shutter-step-front", "shutter-step-rear", "shutter-step-complete");
@@ -2226,17 +2207,14 @@ function updateConveyorStepper() {
             btnSmart.classList.add("shutter-step-front");
             if (smartIcon) smartIcon.innerHTML = icon("camera");
             if (smartTitle) smartTitle.textContent = "Take front photo";
-            if (smartSub) smartSub.textContent = "";
         } else if (!hasRear) {
             btnSmart.classList.add("shutter-step-rear");
             if (smartIcon) smartIcon.innerHTML = icon("camera");
             if (smartTitle) smartTitle.textContent = "Take rear photo";
-            if (smartSub) smartSub.textContent = "";
         } else {
             btnSmart.classList.add("shutter-step-complete");
             if (smartIcon) smartIcon.innerHTML = icon("chevron-right");
             if (smartTitle) smartTitle.textContent = "Both done. Next bike";
-            if (smartSub) smartSub.textContent = "";
         }
     }
 

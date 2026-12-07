@@ -103,8 +103,8 @@ function switchNavTab(target, updateUrl = true) {
             void fetchPairs();
         }
     } else if (tabIndex === 5) {
-        if (typeof stockToday === "function") {
-            stockToday();
+        if (typeof loadStockForWorkingDay === "function") {
+            void loadStockForWorkingDay();
         }
     } else if (tabIndex === 6) {
         if (typeof fetchReportTotals === "function") {

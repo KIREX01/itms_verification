@@ -1,6 +1,6 @@
 {% load close_ui %}
 <!-- TAB 5: PLATE STOCK (redesign: one "Add plates" box replaces the paste dialog) -->
-<div class="tab-pane c-page" id="pane-stock">
+<div class="tab-pane c-page" id="pane-stock" data-stock-mode="dispatch">
     <div class="c-page-inner stock-page">
 
         <header class="c-page-head stock-head">
@@ -20,18 +20,21 @@
                 </button>
                 <div class="stock-drawer" id="stock-filter-drawer">
                     <button type="button" class="c-btn" onclick="syncStock()" title="Sync plate stock with ITMS (S)">Sync with ITMS <kbd>S</kbd></button>
-                    <button type="button" class="c-btn" id="btn-open-email-report" onclick="openEmailStockReportModal()" title="Email the daily stock report">{% icon "mail" %} Email report</button>
                     <div class="stock-menu-wrap">
-                        <button type="button" class="c-btn" onclick="toggleStockExportMenu(event)" aria-haspopup="menu" title="Download stock lists as CSV (E)">
+                        <button type="button" class="c-btn" onclick="toggleStockExportMenu(event)" aria-haspopup="menu" title="Download stock lists as CSV (E), or email the daily report">
                             {% icon "download" %} Export <kbd>E</kbd> {% icon "chevron-down" %}
                         </button>
+                        <!-- Every stock export lives here (the lists no longer repeat them). -->
                         <div id="stock-export-dropdown" class="stock-menu" role="menu" style="display:none;">
-                            <button type="button" role="menuitem" onclick="exportStockCSV()">Day ledger (reconciliation)</button>
+                            <p class="stock-menu-label">Download as CSV</p>
+                            <button type="button" role="menuitem" onclick="exportStockCSV()">Day ledger</button>
                             <button type="button" role="menuitem" onclick="exportDispatchCSV()">Taken to the line</button>
                             <button type="button" role="menuitem" onclick="exportMovementsCSV()">Deliveries and transfers</button>
                             <button type="button" role="menuitem" onclick="exportAuditCSV()">Count scans</button>
                             <button type="button" role="menuitem" onclick="exportUnregistered()">Kits not registered on ITMS</button>
                             <button type="button" role="menuitem" onclick="exportCategoryFromStock('blocked')">Not on stock</button>
+                            <hr class="stock-menu-sep">
+                            <button type="button" role="menuitem" id="btn-open-email-report" onclick="openEmailStockReportModal()" title="Email the daily stock report">{% icon "mail" %} Email the daily report</button>
                         </div>
                     </div>
                 </div>
@@ -41,23 +44,28 @@
         <!-- Mode tabs (lists need stock.view; Helpers only add plates) -->
         <div class="stock-tabs" role="tablist" aria-label="Stock sections" data-cap="stock.view">
             <button type="button" role="tab" class="stock-mode-btn active" aria-selected="true" id="btn-mode-dispatch" onclick="setStockMode('dispatch')">Dispatch</button>
-            <button type="button" role="tab" class="stock-mode-btn" aria-selected="false" id="btn-mode-movements" onclick="setStockMode('movements')">Deliveries and transfers</button>
+            <button type="button" role="tab" class="stock-mode-btn" aria-selected="false" id="btn-mode-movements" onclick="setStockMode('movements')"><span class="long-label">Deliveries and transfers</span><span class="short-label">Deliveries</span></button>
             <button type="button" role="tab" class="stock-mode-btn" aria-selected="false" id="btn-mode-audit" onclick="setStockMode('audit')">Count</button>
             <button type="button" role="tab" class="stock-mode-btn" aria-selected="false" id="btn-mode-ledger" onclick="setStockMode('ledger')">Ledger</button>
         </div>
 
         <div class="stock-entry-row">
-            <!-- ADD PLATES: typed, pasted or scanned. Was the "Paste from Excel" dialog (kept its ids). -->
+            <!-- ADD PLATES: typed, pasted or scanned. Was the "Paste from Excel" dialog (kept its ids).
+                 The section tab sets the job: Dispatch, Deliveries and transfers (choice below) or Count.
+                 The Ledger tab hides this box. People without the lists (Helpers) still see every choice. -->
             <section class="stock-add" id="stock-paste-modal" aria-labelledby="stock-add-h" data-cap="stock.scan stock.edit">
-                <h2 id="stock-add-h">Add plates</h2>
+                <div class="stock-add-head">
+                    <h2 id="stock-add-h">Dispatch to the line</h2>
+                    <p class="stock-add-lead muted" id="stock-add-lead">Scan each box as it leaves the safe room.</p>
+                </div>
 
                 <div class="stock-moves" role="radiogroup" aria-label="What is happening to these plates">
-                    <label class="stock-chip"><input type="radio" name="paste-mvt-type" id="paste-mvt-radio-disp" value="DISPATCH" checked onchange="onPasteMovementTypeChange(this.value)"><span>Dispatch to the line</span></label>
+                    <label class="stock-chip stock-chip-tabbed"><input type="radio" name="paste-mvt-type" id="paste-mvt-radio-disp" value="DISPATCH" checked onchange="onPasteMovementTypeChange(this.value)"><span>Dispatch to the line</span></label>
                     <label class="stock-chip" data-cap="stock.edit"><input type="radio" name="paste-mvt-type" id="paste-mvt-radio-deliv" value="DELIVERY" onchange="onPasteMovementTypeChange(this.value)"><span>Delivery in</span></label>
                     <label class="stock-chip"><input type="radio" name="paste-mvt-type" id="paste-mvt-radio-ret" value="RETURN" onchange="onPasteMovementTypeChange(this.value)"><span>Line return</span></label>
                     <label class="stock-chip" data-cap="stock.edit"><input type="radio" name="paste-mvt-type" id="paste-mvt-radio-trin" value="TRANSFER_IN" onchange="onPasteMovementTypeChange(this.value)"><span>Bond transfer in</span></label>
                     <label class="stock-chip" data-cap="stock.edit"><input type="radio" name="paste-mvt-type" id="paste-mvt-radio-trout" value="TRANSFER_OUT" onchange="onPasteMovementTypeChange(this.value)"><span>Bond transfer out</span></label>
-                    <label class="stock-chip"><input type="radio" name="paste-mvt-type" id="paste-mvt-radio-audit" value="AUDIT" onchange="onPasteMovementTypeChange(this.value)"><span>Count in the safe room</span></label>
+                    <label class="stock-chip stock-chip-tabbed"><input type="radio" name="paste-mvt-type" id="paste-mvt-radio-audit" value="AUDIT" onchange="onPasteMovementTypeChange(this.value)"><span>Count in the safe room</span></label>
                 </div>
 
                 <div class="stock-cats" role="radiogroup" aria-label="Plate type">
@@ -100,17 +108,18 @@
                 <div id="paste-movement-warning" class="stock-warn" style="display:none;"></div>
 
                 <div class="stock-add-actions">
-                    <button type="button" class="c-btn" onclick="openMobileConnectModal()">{% icon "phone" %} Scan with a phone</button>
-                    <button type="button" class="c-btn" onclick="openQuickDeliveryModal()" data-cap="stock.edit" title="Record a delivery by count, without plate numbers">{% icon "add" %} Delivery by count</button>
+                    <button type="button" class="c-btn primary stock-go" id="btn-process-stock-paste" onclick="processStockPaste()">Dispatch plates to the line</button>
                     <button type="button" class="c-btn" id="btn-paste-check-stock" onclick="checkStockPasteAvailability()" title="Check these plates against stock without dispatching">Check availability</button>
+                    <!-- The one "Delivery by count" button: shown on the Deliveries and transfers tab. -->
+                    <button type="button" class="c-btn stock-only-movements" id="btn-quick-delivery-mvt" onclick="openQuickDeliveryModal()" title="Record a delivery by count, without plate numbers">{% icon "add" %} Delivery by count</button>
                     <button type="button" class="c-btn bad-outline" id="btn-view-blocked-stock" onclick="openNotOnStockModal()" style="display:none;" title="Plates not on stock that need an ITMS transfer">
                         {% icon "alert" %} Not on stock <span class="tnum" id="lbl-blocked-stock-count">0</span>
                     </button>
+                    <button type="button" class="c-btn" onclick="openMobileConnectModal()">{% icon "phone" %} Scan with a phone</button>
                     <button type="button" class="c-btn ghost" onclick="clearStockAddBox()">Clear</button>
-                    <button type="button" class="c-btn primary stock-go" id="btn-process-stock-paste" onclick="processStockPaste()">Dispatch plates to the line</button>
                 </div>
 
-                <p id="stock-feedback-alert" class="stock-feedback" role="status" data-tone="">Scan a plate, or type or paste a list, then press the black button.</p>
+                <p id="stock-feedback-alert" class="stock-feedback" role="status" data-tone=""></p>
             </section>
 
             <!-- NOT ON STOCK: was a dialog; now a panel beside the box (kept its ids). -->
@@ -175,7 +184,6 @@
                             <button type="button" role="tab" class="stock-table-filter-pill" aria-selected="false" id="btn-filter-disp-unalloc" onclick="filterDispatchTable('unallocated')">Not matched <span class="tnum" id="count-disp-unalloc">0</span></button>
                         </div>
                         <div class="c-actions">
-                            <button type="button" class="c-btn sm" id="btn-export-dispatches" onclick="exportDispatchCSV()">{% icon "download" %} Export</button>
                             <button type="button" class="c-btn sm danger" id="btn-clear-dispatches" onclick="clearDispatchesToday()">Clear today's dispatches</button>
                         </div>
                     </div>
@@ -193,11 +201,7 @@
                 <!-- MODE 2: Deliveries, returns and transfers -->
                 <section id="mode-movements" class="stock-mode-container c-panel" style="display:none;" aria-labelledby="stock-mvt-h">
                     <div class="c-panel-head">
-                        <h2 id="stock-mvt-h">Deliveries, returns and transfers</h2>
-                        <div class="c-actions">
-                            <button type="button" class="c-btn sm" id="btn-quick-delivery-mvt" onclick="openQuickDeliveryModal()" title="Record a delivery by count, without plate numbers">{% icon "add" %} Delivery by count</button>
-                            <button type="button" class="c-btn sm" id="btn-export-movements" onclick="exportMovementsCSV()">{% icon "download" %} Export</button>
-                        </div>
+                        <h2 id="stock-mvt-h">Deliveries, returns and transfers on this day</h2>
                     </div>
                     <div class="c-scroll">
                         <table class="c-table stock-table" id="table-stock-movements">
@@ -224,13 +228,18 @@
                 <!-- MODE 3: Count (safe room audit) -->
                 <section id="mode-audit" class="stock-mode-container c-panel" style="display:none;" aria-labelledby="stock-audit-h">
                     <div class="c-panel-head">
-                        <h2 id="stock-audit-h">Count in the safe room</h2>
-                        <div class="c-actions">
-                            <button type="button" class="c-btn sm" id="btn-export-audit" onclick="exportAuditCSV()">{% icon "download" %} Export count</button>
-                            <button type="button" class="c-btn sm" onclick="exportUnregistered()">{% icon "download" %} Export not registered</button>
+                        <h2 id="stock-audit-h">Counted in the safe room</h2>
+                    </div>
+                    <div class="stock-count-top">
+                        <p class="stock-audit-summary" id="audit-summary">Counted 0. On ITMS 0. Not registered 0. Difference 0.</p>
+                        <div class="stock-count-set" data-cap="stock.edit">
+                            <label class="c-field">
+                                <span>Counted by hand</span>
+                                <input type="number" id="audit-manual-count" class="c-input tnum" inputmode="numeric" placeholder="Number of plates" aria-label="Number of plates counted by hand">
+                            </label>
+                            <button type="button" class="c-btn" onclick="setManualAuditCount()">Save count</button>
                         </div>
                     </div>
-                    <p class="stock-audit-summary" id="audit-summary">Counted 0. On ITMS 0. Not registered 0. Difference 0.</p>
                     <div class="c-scroll">
                         <table class="c-table stock-table" id="table-stock-audit">
                             <thead>
@@ -238,13 +247,6 @@
                             </thead>
                             <tbody><tr><td colspan="6" class="stock-empty">Loading...</td></tr></tbody>
                         </table>
-                    </div>
-                    <div class="stock-panel-foot stock-count-set">
-                        <label class="c-field">
-                            <span>Counted by hand</span>
-                            <input type="number" id="audit-manual-count" class="c-input tnum" placeholder="Number of plates" aria-label="Number of plates counted by hand">
-                        </label>
-                        <button type="button" class="c-btn" onclick="setManualAuditCount()">Save count</button>
                     </div>
                 </section>
 
@@ -254,26 +256,44 @@
                         <h2 id="stock-ledger-h">Day ledger</h2>
                         <div class="c-actions">
                             <button type="button" class="c-btn sm" onclick="refreshStockLedger()">{% icon "refresh" %} Refresh</button>
-                            <button type="button" class="c-btn sm" id="btn-export-ledger" onclick="exportStockCSV()">{% icon "download" %} Export</button>
                             <button type="button" class="c-btn sm primary" id="btn-open-edit-ledger" onclick="openEditLedgerModal()" title="Edit opening, targets, overrides and notes (O)">{% icon "edit" %} Edit ledger <kbd>O</kbd></button>
                         </div>
                     </div>
-                    <div class="c-scroll">
-                        <table class="c-table stock-table" id="table-stock-ledger">
+                    <!-- The numbers that matter: book balance against the physical count. -->
+                    <div class="stock-ledger-key" aria-live="polite">
+                        <div class="stock-kv is-main" id="stock-ledger-closing-box">
+                            <span class="stock-kv-label">Closing balance</span>
+                            <strong class="tnum" id="stock-ledger-closing">-</strong>
+                            <span class="stock-kv-note" id="stock-ledger-closing-note">What the books say is in the safe room</span>
+                        </div>
+                        <div class="stock-kv">
+                            <span class="stock-kv-label">Counted in the safe room</span>
+                            <strong class="tnum" id="stock-ledger-counted">-</strong>
+                            <span class="stock-kv-note">Set on the Count tab</span>
+                        </div>
+                        <div class="stock-kv" id="stock-ledger-diff-box">
+                            <span class="stock-kv-label">Difference from the count</span>
+                            <strong class="tnum" id="stock-ledger-diff">-</strong>
+                            <span class="stock-kv-note" id="stock-ledger-diff-note">Count minus closing balance</span>
+                        </div>
+                    </div>
+                    <div class="stock-ledger-wrap">
+                        <table class="c-table stock-table stock-ledger-table" id="table-stock-ledger">
                             <thead>
-                                <tr><th scope="col">Line</th><th scope="col" class="num">PMO yellow</th><th scope="col" class="num">PSV white</th><th scope="col" class="num">Total</th><th scope="col">Notes</th></tr>
+                                <tr><th scope="col">Line</th><th scope="col" class="num">PMO yellow</th><th scope="col" class="num">PSV white</th><th scope="col" class="num">Total</th></tr>
                             </thead>
-                            <tbody><tr><td colspan="5" class="stock-empty">Loading...</td></tr></tbody>
+                            <tbody><tr><td colspan="4" class="stock-empty">Loading...</td></tr></tbody>
                         </table>
                     </div>
                 </section>
             </div>
 
-            <!-- PLATE DETAILS (inspector). On phones it opens as a sheet. -->
+            <!-- PLATE DETAILS (inspector). Shown only after a plate is scanned or tapped;
+                 beside the lists on wide screens, as a bottom sheet on phones and tablets. -->
             <aside class="stock-inspector" id="stock-inspector-card" aria-labelledby="stock-ins-h">
                 <div class="stock-ins-head">
                     <h2 id="stock-ins-h">Plate details</h2>
-                    <button type="button" class="c-btn sm stock-ins-close" id="btn-close-stock-inspector" onclick="closeStockMobileInspector()">{% icon "no" %} Close</button>
+                    <button type="button" class="c-btn sm stock-ins-close" id="btn-close-stock-inspector" onclick="closeStockMobileInspector()" aria-label="Close plate details">{% icon "no" %} Close</button>
                 </div>
                 <p class="stock-ins-empty muted" id="ins-empty">Scan a plate, or tap one in a list, to see its kit, order and dispatch record.</p>
 

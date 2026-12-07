@@ -980,9 +980,6 @@ window.populateAllShiftDropdowns = function(dates, activeShift) {
 window.setGlobalShiftDate = async function(targetVal) {
     if (!targetVal) return;
     try {
-        if (typeof showToast === "function") {
-            showToast("Loading the day…", "info");
-        }
         const csrf = typeof getCsrfToken === "function" ? getCsrfToken() : "";
         const res = await fetch("/api/settings/shift-date/", {
             method: "POST",
@@ -994,9 +991,11 @@ window.setGlobalShiftDate = async function(targetVal) {
         });
         const data = await res.json();
         if (data.success && data.active_shift) {
+            const previousDay = window.activeShiftDateInfo && (window.activeShiftDateInfo.suffix || window.activeShiftDateInfo.date);
             window.activeShiftDateInfo = data.active_shift;
             syncAllDateSelectorsUI(data.active_shift);
-            if (typeof showToast === "function") {
+            const dayChanged = previousDay !== (data.active_shift.suffix || data.active_shift.date);
+            if (dayChanged && typeof showToast === "function") {
                 showToast(`Working day: ${data.active_shift.formatted_date || data.active_shift.display}`, "success");
             }
 

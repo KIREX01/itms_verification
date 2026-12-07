@@ -208,6 +208,8 @@ function cycleStockMode() {
 function setStockMode(mode) {
     if (!STOCK_MODES.includes(mode)) mode = 'dispatch';
     currentStockMode = mode;
+    const pane = document.getElementById('pane-stock');
+    if (pane) pane.dataset.stockMode = mode;
 
     // Update Nav Buttons
     STOCK_MODES.forEach(m => {
@@ -377,7 +379,7 @@ async function handleUniversalScan(rawVal) {
     if (currentStockMode === 'dispatch') {
         await submitDispatch([val]);
     } else if (currentStockMode === 'movements') {
-        // Deliveries, returns and transfers collect in the Add plates list; the black button records them.
+        // Deliveries, returns and transfers collect in the Add plates list; the main button records them.
         const area = document.getElementById('stock-paste-area');
         if (area) {
             area.value = (area.value.trim() ? area.value.trim() + '\n' : '') + val;
@@ -409,7 +411,8 @@ function openStockMobileInspector() {
 function closeStockMobileInspector() {
     const card = document.getElementById('stock-inspector-card');
     if (card) {
-        card.classList.remove('mobile-show');
+        // Hides the sheet on phones and the side panel on wide screens; the lists take the room back.
+        card.classList.remove('mobile-show', 'has-plate');
     }
 }
 
@@ -432,6 +435,8 @@ function showStockInspectorShell(cleanPlate) {
     const tags = document.getElementById('ins-tags');
     const desc = document.getElementById('ins-desc');
     const empty = document.getElementById('ins-empty');
+    const card = document.getElementById('stock-inspector-card');
+    if (card) card.classList.add('has-plate');
     if (hero) hero.hidden = false;
     if (tags) tags.hidden = false;
     if (desc) desc.hidden = false;
@@ -868,6 +873,16 @@ const STOCK_PARTNER_COPY = {
     TRANSFER_OUT: ['To bond', 'For example: Jinja bond', 'Waybill number', 'Waybill number'],
 };
 
+// Heading and one-line help for the box, by job.
+const STOCK_ADD_HEADINGS = {
+    DISPATCH: ['Dispatch to the line', 'Scan each box as it leaves the safe room, or paste a list.'],
+    DELIVERY: ['Record a delivery', 'Scan or paste the plates, then record them.'],
+    RETURN: ['Record a line return', 'Scan or paste the plates that came back from the line.'],
+    TRANSFER_IN: ['Record a bond transfer in', 'Scan or paste the plates, then record them.'],
+    TRANSFER_OUT: ['Record a bond transfer out', 'Scan or paste the plates, then record them.'],
+    AUDIT: ['Count in the safe room', 'Scan every box on the shelves, or paste the list. Each scan is saved at once.'],
+};
+
 // Movement chosen in the Add plates box: DISPATCH, DELIVERY, RETURN, TRANSFER_IN, TRANSFER_OUT or AUDIT.
 function onPasteMovementTypeChange(val, fromMode = false) {
     stockAddMovement = val || 'DISPATCH';
@@ -894,6 +909,9 @@ function onPasteMovementTypeChange(val, fromMode = false) {
     if (checkBtn) checkBtn.style.display = stockAddMovement === 'DISPATCH' ? '' : 'none';
 
     setTextSafe('stock-scan-hint', isMovement ? 'Added to the list below.' : 'Recorded as soon as you press Enter.');
+    const head = STOCK_ADD_HEADINGS[stockAddMovement] || STOCK_ADD_HEADINGS.DISPATCH;
+    setTextSafe('stock-add-h', head[0]);
+    setTextSafe('stock-add-lead', head[1]);
 
     if (!fromMode) {
         const target = stockModeForMovement(stockAddMovement);
@@ -1502,6 +1520,42 @@ function exportCategoryFromStock(category) {
 // Data Fetching & Rendering
 // -----------------------------------------------------------------------------
 
+const STOCK_LIST_TABLES = [['#table-stock-dispatch', 7], ['#table-stock-movements', 7], ['#table-stock-audit', 6]];
+
+// One empty-state row; the table drops its column widths so the message fits a phone.
+function stockSetEmpty(selector, cols, html) {
+    const table = document.querySelector(selector);
+    const tb = table ? table.querySelector('tbody') : null;
+    if (!tb) return;
+    table.classList.add('is-empty');
+    tb.innerHTML = `<tr><td colspan="${cols}" class="stock-empty">${html}</td></tr>`;
+}
+
+function stockEmptyHtml(title, detail = '') {
+    return `<span class="stock-empty-title">${escapeHtml(title)}</span>${detail ? `<span class="stock-empty-detail">${escapeHtml(detail)}</span>` : ''}`;
+}
+
+function stockMarkFilled(selector) {
+    const table = document.querySelector(selector);
+    if (table) table.classList.remove('is-empty');
+}
+
+// The lists could not load: say why in plain words instead of the server's text.
+function stockShowListProblem(error) {
+    const raw = String(error || '');
+    let html;
+    if (/connect|credential|log ?in|sign ?in|ITMS account|not connected/i.test(raw)) {
+        const canOpenOrders = typeof navTabAllowed === 'function' ? navTabAllowed(2) : true;
+        html = canOpenOrders
+            ? stockEmptyHtml("ITMS is not connected, so stock can't be checked.", 'Connect the ITMS account in ITMS orders, then come back to this screen.')
+                + `<button type="button" class="c-btn sm stock-empty-btn" onclick="switchNavTab(2)">${typeof icon === 'function' ? icon('orders') : ''} Open ITMS orders</button>`
+            : stockEmptyHtml("ITMS is not connected, so stock can't be checked.", 'Ask your team leader to connect the ITMS account.');
+    } else {
+        html = stockEmptyHtml('This list could not be loaded right now.', 'Press Refresh to try again.');
+    }
+    STOCK_LIST_TABLES.forEach(([sel, cols]) => stockSetEmpty(sel, cols, html));
+}
+
 async function refreshStockTab() {
     const btn = document.getElementById('btn-refresh-stock-tab');
     const spinner = document.getElementById('btn-refresh-stock-spinner');
@@ -1557,11 +1611,7 @@ async function fetchStockDetails() {
             renderMovementsTable(data.movements);
             renderAuditsTable(data.audits);
         } else {
-            const msg = escapeHtml(stockPlain(data.error || 'Could not load this list.')).replace(/Tab 2/g, 'ITMS orders');
-            [['#table-stock-dispatch', 7], ['#table-stock-movements', 7], ['#table-stock-audit', 6]].forEach(([sel, cols]) => {
-                const tb = document.querySelector(`${sel} tbody`);
-                if (tb) tb.innerHTML = `<tr><td colspan="${cols}" class="stock-empty">${msg}</td></tr>`;
-            });
+            stockShowListProblem(data.error);
         }
     } catch (e) {
         console.error('fetchStockDetails error:', e);
@@ -1639,19 +1689,33 @@ function updateDashboard(recon) {
         stripEl.innerHTML = stripHtml;
     }
 
-    // Ledger Table rows
+    // Ledger: the key numbers first, then one row per line (stacked on phones).
+    const closing = Number(tot.closing_stock || 0);
+    setTextSafe('stock-ledger-closing', closing.toLocaleString());
+    setTextSafe('stock-ledger-counted', Number(physCount || 0).toLocaleString());
+    setTextSafe('stock-ledger-diff', variance > 0 ? `+${variance.toLocaleString()}` : (variance < 0 ? `−${Math.abs(variance).toLocaleString()}` : '0'));
+    const closingBox = document.getElementById('stock-ledger-closing-box');
+    if (closingBox) closingBox.classList.toggle('is-bad', closing < 0);
+    setTextSafe('stock-ledger-closing-note', closing < 0 ? 'Shortfall: record the missing deliveries' : 'What the books say is in the safe room');
+    const diffBox = document.getElementById('stock-ledger-diff-box');
+    if (diffBox) diffBox.classList.toggle('is-bad', variance !== 0);
+    setTextSafe('stock-ledger-diff-note', variance === 0 ? 'Count matches the books' : (variance > 0 ? 'More counted than the books show' : 'Fewer counted than the books show'));
+
     const tbody = document.querySelector('#table-stock-ledger tbody');
     if (tbody && recon.report_table && recon.report_table.rows) {
         tbody.innerHTML = '';
         recon.report_table.rows.forEach(row => {
             const tr = document.createElement('tr');
-            const num = v => `<td class="num tnum${Number(v) < 0 ? ' bad' : ''}">${escapeHtml(v)}</td>`;
+            const label = stockLedgerText(row.metric);
+            const note = row.note ? stockLedgerText(row.note) : '';
+            const isClosing = /closing/i.test(String(row.metric || ''));
+            if (isClosing) tr.className = 'stock-ledger-key-row';
+            const num = (v, lbl, extra = '') => `<td class="num tnum${extra}${Number(v) < 0 ? ' bad' : ''}" data-label="${lbl}">${escapeHtml(v)}</td>`;
             tr.innerHTML = `
-                <td class="stock-ledger-metric">${escapeHtml(stockPlain(row.metric))}</td>
-                ${num(row.pmo)}
-                ${num(row.psv)}
-                <td class="num tnum stock-ledger-total${Number(row.total) < 0 ? ' bad' : ''}">${escapeHtml(row.total)}</td>
-                <td class="muted">${escapeHtml(stockPlain(row.note || '-'))}</td>
+                <td class="stock-ledger-metric"${note ? ` title="${escapeHtml(note)}"` : ''}>${escapeHtml(label)}${note ? `<span class="stock-ledger-note">${escapeHtml(note)}</span>` : ''}</td>
+                ${num(row.pmo, 'PMO yellow')}
+                ${num(row.psv, 'PSV white')}
+                ${num(row.total, 'Total', ' stock-ledger-total')}
             `;
             tbody.appendChild(tr);
         });
@@ -1662,6 +1726,19 @@ function updateDashboard(recon) {
     if (dispSummary) {
         dispSummary.innerText = `Taken to the line today: ${tot.dispatched || 0}`;
     }
+}
+
+// Ledger wording from the server ("Bond transfer IN", "Kits Received", "perfomance") in plain sentence case.
+const STOCK_KEEP_UPPER = new Set(['PMO', 'PSV', 'ITMS', 'GPS', 'CSV']);
+function stockLedgerText(text) {
+    const t = stockPlain(text).replace(/perfomance/gi, 'performance');
+    let first = true;
+    return t.replace(/[A-Za-z][A-Za-z']*/g, w => {
+        const up = w.toUpperCase();
+        let out = STOCK_KEEP_UPPER.has(up) ? up : w.toLowerCase();
+        if (first) { out = out.charAt(0).toUpperCase() + out.slice(1); first = false; }
+        return out;
+    });
 }
 
 let cachedDispatchesList = [];
@@ -1688,9 +1765,11 @@ function applyDispatchFilter() {
     tbody.innerHTML = '';
 
     if (!cachedDispatchesList || cachedDispatchesList.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="stock-empty">Nothing taken to the line yet on this day. Add plates above to start.</td></tr>';
+        const canAdd = typeof hasCap === 'function' ? hasCap('stock.scan', 'stock.edit') : true;
+        stockSetEmpty('#table-stock-dispatch', 7, stockEmptyHtml('Nothing taken to the line yet on this day.', canAdd ? 'Scan or paste plates above to dispatch them.' : ''));
         return;
     }
+    stockMarkFilled('#table-stock-dispatch');
 
     const filtered = cachedDispatchesList.filter(d => {
         const isBlocked = d.status_code === 'NOT_ON_STOCK' || (d.status_label || '').includes('NOT ON STOCK') || (d.badge_class || '').includes('badge-red');
@@ -1702,7 +1781,7 @@ function applyDispatchFilter() {
     });
 
     if (filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="stock-empty">No plates in this group.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="stock-empty"><span class="stock-empty-title">No plates in this group.</span></td></tr>';
         return;
     }
 
@@ -1757,9 +1836,10 @@ function renderMovementsTable(movements) {
     tbody.innerHTML = '';
 
     if (!movements || movements.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="stock-empty">No deliveries, returns or transfers on this day.</td></tr>';
+        stockSetEmpty('#table-stock-movements', 7, stockEmptyHtml('No deliveries, returns or transfers on this day.'));
         return;
     }
+    stockMarkFilled('#table-stock-movements');
 
     movements.forEach((m, idx) => {
         const tr = document.createElement('tr');
@@ -1792,9 +1872,11 @@ function renderAuditsTable(audits) {
     tbody.innerHTML = '';
 
     if (!audits || audits.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="stock-empty">No plates counted on this day yet. Choose Count in the safe room above and scan.</td></tr>';
+        const canAdd = typeof hasCap === 'function' ? hasCap('stock.scan', 'stock.edit') : true;
+        stockSetEmpty('#table-stock-audit', 6, stockEmptyHtml('No plates counted on this day yet.', canAdd ? 'Scan or paste the boxes in the safe room above.' : ''));
         return;
     }
+    stockMarkFilled('#table-stock-audit');
 
     audits.forEach((a, idx) => {
         const tr = document.createElement('tr');
@@ -1894,6 +1976,25 @@ function stockToday() {
         void refreshStockLedger();
     }
 }
+
+/**
+ * Opening the Plate stock screen: load the stock for the working day already chosen in the day bar,
+ * quietly. (It used to reset the working day to today on every visit.)
+ */
+async function loadStockForWorkingDay() {
+    if (typeof workingDaySuffix === 'function') {
+        const sfx = workingDaySuffix();
+        if (sfx) currentStockDateSuffix = sfx;
+    }
+    try {
+        await refreshStockLedger();
+        if (typeof fetchStockDetails === 'function') await fetchStockDetails();
+        if (typeof checkShiftBlockedPlates === 'function') await checkShiftBlockedPlates(true, false);
+    } catch (e) {
+        console.warn('Plate stock load:', e);
+    }
+}
+window.loadStockForWorkingDay = loadStockForWorkingDay;
 
 function updateStockActiveShiftDisplay(activeShift) {
     if (!activeShift) return;
@@ -2234,6 +2335,8 @@ async function submitEditLedger() {
 // -----------------------------------------------------------------------------
 
 function openEmailStockReportModal() {
+    const menu = document.getElementById('stock-export-dropdown');
+    if (menu) menu.style.display = 'none';
     const dateInput = document.getElementById('email-stock-date');
     if (dateInput) {
         dateInput.value = currentStockDateSuffix || '';

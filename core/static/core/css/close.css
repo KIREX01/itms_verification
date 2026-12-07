@@ -268,7 +268,7 @@ body.close-ui ::-webkit-scrollbar-thumb:hover { background: var(--c-faint); }
 .c-panel-head h2, .c-panel-head h3 { margin: 0; font-size: 17px; font-weight: 650; }
 .c-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 .c-table th, .c-table td { text-align: left; padding: 11px 18px; border-bottom: 1px solid var(--c-line-soft); }
-.c-table thead th { background: var(--c-surface-tint); font-size: 12px; font-weight: 600; text-transform: uppercase;
+.c-table thead th { background: var(--c-surface-tint); font-size: 12px; font-weight: 600; 
                     letter-spacing: 0.04em; color: var(--c-muted); border-bottom: 1px solid var(--c-line); padding-top: 9px; padding-bottom: 9px; }
 .c-table tbody tr { transition: background-color var(--ease); }
 .c-scroll { overflow-x: auto; }
@@ -558,3 +558,7 @@ body.close-ui ::-webkit-scrollbar-thumb:hover { background: var(--c-faint); }
     .close-ui .day-bar { flex-wrap: wrap; }
     .close-ui .day-bar-activity { order: 10; flex-basis: 100%; max-width: none; margin-left: 0; }
 }
+
+/* Short labels on narrow screens (e.g. "Deliveries" for "Deliveries and transfers") */
+.short-label { display: none; }
+@media (max-width: 600px) { .long-label { display: none; } .short-label { display: inline; } }

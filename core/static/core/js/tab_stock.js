@@ -498,7 +498,7 @@ async function inspectPlate(plate, fallbackError = null) {
 
             const kit = data.kit_profile || {};
             setTextSafe('ins-kit-code', kit.kit_code || `IK-${cleanPlate}`);
-            setTextSafe('ins-warehouse', kit.warehouse || 'AGM Bonded Warehouse');
+            setTextSafe('ins-warehouse', kit.warehouse || (window.activeBond && (window.activeBond.name || window.activeBond.code)) || '—');
             const gpsText = (kit.gps_tracker && kit.gps_tracker !== '—')
                 ? kit.gps_tracker
                 : (kit.has_telematics ? '-' : 'Fetching from ITMS...');
@@ -2174,7 +2174,7 @@ async function submitEditLedger() {
 
     const payload = {
         target_date_suffix: (dateInput && dateInput.value.trim()) ? dateInput.value.trim() : (currentStockDateSuffix || ''),
-        storage_bond_name: (bondSelect && bondSelect.value) ? bondSelect.value : 'AGM / SPIRO',
+        storage_bond_name: (bondSelect && bondSelect.value) ? bondSelect.value : ((window.activeBond && (window.activeBond.name || window.activeBond.code)) || ''),
         opening_balance_pmo: optInt('edit-ledger-open-pmo'),
         opening_balance_psv: optInt('edit-ledger-open-psv'),
         kits_received_pmo: optInt('edit-ledger-recv-pmo'),

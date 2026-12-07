@@ -415,7 +415,7 @@
     <div class="c-sheet w-lg" role="dialog" aria-modal="true" aria-labelledby="modal-shift-reconcile-h">
         <header class="c-sheet-head">
             <h2 id="modal-shift-reconcile-h">Check the day's plates</h2>
-            <span class="badge" id="shift-modal-bond-badge">AGM Bond</span>
+            <span class="badge" id="shift-modal-bond-badge">{{ active_bond.code|default:"—" }}</span>
             <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-shift-reconcile')" aria-label="Close">{% icon "no" %}</button>
         </header>
         <div class="c-sheet-body">
@@ -504,7 +504,7 @@
             <div class="c-box">
                 <div class="c-box-head">
                     <span>Safe room now</span>
-                    <span class="badge" id="sync-kits-wh-name">AGM SPIRO</span>
+                    <span class="badge" id="sync-kits-wh-name">{{ active_bond.name|default:active_bond.code|default:"—" }}</span>
                 </div>
                 <div class="c-stats">
                     <div class="c-stat"><span class="n" id="sync-kits-val-total">...</span><span class="l">All plates</span></div>

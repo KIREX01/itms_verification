@@ -33,7 +33,7 @@
             <label class="itms-conn-bond">
                 <span class="muted">Bond</span>
                 <select id="itms-select-bond" class="c-select" onchange="onBondSelectionChanged()" aria-label="Bond (warehouse) to work in">
-                    <option value="AGM">AGM Bonded Warehouse (AGM)</option>
+                    {% if active_bond.code %}<option value="{{ active_bond.code }}" selected>{{ active_bond.name|default:active_bond.code }} ({{ active_bond.code }})</option>{% else %}<option value="">Loading bonds…</option>{% endif %}
                 </select>
             </label>
             <div class="c-actions itms-conn-actions">
@@ -49,7 +49,7 @@
         <section class="c-panel itms-view itms-signin" id="itms-view-connect" aria-labelledby="itms-signin-h">
             <div class="c-panel-head">
                 <h2 id="itms-signin-h"><span data-cap="itms.connect">Sign in to ITMS</span><span data-cap-missing="itms.connect">ITMS is not connected</span></h2>
-                <span class="muted itms-signin-bond">For <span id="itms-active-bond-badge">AGM Bonded Warehouse (AGM)</span></span>
+                <span class="muted itms-signin-bond">For <span id="itms-active-bond-badge">{{ active_bond.name|default:active_bond.code|default:"No bond selected" }}</span></span>
             </div>
             <div class="itms-signin-body" data-cap="itms.connect">
                 <p class="muted itms-signin-note">Use your ITMS portal account. Only orders from the bond above are shown, so other bonds never mix into your counts.</p>

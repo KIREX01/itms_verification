@@ -4,6 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="active-bond" content="{{ active_bond.name|default:active_bond.code|default:'' }}">
     <meta name="csrf-token" content="{{ csrf_token }}">
     <meta name="shift-suffix" content="{{ active_shift_suffix|default:'' }}">
     <meta name="shift-date" content="{{ active_shift_date|default:'' }}">
@@ -347,7 +348,7 @@
                 </div>
                 <div class="order-tags">
                     <span class="badge badge-primary" id="m-order-stage-badge">Step 1</span>
-                    <span class="badge badge-secondary" id="m-order-warehouse-badge">AGM Bond</span>
+                    <span class="badge badge-secondary" id="m-order-warehouse-badge">—</span>
                 </div>
 
                 <section class="order-step" aria-labelledby="m-order-step1-title">

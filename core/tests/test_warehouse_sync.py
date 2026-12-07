@@ -264,8 +264,13 @@ class MultiBondIsolationTests(TestCase):
         )
 
         # Eagles Team Leader whose OperatorProfile defaulted to AGM
+        from core.models import OperatorITMSSession
         tl = User.objects.create_user("eagles_tl", "eagles@kirex.online", "pw-Strong-123")
         OperatorProfile.objects.create(user=tl, active_facility="AGM", allowed_facilities=["EAGLES"])
+        OperatorITMSSession.objects.create(
+            user=tl, itms_email="eagles@kirex.online", is_authenticated=True,
+            cookies={"_identity-frontend": "dummy"}, active_bond_code="EAGLES",
+        )
         BondMembership.objects.create(user=tl, bond_code="EAGLES", role=Role.TEAM_LEADER, status=BondMembership.Status.ACTIVE)
         self.client.force_login(tl)
 
@@ -286,7 +291,7 @@ class MultiBondIsolationTests(TestCase):
         plates = [p["registration_number_detected"] for p in pairs_resp.json()["pairs"]]
         self.assertEqual(plates, ["UMA222BB"])
 
-        orders_resp = self.client.get("/api/itms/orders/explorer/?source=local&tab=active&date=ALL")
+        orders_resp = self.client.get(reverse("core:api_itms_orders_explorer"), {"source": "local", "tab": "active", "date": "ALL"})
         self.assertEqual(orders_resp.status_code, 200)
         order_nums = [o["order_number"] for o in orders_resp.json()["orders"]]
         self.assertEqual(order_nums, ["PO-EAG-001"])

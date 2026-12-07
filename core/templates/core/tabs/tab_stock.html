@@ -347,8 +347,7 @@
                 <label class="c-field">
                     <span>Bond</span>
                     <select id="edit-ledger-bond" class="c-select">
-                        <option value="AGM / SPIRO">AGM / SPIRO</option>
-                        <option value="SPIRO MAIN">SPIRO MAIN</option>
+                        {% if active_bond.code %}<option value="{{ active_bond.name|default:active_bond.code }}" selected>{{ active_bond.name|default:active_bond.code }}</option>{% else %}<option value="">Loading bonds…</option>{% endif %}
                     </select>
                 </label>
             </div>

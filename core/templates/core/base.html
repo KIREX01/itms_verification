@@ -45,6 +45,7 @@
     <link rel="stylesheet" href="{% static 'core/css/r_dialogs.css' %}?v=r2">
     <meta name="theme-color" content="#0E1013">
     <meta name="csrf-token" content="{{ csrf_token }}">
+    {% if active_bond.code %}<script>window.activeBond = { code: "{{ active_bond.code|escapejs }}", name: "{{ active_bond.name|default:active_bond.code|escapejs }}" };</script>{% endif %}
     <style>
         @media (min-width: 769px) {
             .mobile-filter-funnel-btn, .hide-desktop { display: none !important; }

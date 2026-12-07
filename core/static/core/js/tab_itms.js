@@ -106,19 +106,71 @@ async function fetchItmsStatus(force = false) {
             const btnAccount = document.getElementById("btn-sub-connect");
             if (btnAccount) btnAccount.innerText = st.authenticated ? "Change account" : "Sign in";
 
-            if (data.active_bond) {
-                const bondBadge = document.getElementById("itms-active-bond-badge");
-                if (bondBadge) bondBadge.innerText = `${data.active_bond.name} (${data.active_bond.code})`;
-                const sel = document.getElementById("itms-select-bond");
-                if (sel && sel.value !== data.active_bond.code) {
-                    sel.value = data.active_bond.code;
-                }
-            }
+            if (data.active_bond) applyActiveBond(data.active_bond, { refresh: true });
         }
     } catch (err) {
         console.warn("ITMS status fetch error:", err);
     }
 }
+
+/**
+ * The bond (warehouse) this person is working in. One place updates every bond label
+ * (ITMS, Settings, shift and kit-sync dialogs, the ledger's bond choice) and, when the bond
+ * actually changes, reloads every bond-scoped screen so nothing keeps showing the old bond.
+ */
+function applyActiveBond(bond, opts = {}) {
+    if (!bond || !bond.code) return;
+    const code = String(bond.code);
+    const name = String(bond.name || bond.code);
+    const previous = window.activeBond && window.activeBond.code;
+    window.activeBond = { code: code, name: name };
+
+    const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+    setText("itms-active-bond-badge", name === code ? code : `${name} (${code})`);
+    setText("settings-bond-badge", `Active: ${code}`);
+    setText("shift-modal-bond-badge", code);
+    setText("sync-kits-wh-name", name);
+
+    const sel = document.getElementById("itms-select-bond");
+    if (sel && sel.value !== code) {
+        if (![...sel.options].some(o => o.value === code)) {
+            const opt = document.createElement("option");
+            opt.value = code;
+            opt.textContent = name === code ? code : `${name} (${code})`;
+            sel.appendChild(opt);
+        }
+        sel.value = code;
+    }
+    const ledgerSel = document.getElementById("edit-ledger-bond");
+    if (ledgerSel) {
+        if (![...ledgerSel.options].some(o => o.value === name)) {
+            const opt = document.createElement("option");
+            opt.value = name;
+            opt.textContent = name;
+            ledgerSel.appendChild(opt);
+        }
+        ledgerSel.value = name;
+    }
+
+    window.dispatchEvent(new CustomEvent("activeBondChanged", { detail: window.activeBond }));
+    if (opts.refresh && previous && previous !== code) refreshBondScopedViews();
+}
+
+/** Reload every screen whose data depends on the bond. */
+function refreshBondScopedViews() {
+    const calls = [
+        () => typeof fetchStats === "function" && fetchStats(),
+        () => typeof fetchPairs === "function" && fetchPairs(),
+        () => typeof fetchItmsExplorerOrders === "function" && fetchItmsExplorerOrders(),
+        () => typeof refreshStockTab === "function" && refreshStockTab(),
+        () => typeof fetchReportTotals === "function" && fetchReportTotals(),
+        () => typeof fetchBatchesList === "function" && fetchBatchesList(),
+        () => typeof fetchHistoryEvents === "function" && fetchHistoryEvents(),
+    ];
+    calls.forEach(fn => { try { const r = fn(); if (r && typeof r.catch === "function") r.catch(err => console.warn("Bond refresh:", err)); } catch (err) { console.warn("Bond refresh:", err); } });
+}
+window.applyActiveBond = applyActiveBond;
+window.refreshBondScopedViews = refreshBondScopedViews;
 
 async function loadOperatingBonds(forceProbe = false) {
     if (forceProbe) {
@@ -141,10 +193,17 @@ async function loadOperatingBonds(forceProbe = false) {
                     sel.appendChild(opt);
                 });
             }
-            const bondBadge = document.getElementById("itms-active-bond-badge");
-            if (bondBadge && data.active_bond) {
-                bondBadge.innerText = `${data.active_bond.name} (${data.active_bond.code})`;
+            const ledgerSel = document.getElementById("edit-ledger-bond");
+            if (ledgerSel && data.warehouses.length) {
+                ledgerSel.innerHTML = "";
+                data.warehouses.forEach(w => {
+                    const opt = document.createElement("option");
+                    opt.value = w.name || w.code;
+                    opt.textContent = w.name || w.code;
+                    ledgerSel.appendChild(opt);
+                });
             }
+            if (data.active_bond) applyActiveBond(data.active_bond, { refresh: true });
         }
     } catch (err) {
         console.warn("Failed to load operating warehouses:", err);
@@ -167,15 +226,11 @@ async function onBondSelectionChanged() {
         const data = await res.json();
         if (data.success) {
             showToast(`Working bond set to ${code}.`, "info");
-            const bondBadge = document.getElementById("itms-active-bond-badge");
-            if (bondBadge && data.active_bond) {
-                bondBadge.innerText = `${data.active_bond.name} (${data.active_bond.code})`;
-            }
-            if (typeof appendConsoleLog === "function") {
-                appendConsoleLog(`Operating bond switched to ${data.active_bond.name} (${data.active_bond.code})`, "info");
-            }
-            if (typeof fetchStockReconciliation === "function") {
-                fetchStockReconciliation();
+            if (data.active_bond) {
+                applyActiveBond(data.active_bond, { refresh: true });
+                if (typeof appendConsoleLog === "function") {
+                    appendConsoleLog(`Now working in ${data.active_bond.name || data.active_bond.code} (${data.active_bond.code})`, "success");
+                }
             }
         } else {
             showToast(data.error || "Could not switch the bond.", "error");
@@ -210,7 +265,7 @@ async function submitItmsConnect() {
     }
 
     const selBond = document.getElementById("itms-select-bond");
-    let bondCode = selBond ? selBond.value : "AGM";
+    let bondCode = selBond ? selBond.value : "";
     let bondName = selBond && selBond.options[selBond.selectedIndex] ? selBond.options[selBond.selectedIndex].text.replace(/\s*\([^)]*\)$/, "").trim() : "";
 
     const btnModal = document.getElementById("btn-itms-connect");

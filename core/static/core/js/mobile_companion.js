@@ -1683,7 +1683,7 @@ function shareBlockedPlatesWhatsApp() {
     }
     const lines = [
         "*Stock transfer request*",
-        `Facility: AGM SPIRO`,
+        `Facility: ${(document.querySelector('meta[name="active-bond"]') || {}).content || "this bond"}`,
         `Shift: ${new Date().toLocaleDateString()}`,
         `Plates not on stock: ${blocked.length}`,
         "",
@@ -3620,7 +3620,7 @@ async function lookupMobileOrder(targetQuery) {
         if (plateEl) plateEl.innerText = o.registration_number || "NO PLATE";
         if (numLabel) numLabel.innerText = `Order ${o.order_number || query}`;
         if (vinLabel) vinLabel.innerText = `VIN ${o.vin || "---"}`;
-        if (whBadge) whBadge.innerText = o.warehouse_name || "AGM Bond";
+        if (whBadge) whBadge.innerText = o.warehouse_name || "—";
 
         if (stageBadge) {
             const rawStage = data.stage || o.status || "STAGE_1";

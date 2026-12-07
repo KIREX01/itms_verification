@@ -83,7 +83,17 @@ def mobile_companion_view(request: HttpRequest) -> HttpResponse:
         "device_type": device_type,
         "is_cloud_sync": is_cloud,
         "server_host": request.get_host(),
+        "active_bond": _active_bond_for(request.user),
     })
+
+
+def _active_bond_for(user):
+    """The person's active bond {code, name} (same source as the dashboard), or {} if it cannot be resolved."""
+    try:
+        from core.services import bond_service
+        return bond_service.get_user_active_bond(user) or {}
+    except Exception:
+        return {}
 
 
 @require_GET

@@ -1,145 +1,217 @@
 {% extends "backoffice/base.html" %}
-{% load close_ui %}
-{% block title %}{{ person.username }}{% endblock %}
+{% load close_ui bo_text %}
+{% block title %}{{ person.get_full_name|default:person.username }}{% endblock %}
 {% block content %}
-<div class="bo-head">
-    <div><h1>{{ person.get_full_name|default:person.username }}</h1>
-        <p>{{ person.username }} · {{ person.email }} ·
+<a class="bo-back" href="{% url 'backoffice:people_list' %}">{% icon "chevron-left" %}People</a>
+
+<header class="bo-person-head">
+    <span class="bo-avatar" aria-hidden="true">{{ person.username|slice:":2"|upper }}</span>
+    <div class="who">
+        <h1>{{ person.get_full_name|default:person.username }}</h1>
+        <p>{{ person.username }}{% if person.email %} · {{ person.email }}{% endif %}</p>
+        <div class="bo-chips">
             <span class="pill {% if state.status == 'ACTIVE' %}ok{% elif state.status == 'SUSPENDED' %}warn{% else %}danger{% endif %}">{{ state.get_status_display }}</span>
             {% if person.is_superuser %}<span class="pill warn">Administrator</span>{% endif %}
-            {% for g in person.groups.all %}<a class="pill" href="{% url 'backoffice:roles' %}">{{ g.name }}</a>{% endfor %}</p></div>
-    <a class="bo-btn" href="{% url 'backoffice:people_list' %}">{% icon "chevron-left" %}People</a>
-</div>
+            {% for r in role_panel.roles %}{% if r.on %}<span class="pill">{{ r.label }}</span>{% endif %}{% endfor %}
+            {% for b in role_panel.bonds %}<span class="pill muted">{{ b.bond }}</span>{% endfor %}
+            {% if signin_locked %}<span class="pill danger">Sign-in locked</span>{% endif %}
+        </div>
+    </div>
+</header>
 
-{% if state.status != 'ACTIVE' and state.reason %}<div class="bo-msg {% if state.status == 'BURNED' %}error{% else %}warning{% endif %}">{{ state.get_status_display }}: {{ state.reason }} ({{ state.changed_at|date:"Y-m-d H:i" }})</div>{% endif %}
+{% if state.status != 'ACTIVE' and state.reason %}<div class="bo-msg {% if state.status == 'BURNED' %}error{% else %}warning{% endif %}">{{ state.get_status_display }}: {{ state.reason }} ({{ state.changed_at|date:"j M Y, H:i" }})</div>{% endif %}
 {% for w in warnings %}<div class="bo-msg warning">{% icon "alert" %}<span>{{ w }}</span></div>{% endfor %}
 
-<div class="bo-two">
-<div class="bo-card">
-    <h2>Roles</h2>
-    <form method="post" class="role-row">{% csrf_token %}
-        <input type="hidden" name="action" value="set_person_roles">
-        <div class="role-switch">{% for r in role_panel.roles %}
-            <label><input type="checkbox" name="roles" value="{{ r.value }}" {% if r.on %}checked{% endif %} {% if state.status == 'BURNED' %}disabled{% endif %}><span>{{ r.label }}</span></label>{% endfor %}
-        </div>
-        {% if state.status != 'BURNED' %}<div class="bo-inline" style="margin-top:10px;">{% include "backoffice/_confirm.html" %}<button class="bo-btn primary small">Save roles</button></div>{% endif %}
-    </form>
+<nav class="bo-tabs-inline" role="tablist" aria-label="Sections">
+    <a href="#access" role="tab" data-tab="access">Access</a>
+    <a href="#signins" role="tab" data-tab="signins">Sign-ins and devices{% if signin_locked %} <span class="bo-dot-bad" aria-label="locked"></span>{% endif %}</a>
+    {% if not person.is_superuser or person.pk != request.user.pk %}<a href="#account" role="tab" data-tab="account">Account</a>{% endif %}
+    <a href="#history" role="tab" data-tab="history">History</a>
+</nav>
 
-    <h2 style="margin-top:16px;">Bonds</h2>
-    <p class="bo-muted" style="margin-top:0;">From their ITMS account{% if role_panel.itms_bonds %}: {{ role_panel.itms_bonds|join:", " }}{% else %} (not connected yet){% endif %}. Updated on every ITMS sync.</p>
-    {% for b in role_panel.bonds %}
-    <div class="role-row" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-        <div><strong>{{ b.name }}</strong> <span class="bo-muted">({{ b.bond }})</span>
-            {% if b.itms %}<span class="pill ok">ITMS</span>{% endif %}{% if b.manual %}<span class="pill">added by you</span>{% endif %}
-            <div class="bo-muted">{{ b.roles|join:", " }}</div></div>
-        {% if b.manual and state.status != 'BURNED' %}
-        <details class="bo-confirm"><summary>Remove</summary>
-            <form method="post" class="bo-inline" style="margin-top:6px;">{% csrf_token %}<input type="hidden" name="action" value="remove_manual_bond"><input type="hidden" name="bond_code" value="{{ b.bond }}">
-            {% include "backoffice/_confirm.html" %}<button class="bo-btn danger small">Remove</button></form></details>{% endif %}
-    </div>
-    {% empty %}<p class="bo-muted">{% if role_panel.has_roles %}No bonds yet: they appear when the person connects ITMS.{% else %}Assign a role first.{% endif %}</p>{% endfor %}
-    {% if state.status != 'BURNED' and role_panel.has_roles %}
-    <form method="post" class="role-row">{% csrf_token %}<input type="hidden" name="action" value="add_manual_bond">
-        <div class="bo-field" style="margin-bottom:8px;"><label>Add a bond by hand (e.g. Helpers without ITMS)</label>
-            <select name="bond_code" required><option value="">Choose a bond…</option>{% for code, name in bonds %}<option value="{{ code }}">{{ name }} ({{ code }})</option>{% endfor %}</select></div>
-        <div class="bo-inline">{% include "backoffice/_confirm.html" %}<button class="bo-btn small">Add bond</button></div>
-    </form>
-    {% endif %}
-    <p class="bo-muted" style="margin-bottom:0;">Effective now at {{ effective.active_bond|default:"—" }}: {{ effective.capabilities|join:", "|default:"nothing" }}</p>
-</div>
-
-<div class="bo-card">
-    <h2>Company email</h2>
-    {% if company %}
-        <dl class="bo-kv"><dt>Email</dt><dd>{{ company.email }}</dd>
-            <dt>Status</dt><dd><span class="pill {% if company.status == 'VERIFIED' %}ok{% else %}danger{% endif %}">{{ company.get_status_display }}</span> via {{ company.get_verified_via_display|default:"—" }}</dd>
-            <dt>Last seen in ITMS</dt><dd>{{ company.last_itms_seen_at|date:"Y-m-d H:i"|default:"never" }}</dd>
-            <dt>ITMS bonds</dt><dd>{% for a in itms_access %}<span class="pill {% if a.active %}ok{% else %}muted{% endif %}">{{ a.bond_code }}</span>{% empty %}<span class="bo-muted">not synced yet</span>{% endfor %}</dd></dl>
-    {% else %}<p class="bo-muted">No company email attached.</p>{% endif %}
-    {% if state.status != 'BURNED' %}
-    <form method="post" class="bo-inline" style="margin-top:12px;">{% csrf_token %}<input type="hidden" name="action" value="attach_company_email">
-        <div class="bo-field"><label>{% if company %}Replace with{% else %}Attach{% endif %}</label><input type="email" name="company_email" required placeholder="name@itms-ug.com"></div>
-        {% include "backoffice/_confirm.html" %}<button class="bo-btn">Save</button></form>
-    {% if company and company.status == 'VERIFIED' %}
-    <details class="bo-confirm" style="margin-top:10px;"><summary>Revoke company email</summary>
-        <form method="post" class="bo-inline" style="margin-top:8px;">{% csrf_token %}<input type="hidden" name="action" value="revoke_company_email">
-            {% include "backoffice/_confirm.html" %}<button class="bo-btn danger small">Revoke</button></form></details>
-    {% endif %}{% endif %}
-</div>
-</div>
-
-{% if not person.is_superuser or person.pk != request.user.pk %}
-<div class="bo-card danger">
-    <h2>Account standing</h2>
-    {% if state.status == 'BURNED' %}
-        <p>This account is burned. It can never be reinstated, and its emails can never be used again.</p>
-    {% else %}
+{# ---------------- Access ---------------- #}
+<section class="bo-tabpanel" id="access" role="tabpanel">
     <div class="bo-two">
-        <div>
-            {% if state.status == 'ACTIVE' %}
-            <form method="post" class="bo-inline">{% csrf_token %}<input type="hidden" name="action" value="suspend">
-                {% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
-                <button class="bo-btn danger">Suspend now</button></form>
-            <p class="bo-muted">Signs them out everywhere immediately. Reversible.</p>
-            <form method="post" class="bo-inline" style="margin-top:10px;">{% csrf_token %}<input type="hidden" name="action" value="force_logout">
-                {% include "backoffice/_confirm.html" %}<button class="bo-btn">Sign out all sessions</button></form>
-            {% else %}
-            <form method="post" class="bo-inline">{% csrf_token %}<input type="hidden" name="action" value="reinstate">
-                {% include "backoffice/_confirm.html" %}<button class="bo-btn ok">Reinstate</button></form>
+        <div class="bo-card">
+            <h2>Roles</h2>
+            <form method="post">{% csrf_token %}
+                <input type="hidden" name="action" value="set_person_roles">
+                <div class="role-switch">{% for r in role_panel.roles %}
+                    <label><input type="checkbox" name="roles" value="{{ r.value }}" {% if r.on %}checked{% endif %} {% if state.status == 'BURNED' %}disabled{% endif %}><span>{{ r.label }}</span></label>{% endfor %}
+                </div>
+                {% if state.status != 'BURNED' %}<div class="bo-inline bo-form-foot">{% include "backoffice/_confirm.html" %}<button class="bo-btn primary small">Save roles</button></div>{% endif %}
+            </form>
+            <p class="bo-muted bo-can">At {{ effective.active_bond|default:"their bond" }} they can {{ effective.capabilities|capability_words }}.</p>
+        </div>
+
+        <div class="bo-card">
+            <h2>Bonds</h2>
+            <p class="bo-muted bo-note">From their ITMS account{% if role_panel.itms_bonds %}: {{ role_panel.itms_bonds|join:", " }}{% else %} (not connected yet){% endif %}. Updated on every ITMS sync.</p>
+            <ul class="bo-rows">
+            {% for b in role_panel.bonds %}
+                <li>
+                    <div><strong>{{ b.name }}</strong> <span class="bo-muted">{{ b.bond }}</span>
+                        {% if b.itms %}<span class="pill ok">ITMS</span>{% endif %}{% if b.manual %}<span class="pill">Added by you</span>{% endif %}
+                        <div class="bo-muted">{{ b.roles|join:", " }}</div></div>
+                    {% if b.manual and state.status != 'BURNED' %}
+                    <details class="bo-confirm"><summary>Remove</summary>
+                        <form method="post" class="bo-inline">{% csrf_token %}<input type="hidden" name="action" value="remove_manual_bond"><input type="hidden" name="bond_code" value="{{ b.bond }}">
+                        {% include "backoffice/_confirm.html" %}<button class="bo-btn danger small">Remove bond</button></form></details>{% endif %}
+                </li>
+            {% empty %}<li class="bo-muted">{% if role_panel.has_roles %}No bonds yet: they appear when the person connects ITMS.{% else %}Give them a role first.{% endif %}</li>{% endfor %}
+            </ul>
+            {% if state.status != 'BURNED' and role_panel.has_roles %}
+            <details class="bo-confirm bo-add"><summary>{% icon "add" %}Add a bond by hand</summary>
+                <form method="post">{% csrf_token %}<input type="hidden" name="action" value="add_manual_bond">
+                    <div class="bo-field"><label>Bond (for Helpers without ITMS)</label>
+                        <select name="bond_code" required><option value="">Choose a bond…</option>{% for code, name in bonds %}<option value="{{ code }}">{{ name }} ({{ code }})</option>{% endfor %}</select></div>
+                    <div class="bo-inline bo-form-foot">{% include "backoffice/_confirm.html" %}<button class="bo-btn small">Add bond</button></div>
+                </form></details>
             {% endif %}
         </div>
-        <div>
-            <details class="bo-confirm"><summary><strong class="bad">Burn this account (permanent)</strong></summary>
-            <p>Burning kills every session, revokes every device and ITMS session, removes all roles and bans
-               <strong>{{ person.email|default:"(no email)" }}</strong>{% if company %} and <strong>{{ company.email }}</strong>{% endif %} forever. This cannot be undone.</p>
-            <form method="post" class="bo-inline">{% csrf_token %}<input type="hidden" name="action" value="burn">
-                <div class="bo-field"><label>Type the username "{{ person.username }}"</label><input type="text" name="confirm_username" required autocomplete="off"></div>
-                {% with reason_required=1 always_password=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
-                <button class="bo-btn danger">Burn permanently</button></form>
-            </details>
+    </div>
+
+    <div class="bo-card">
+        <h2>Company email</h2>
+        {% if company %}
+            <dl class="bo-kv"><dt>Email</dt><dd>{{ company.email }}</dd>
+                <dt>Status</dt><dd><span class="pill {% if company.status == 'VERIFIED' %}ok{% else %}danger{% endif %}">{{ company.get_status_display }}</span> {% if company.get_verified_via_display %}<span class="bo-muted">via {{ company.get_verified_via_display }}</span>{% endif %}</dd>
+                <dt>Last seen in ITMS</dt><dd>{{ company.last_itms_seen_at|date:"j M Y, H:i"|default:"Never" }}</dd>
+                <dt>ITMS bonds</dt><dd>{% for a in itms_access %}<span class="pill {% if a.active %}ok{% else %}muted{% endif %}">{{ a.bond_code }}</span>{% empty %}<span class="bo-muted">Not synced yet</span>{% endfor %}</dd></dl>
+        {% else %}<p class="bo-muted">No company email yet. Team leaders, inspectors and supervisors need one.</p>{% endif %}
+        {% if state.status != 'BURNED' %}
+        <form method="post" class="bo-inline bo-form-foot">{% csrf_token %}<input type="hidden" name="action" value="attach_company_email">
+            <div class="bo-field"><label>{% if company %}Replace with{% else %}Company email{% endif %}</label><input type="email" name="company_email" required placeholder="name@itms-ug.com"></div>
+            {% include "backoffice/_confirm.html" %}<button class="bo-btn">{% if company %}Replace{% else %}Attach{% endif %}</button></form>
+        {% if company and company.status == 'VERIFIED' %}
+        <details class="bo-confirm"><summary>Revoke company email</summary>
+            <form method="post" class="bo-inline">{% csrf_token %}<input type="hidden" name="action" value="revoke_company_email">
+                {% include "backoffice/_confirm.html" %}<button class="bo-btn danger small">Revoke</button></form></details>
+        {% endif %}{% endif %}
+    </div>
+</section>
+
+{# ---------------- Sign-ins and devices ---------------- #}
+<section class="bo-tabpanel" id="signins" role="tabpanel">
+    <div class="bo-card">
+        <div class="bo-card-head"><h2>Signed in now</h2><span class="bo-muted">{{ sessions|length }} session{{ sessions|length|pluralize }}</span></div>
+        <ul class="bo-rows">
+        {% for s in sessions %}
+            <li>
+                <div>{% icon "laptop" %} <strong>{{ s.user_agent|device_label }}</strong>
+                    <div class="bo-muted">Since {{ s.created_at|date:"j M, H:i" }} from {{ s.ip_address|default:"unknown address" }}</div></div>
+                <details class="bo-confirm"><summary>End</summary><form method="post" class="bo-inline">{% csrf_token %}
+                    <input type="hidden" name="action" value="end_session"><input type="hidden" name="session_key" value="{{ s.session_key }}">
+                    {% include "backoffice/_confirm.html" %}<button class="bo-btn danger small">End this session</button></form></details>
+            </li>
+        {% empty %}<li class="bo-muted">Not signed in anywhere.</li>{% endfor %}
+        </ul>
+    </div>
+
+    <div class="bo-two">
+        <div class="bo-card">
+            <div class="bo-card-head"><h2>Recent sign-ins</h2>
+                {% if signin_locked %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="unlock_signin">
+                    <button class="bo-btn small">{% icon "lock" %}Unlock sign-in</button></form>{% endif %}</div>
+            <ul class="bo-rows">
+            {% for a in signins %}
+                <li class="{% if not a.success %}bad{% endif %}">
+                    <div><strong>{% if a.reason %}{{ a.reason|signin_reason }}{% else %}{{ a.success|yesno:"Signed in,Failed" }}{% endif %}</strong>
+                        <div class="bo-muted">{{ a.created_at|date:"j M, H:i" }} · {{ a.ip_address|default:"unknown address" }}{% if a.channel and a.channel != 'web' %} · {{ a.channel }}{% endif %}</div></div>
+                </li>
+            {% empty %}<li class="bo-muted">No sign-ins yet.</li>{% endfor %}
+            </ul>
+            {% if person.is_superuser %}<details class="bo-confirm"><summary>Reset 2-step sign-in</summary>
+                <form method="post" class="bo-inline">{% csrf_token %}<input type="hidden" name="action" value="reset_2fa">
+                {% include "backoffice/_confirm.html" %}<button class="bo-btn danger small">Reset</button></form></details>{% endif %}
+        </div>
+
+        <div class="bo-card">
+            <h2>Devices</h2>
+            <ul class="bo-rows">
+            {% for d in devices %}
+                <li>
+                    <div><strong>{{ d.device_name|default:d.device_model|default:d.device_id|truncatechars:32 }}</strong>
+                        <div class="bo-muted">{{ d.os_name|default:"Unknown system" }} {{ d.os_version }} · {{ d.browser|default:"unknown browser" }} · last seen {{ d.last_seen_at|date:"j M, H:i"|default:"never" }}</div></div>
+                    <span class="pill {% if d.status == 'APPROVED' %}ok{% elif d.status == 'PENDING' %}warn{% else %}danger{% endif %}">{{ d.get_status_display|default:d.status }}</span>
+                </li>
+            {% empty %}<li class="bo-muted">No devices.</li>{% endfor %}
+            </ul>
+            <p class="bo-card-foot"><a href="{% url 'backoffice:devices' %}">Approve or block devices</a></p>
         </div>
     </div>
+</section>
+
+{# ---------------- Account ---------------- #}
+{% if not person.is_superuser or person.pk != request.user.pk %}
+<section class="bo-tabpanel" id="account" role="tabpanel">
+    {% if state.status == 'BURNED' %}
+        <div class="bo-card danger"><h2>Permanently banned</h2><p>This account can never be reinstated, and its emails can never be used again.</p></div>
+    {% else %}
+    <div class="bo-card">
+        {% if state.status == 'ACTIVE' %}
+        <h2>Sign them out</h2>
+        <p class="bo-muted bo-note">Ends every session on every device. They can sign in again.</p>
+        <form method="post" class="bo-inline bo-form-foot">{% csrf_token %}<input type="hidden" name="action" value="force_logout">
+            {% include "backoffice/_confirm.html" %}<button class="bo-btn">Sign out everywhere</button></form>
+        <h2 class="bo-gap">Suspend</h2>
+        <p class="bo-muted bo-note">Signs them out and stops them signing in until you reinstate them.</p>
+        <form method="post" class="bo-inline bo-form-foot">{% csrf_token %}<input type="hidden" name="action" value="suspend">
+            {% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
+            <button class="bo-btn danger">Suspend now</button></form>
+        {% else %}
+        <h2>Reinstate</h2>
+        <p class="bo-muted bo-note">Lets them sign in again with their roles as they were.</p>
+        <form method="post" class="bo-inline bo-form-foot">{% csrf_token %}<input type="hidden" name="action" value="reinstate">
+            {% include "backoffice/_confirm.html" %}<button class="bo-btn ok">Reinstate</button></form>
+        {% endif %}
+    </div>
+
+    <div class="bo-card danger">
+        <details class="bo-confirm"><summary><strong class="bad">Ban permanently</strong></summary>
+        <p>Ends every session, revokes every device and ITMS session, removes all roles and bans
+           <strong>{{ person.email|default:"(no email)" }}</strong>{% if company %} and <strong>{{ company.email }}</strong>{% endif %} forever. This cannot be undone.</p>
+        <form method="post" class="bo-inline">{% csrf_token %}<input type="hidden" name="action" value="burn">
+            <div class="bo-field"><label>Type the username "{{ person.username }}"</label><input type="text" name="confirm_username" required autocomplete="off"></div>
+            {% with reason_required=1 always_password=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
+            <button class="bo-btn danger">Ban permanently</button></form>
+        </details>
+    </div>
     {% endif %}
-</div>
+</section>
 {% endif %}
 
-<div class="bo-two">
-<div class="bo-card"><h2>Active sessions</h2><div class="bo-scroll"><table class="bo-table">
-    <tr><th>Since</th><th>IP</th><th>Device / browser</th><th></th></tr>
-    {% for s in sessions %}<tr><td>{{ s.created_at|date:"Y-m-d H:i" }}</td><td>{{ s.ip_address|default:"—" }}</td>
-        <td class="bo-muted">{{ s.device_id|truncatechars:18|default:"—" }}<div>{{ s.user_agent|truncatechars:48 }}</div></td>
-        <td><details class="bo-confirm"><summary>End</summary><form method="post" class="bo-inline" style="margin-top:6px;">{% csrf_token %}
-            <input type="hidden" name="action" value="end_session"><input type="hidden" name="session_key" value="{{ s.session_key }}">
-            {% include "backoffice/_confirm.html" %}<button class="bo-btn danger small">End session</button></form></details></td></tr>
-    {% empty %}<tr><td colspan="4" class="bo-muted">No active sessions.</td></tr>{% endfor %}
-</table></div></div>
-<div class="bo-card"><h2>Recent sign-ins {% if signin_locked %}<span class="pill danger">locked</span>{% endif %}</h2>
-    {% if signin_locked %}<form method="post" class="bo-inline" style="margin-bottom:8px;">{% csrf_token %}<input type="hidden" name="action" value="unlock_signin">
-        <button class="bo-btn small">Unlock sign-in</button></form>{% endif %}
-    <div class="bo-scroll"><table class="bo-table">
-    {% for a in signins %}<tr><td>{{ a.created_at|date:"Y-m-d H:i" }}</td>
-        <td><span class="pill {% if a.success %}ok{% else %}warn{% endif %}">{{ a.success|yesno:"OK,FAILED" }}</span> <span class="bo-muted">{{ a.reason }}</span></td>
-        <td>{{ a.ip_address }}</td><td class="bo-muted">{{ a.channel }}</td></tr>
-    {% empty %}<tr><td class="bo-muted">No sign-ins yet.</td></tr>{% endfor %}
-    </table></div>
-    {% if person.is_superuser %}<details class="bo-confirm" style="margin-top:10px;"><summary>Reset 2-step sign-in</summary>
-        <form method="post" class="bo-inline" style="margin-top:6px;">{% csrf_token %}<input type="hidden" name="action" value="reset_2fa">
-        {% include "backoffice/_confirm.html" %}<button class="bo-btn danger small">Reset</button></form></details>{% endif %}
-</div>
-</div>
+{# ---------------- History ---------------- #}
+<section class="bo-tabpanel" id="history" role="tabpanel">
+    <div class="bo-card">
+        <h2>Changes made by administrators</h2>
+        <ul class="bo-activity">
+        {% for e in history %}<li><span class="when">{{ e.created_at|date:"j M, H:i" }}</span>
+            <span class="what"><strong>{{ e.actor_label }}</strong> {{ e.action }}{% if e.reason %}<span class="bo-muted">: {{ e.reason|truncatechars:80 }}</span>{% endif %}</span></li>
+        {% empty %}<li class="bo-muted">No changes yet.</li>{% endfor %}
+        </ul>
+    </div>
+</section>
 
-<div class="bo-two">
-<div class="bo-card"><h2>Devices</h2><div class="bo-scroll"><table class="bo-table">
-    <tr><th>Device</th><th>OS / browser</th><th>IP</th><th>Status</th><th>Last seen</th></tr>
-    {% for d in devices %}<tr><td>{{ d.device_name|default:d.device_id|truncatechars:28 }}{% if d.device_model %}<div class="bo-muted">{{ d.device_model }}</div>{% endif %}</td>
-        <td>{{ d.os_name|default:"—" }} {{ d.os_version }}<div class="bo-muted">{{ d.browser }} {{ d.browser_version }}</div></td><td>{{ d.ip_address }}</td>
-        <td><span class="pill {% if d.status == 'APPROVED' %}ok{% elif d.status == 'PENDING' %}warn{% else %}danger{% endif %}">{{ d.status }}</span></td>
-        <td>{{ d.last_seen_at|date:"Y-m-d H:i" }}</td></tr>
-    {% empty %}<tr><td colspan="5" class="bo-muted">No devices.</td></tr>{% endfor %}
-</table></div></div>
-<div class="bo-card"><h2>History</h2><div class="bo-scroll"><table class="bo-table">
-    {% for e in history %}<tr><td>{{ e.created_at|date:"Y-m-d H:i" }}</td><td>{{ e.action }}</td><td>{{ e.actor_label }}</td><td class="bo-muted">{{ e.reason|truncatechars:50 }}</td></tr>
-    {% empty %}<tr><td class="bo-muted">No administrative changes yet.</td></tr>{% endfor %}
-</table></div></div>
-</div>
+<script>
+(function () {
+    var tabs = Array.prototype.slice.call(document.querySelectorAll(".bo-tabs-inline [data-tab]"));
+    var panels = Array.prototype.slice.call(document.querySelectorAll(".bo-tabpanel"));
+    if (!tabs.length) return;
+    document.documentElement.classList.add("bo-has-tabs");
+    function show(name) {
+        if (!document.getElementById(name)) name = tabs[0].dataset.tab;
+        tabs.forEach(function (t) { var on = t.dataset.tab === name; t.classList.toggle("active", on); t.setAttribute("aria-selected", on ? "true" : "false"); });
+        panels.forEach(function (p) { p.hidden = p.id !== name; });
+    }
+    tabs.forEach(function (t) { t.addEventListener("click", function (e) { e.preventDefault(); history.replaceState(null, "", "#" + t.dataset.tab); show(t.dataset.tab); }); });
+    // After a form posts back, stay on the section it came from.
+    document.querySelectorAll(".bo-tabpanel form").forEach(function (f) {
+        var panel = f.closest(".bo-tabpanel");
+        if (panel && !f.getAttribute("action")) f.setAttribute("action", location.pathname + "#" + panel.id);
+    });
+    show((location.hash || "#access").slice(1));
+    window.addEventListener("hashchange", function () { show((location.hash || "#access").slice(1)); });
+})();
+</script>
 {% endblock %}

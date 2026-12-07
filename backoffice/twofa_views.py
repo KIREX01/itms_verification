@@ -7,6 +7,7 @@ from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods
 
+from backoffice import stepup
 from governance.services import audit, authz, totp
 
 
@@ -45,6 +46,7 @@ def twofa_setup(request: HttpRequest) -> HttpResponse:
             messages.error(request, "That code didn't match. Check the time on your phone and try the newest code.")
             return redirect("backoffice:twofa_setup")
         request.session[totp.SESSION_KEY] = True
+        stepup.mark(request)
         audit.record(request.user, "admin.2fa_enrolled", target_type="user", target_id=request.user.pk,
                      target_label=request.user.username, request=request)
         return render(request, "backoffice/twofa_recovery.html", {"recovery_codes": recovery})
@@ -71,6 +73,7 @@ def twofa_verify(request: HttpRequest) -> HttpResponse:
         elif totp.verify(request.user, request.POST.get("code", "")):
             request.session.cycle_key()
             request.session[totp.SESSION_KEY] = True
+            stepup.mark(request)
             login_guard.record(request.user.username, True, request, user=request.user, reason="2FA_OK")
             from governance.services.fleet import security_event
             security_event("ADMIN_2FA_OK", request=request, user=request.user)

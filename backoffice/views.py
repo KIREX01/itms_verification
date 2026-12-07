@@ -11,6 +11,7 @@ import functools
 from datetime import timedelta
 
 from django.conf import settings
+from backoffice import stepup
 from django.contrib import messages
 from django.contrib.auth.models import User
 from django.core.paginator import Paginator
@@ -69,13 +70,9 @@ def _is_managed_edge() -> bool:
     return is_enrolled()
 
 
-def _step_up_ok(request: HttpRequest) -> bool:
-    """Dangerous actions re-check the administrator's password."""
-    pw = request.POST.get("confirm_password", "")
-    if pw and request.user.check_password(pw):
-        return True
-    messages.error(request, "Confirm with your password to perform this action.")
-    return False
+def _step_up_ok(request: HttpRequest, always_password: bool = False) -> bool:
+    """Sensitive actions need a recent confirmation: a password, or 2-step sign-in, within the last 15 minutes."""
+    return stepup.check(request, always_password=always_password)
 
 
 def _ctx(request, active, **extra):
@@ -101,6 +98,8 @@ def _ctx(request, active, **extra):
         "deployment_role": getattr(settings, "DEPLOYMENT_ROLE", "edge"),
     }
     base.update(extra)
+    base["step_up_fresh"] = stepup.is_fresh(request)
+    base["step_up_minutes"] = stepup.minutes_left(request)
     return base
 
 
@@ -299,7 +298,7 @@ def person_detail(request: HttpRequest, pk: int) -> HttpResponse:
         dangerous = {"suspend", "burn", "assign_role", "remove_role", "set_roles", "set_person_roles", "add_manual_bond",
                      "remove_manual_bond", "reinstate", "attach_company_email",
                      "revoke_company_email", "force_logout", "end_session", "reset_2fa"}
-        if action in dangerous and not _step_up_ok(request):
+        if action in dangerous and not _step_up_ok(request, always_password=(action == "burn")):
             return redirect("backoffice:person_detail", pk=pk)
         try:
             if action == "suspend":

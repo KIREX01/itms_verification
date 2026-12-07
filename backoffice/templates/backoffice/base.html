@@ -43,6 +43,7 @@
     </aside>
     <main class="bo-main">
         {% if managed_edge %}<div class="bo-msg info">{% icon "lock" %}Read-only: this install is managed by {{ enrollment.central_url }}. Make changes there.</div>{% endif %}
+        {% if step_up_fresh %}<p class="bo-stepup">{% icon "lock" %}Confirmed. No password needed for the next {{ step_up_minutes }} minute{{ step_up_minutes|pluralize }}.</p>{% endif %}
         {% for m in messages %}<div class="bo-msg {{ m.tags }}">{{ m }}</div>{% endfor %}
         {% block content %}{% endblock %}
     </main>

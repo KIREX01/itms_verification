@@ -94,7 +94,7 @@
                <strong>{{ person.email|default:"(no email)" }}</strong>{% if company %} and <strong>{{ company.email }}</strong>{% endif %} forever. This cannot be undone.</p>
             <form method="post" class="bo-inline">{% csrf_token %}<input type="hidden" name="action" value="burn">
                 <div class="bo-field"><label>Type the username "{{ person.username }}"</label><input type="text" name="confirm_username" required autocomplete="off"></div>
-                {% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
+                {% with reason_required=1 always_password=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
                 <button class="bo-btn danger">Burn permanently</button></form>
             </details>
         </div>

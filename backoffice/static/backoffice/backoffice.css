@@ -230,3 +230,6 @@ details.bo-confirm summary { cursor: pointer; font-weight: 500; }
     .bo-main { padding: 16px; }
     .bo-two { grid-template-columns: 1fr; }
 }
+
+/* Step-up window note */
+.bo-stepup { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 13px; color: var(--c-muted); }

@@ -8,7 +8,7 @@
     <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
     <script>(function(){try{var t=localStorage.getItem("close-theme");document.documentElement.dataset.theme=(t==="light"?"light":"dark");}catch(e){document.documentElement.dataset.theme="dark";}})();</script>
     <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r2">
-    <link rel="stylesheet" href="{% static 'backoffice/backoffice.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'backoffice/backoffice.css' %}?v=r5">
     <meta name="theme-color" content="#0E1013">
     <script src="{% static 'core/js/theme.js' %}?v=r2" defer></script>
 </head>
@@ -18,22 +18,33 @@
         <div class="bo-brand">
             <span class="mark" aria-hidden="true"></span>
             <span class="name">CLOSE Backoffice</span>
+            <button type="button" class="bo-side-close" onclick="document.body.classList.remove('bo-menu-open')" aria-label="Close menu">{% icon "no" %}</button>
         </div>
         <div class="bo-sub">{{ request.user.username }} · {{ deployment_role|upper }}</div>
         <nav class="bo-nav" aria-label="Backoffice">
-            <a href="{% url 'backoffice:overview' %}" class="{% if active == 'overview' %}active{% endif %}">Overview</a>
-            <a href="{% url 'backoffice:access_list' %}" class="{% if active == 'access' %}active{% endif %}">Access requests {% if nav_pending_requests %}<span class="bo-count">{{ nav_pending_requests }}</span>{% endif %}</a>
-            <a href="{% url 'backoffice:people_list' %}" class="{% if active == 'people' %}active{% endif %}">People</a>
-            <a href="{% url 'backoffice:roles' %}" class="{% if active == 'roles' %}active{% endif %}">Roles &amp; permissions</a>
-            <a href="{% url 'backoffice:bonds' %}" class="{% if active == 'bonds' %}active{% endif %}">Bonds {% if nav_open_flags %}<span class="bo-count" title="Open quality flags">{{ nav_open_flags }}</span>{% endif %}</a>
-            <a href="{% url 'backoffice:controls' %}" class="{% if active == 'controls' %}active{% endif %}">Kill switches &amp; policy</a>
-            <a href="{% url 'backoffice:devices' %}" class="{% if active == 'devices' %}active{% endif %}">Devices {% if nav_pending_devices %}<span class="bo-count" title="Device requests waiting">{{ nav_pending_devices }}</span>{% endif %}</a>
-            <a href="{% url 'backoffice:signins' %}" class="{% if active == 'signins' %}active{% endif %}">Sign-ins</a>
-            <a href="{% url 'backoffice:reports' %}" class="{% if active == 'reports' %}active{% endif %}">Reports</a>
-            <a href="{% url 'backoffice:audit' %}" class="{% if active == 'audit' %}active{% endif %}">Audit log</a>
-            <a href="{% url 'backoffice:installs' %}" class="{% if active == 'installs' %}active{% endif %}">Installs</a>
-            <a href="{% url 'backoffice:services' %}" class="{% if active == 'services' %}active{% endif %}">Services</a>
-            <a href="{% url 'backoffice:technical' %}" class="{% if active == 'technical' %}active{% endif %}">Technical</a>
+            {% with a=active %}
+            <a href="{% url 'backoffice:overview' %}" class="{% if a == 'overview' %}active{% endif %}">{% icon "today" %}<span>Inbox</span>{% if nav_pending_requests or nav_pending_devices or nav_open_flags %}<span class="bo-count">{{ nav_pending_requests|add:nav_pending_devices|add:nav_open_flags }}</span>{% endif %}</a>
+
+            <p class="bo-nav-group">People</p>
+            <a href="{% url 'backoffice:people_list' %}" class="{% if a == 'people' %}active{% endif %}">{% icon "team" %}<span>People</span></a>
+            <a href="{% url 'backoffice:access_list' %}" class="{% if a == 'access' %}active{% endif %}">{% icon "add" %}<span>Access requests</span>{% if nav_pending_requests %}<span class="bo-count">{{ nav_pending_requests }}</span>{% endif %}</a>
+            <a href="{% url 'backoffice:roles' %}" class="{% if a == 'roles' %}active{% endif %}">{% icon "settings" %}<span>Roles and permissions</span></a>
+
+            <p class="bo-nav-group">Security</p>
+            <a href="{% url 'backoffice:devices' %}" class="{% if a == 'devices' %}active{% endif %}">{% icon "phone" %}<span>Devices</span>{% if nav_pending_devices %}<span class="bo-count" title="Device requests waiting">{{ nav_pending_devices }}</span>{% endif %}</a>
+            <a href="{% url 'backoffice:signins' %}" class="{% if a == 'signins' %}active{% endif %}">{% icon "lock" %}<span>Sign-ins</span></a>
+            <a href="{% url 'backoffice:audit' %}" class="{% if a == 'audit' %}active{% endif %}">{% icon "history" %}<span>Audit log</span></a>
+
+            <p class="bo-nav-group">Operations</p>
+            <a href="{% url 'backoffice:bonds' %}" class="{% if a == 'bonds' %}active{% endif %}">{% icon "stock" %}<span>Bonds</span>{% if nav_open_flags %}<span class="bo-count" title="Open quality flags">{{ nav_open_flags }}</span>{% endif %}</a>
+            <a href="{% url 'backoffice:reports' %}" class="{% if a == 'reports' %}active{% endif %}">{% icon "reports" %}<span>Reports</span></a>
+
+            <p class="bo-nav-group">Fleet and system</p>
+            <a href="{% url 'backoffice:installs' %}" class="{% if a == 'installs' %}active{% endif %}">{% icon "laptop" %}<span>Installs</span></a>
+            <a href="{% url 'backoffice:services' %}" class="{% if a == 'services' %}active{% endif %}">{% icon "play-circle" %}<span>Services</span></a>
+            <a href="{% url 'backoffice:controls' %}" class="{% if a == 'controls' %}active{% endif %}">{% icon "bolt" %}<span>Kill switches and policy</span></a>
+            <a href="{% url 'backoffice:technical' %}" class="{% if a == 'technical' %}active{% endif %}">{% icon "keyboard" %}<span>Technical</span></a>
+            {% endwith %}
         </nav>
         <div class="bo-side-foot">
             <button type="button" data-theme-toggle aria-pressed="true">{% icon "sun" %}<span data-theme-label>Light theme</span></button>
@@ -48,5 +59,15 @@
         {% block content %}{% endblock %}
     </main>
 </div>
+<nav class="bo-tabs" aria-label="Backoffice (phone)">
+    {% with a=active %}
+    <a href="{% url 'backoffice:overview' %}" class="{% if a == 'overview' %}active{% endif %}">{% icon "today" %}Inbox{% if nav_pending_requests or nav_pending_devices or nav_open_flags %}<span class="bo-tab-count">{{ nav_pending_requests|add:nav_pending_devices|add:nav_open_flags }}</span>{% endif %}</a>
+    <a href="{% url 'backoffice:people_list' %}" class="{% if a == 'people' or a == 'access' or a == 'roles' %}active{% endif %}">{% icon "team" %}People</a>
+    <a href="{% url 'backoffice:devices' %}" class="{% if a == 'devices' or a == 'signins' or a == 'audit' %}active{% endif %}">{% icon "lock" %}Security</a>
+    <a href="{% url 'backoffice:installs' %}" class="{% if a == 'installs' or a == 'services' or a == 'controls' or a == 'technical' %}active{% endif %}">{% icon "laptop" %}Fleet</a>
+    <button type="button" onclick="document.body.classList.add('bo-menu-open')">{% icon "more" %}More</button>
+    {% endwith %}
+</nav>
+<div class="bo-backdrop" onclick="document.body.classList.remove('bo-menu-open')"></div>
 </body>
 </html>

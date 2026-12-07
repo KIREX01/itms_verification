@@ -1,49 +1,59 @@
 {% extends "backoffice/base.html" %}
 {% load close_ui %}
-{% block title %}Overview{% endblock %}
+{% block title %}Inbox{% endblock %}
 {% block content %}
-<div class="bo-head"><div><h1>Overview</h1><p>What needs your attention across every bond.</p></div></div>
-{% for f in failing_services %}<div class="bo-msg error">{% icon "alert" %}<span>{{ f.machine }}: {{ f.services|join:", " }} failing. <a href="{% url 'backoffice:services' %}">Services</a></span></div>{% endfor %}
-{% for c in clones %}<div class="bo-msg error">{% icon "alert" %}<span>Install "{{ c.name }}" was copied to another computer (detected {{ c.clone_detected_at|date:"Y-m-d H:i" }} from {{ c.last_ip|default:"unknown IP" }}). It was revoked automatically. <a href="{% url 'backoffice:installs' %}">Installs</a></span></div>{% endfor %}
+{% with waiting=stats.needs_role|add:stats.pending_requests|add:nav_pending_devices|add:stats.open_flags %}
+<div class="bo-head"><div>
+    <h1>Inbox</h1>
+    <p>{% if waiting or grace_users or failing_services or clones %}Things waiting for you across every bond.{% else %}Nothing is waiting for you.{% endif %}</p>
+</div></div>
 
-<div class="bo-grid">
-    <a class="bo-stat {% if stats.needs_role %}warn{% endif %}" href="{% url 'backoffice:people_list' %}?needs_role=1"><div class="n">{{ stats.needs_role }}</div><div class="l">New sign-ups waiting for a role</div></a>
-    <a class="bo-stat {% if stats.pending_requests %}warn{% endif %}" href="{% url 'backoffice:access_list' %}"><div class="n">{{ stats.pending_requests }}</div><div class="l">Access requests waiting</div></a>
-    <a class="bo-stat {% if stats.open_flags %}warn{% endif %}" href="{% url 'backoffice:bonds' %}"><div class="n">{{ stats.open_flags }}</div><div class="l">Open quality flags</div></a>
-    <div class="bo-stat"><div class="n">{{ stats.submitted_24h }}</div><div class="l">Submitted (24h)</div></div>
-    <div class="bo-stat {% if stats.failed_24h %}danger{% endif %}"><div class="n">{{ stats.failed_24h }}</div><div class="l">Failed (24h)</div></div>
-    <a class="bo-stat" href="{% url 'backoffice:people_list' %}"><div class="n">{{ stats.people }}</div><div class="l">People</div></a>
-    <a class="bo-stat {% if stats.suspended %}warn{% endif %}" href="{% url 'backoffice:people_list' %}?status=SUSPENDED"><div class="n">{{ stats.suspended }}</div><div class="l">Suspended</div></a>
-    <a class="bo-stat" href="{% url 'backoffice:people_list' %}?status=BURNED"><div class="n">{{ stats.burned }}</div><div class="l">Burned</div></a>
+{% for f in failing_services %}<div class="bo-msg error">{% icon "alert" %}<span>{{ f.machine }}: {{ f.services|join:", " }} failing. <a href="{% url 'backoffice:services' %}">Open Services</a></span></div>{% endfor %}
+{% for c in clones %}<div class="bo-msg error">{% icon "alert" %}<span>Install "{{ c.name }}" was copied to another computer (detected {{ c.clone_detected_at|date:"Y-m-d H:i" }} from {{ c.last_ip|default:"unknown IP" }}). It was revoked automatically. <a href="{% url 'backoffice:installs' %}">Open Installs</a></span></div>{% endfor %}
+
+<section class="bo-card bo-inbox" aria-labelledby="inbox-h">
+    <h2 id="inbox-h">Needs you</h2>
+    {% if waiting or stats.failed_24h or grace_users %}
+    <ul class="bo-inbox-list">
+        {% if stats.needs_role %}<li><a href="{% url 'backoffice:people_list' %}?needs_role=1">{% icon "team" %}<span><strong>{{ stats.needs_role }}</strong> new sign-up{{ stats.needs_role|pluralize }} waiting for a role</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if stats.pending_requests %}<li><a href="{% url 'backoffice:access_list' %}">{% icon "add" %}<span><strong>{{ stats.pending_requests }}</strong> access request{{ stats.pending_requests|pluralize }} to decide</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if nav_pending_devices %}<li><a href="{% url 'backoffice:devices' %}">{% icon "phone" %}<span><strong>{{ nav_pending_devices }}</strong> device{{ nav_pending_devices|pluralize }} waiting for approval</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if stats.open_flags %}<li><a href="{% url 'backoffice:bonds' %}">{% icon "flag" %}<span><strong>{{ stats.open_flags }}</strong> open quality flag{{ stats.open_flags|pluralize }}</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if stats.failed_24h %}<li class="bad"><a href="{% url 'backoffice:reports' %}">{% icon "alert" %}<span><strong>{{ stats.failed_24h }}</strong> ITMS submission{{ stats.failed_24h|pluralize }} failed in the last 24 hours</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% for u in grace_users %}<li><a href="{% url 'backoffice:person_detail' u.pk %}">{% icon "mail" %}<span><strong>{{ u.get_full_name|default:u.username }}</strong> has no company email yet. Their role stops working on {{ u.account_state.company_email_grace_until|date:"j M Y" }}.</span>{% icon "chevron-right" %}</a></li>{% endfor %}
+    </ul>
+    {% else %}
+    <p class="bo-inbox-clear">{% icon "yes" %}All clear. New sign-ups, access requests, devices to approve, quality flags and failed submissions will show up here.</p>
+    {% endif %}
+</section>
+{% endwith %}
+
+<div class="bo-glance" aria-label="At a glance">
+    <a href="{% url 'backoffice:people_list' %}"><strong>{{ stats.people }}</strong> people</a>
+    <span><strong>{{ stats.submitted_24h }}</strong> submitted in 24 h</span>
+    <span class="{% if stats.failed_24h %}bad{% endif %}"><strong>{{ stats.failed_24h }}</strong> failed in 24 h</span>
+    <a href="{% url 'backoffice:people_list' %}?status=SUSPENDED"><strong>{{ stats.suspended }}</strong> suspended</a>
+    <a href="{% url 'backoffice:people_list' %}?status=BURNED"><strong>{{ stats.burned }}</strong> banned</a>
 </div>
 
 <div class="bo-two">
-    <div class="bo-card">
-        <h2>Kill switches</h2>
+    <section class="bo-card" aria-labelledby="sw-h">
+        <h2 id="sw-h">Kill switches</h2>
         {% for s in switches %}
             <div class="bo-switch"><div><strong>{{ s.label }}</strong></div>
-                <span class="pill {% if s.danger %}danger{% elif s.value %}ok{% else %}muted{% endif %}">{{ s.value|yesno:"ON,OFF" }}</span></div>
+                <span class="pill {% if s.danger %}danger{% elif s.value %}ok{% else %}muted{% endif %}">{{ s.value|yesno:"On,Off" }}</span></div>
         {% endfor %}
-        <p style="margin:10px 0 0;"><a href="{% url 'backoffice:controls' %}">Change switches</a></p>
-    </div>
-    <div class="bo-card">
-        <h2>Company email still missing</h2>
-        {% if grace_users %}
-            <p class="bo-muted" style="margin-top:0;">These people hold a company role but have no verified company email. Their roles stop working when the grace period ends.</p>
-            <table class="bo-table">{% for u in grace_users %}
-                <tr><td><a href="{% url 'backoffice:person_detail' u.pk %}">{{ u.username }}</a></td><td class="bo-muted">{{ u.email }}</td>
-                    <td>{{ u.account_state.company_email_grace_until|date:"Y-m-d" }}</td></tr>{% endfor %}</table>
-        {% else %}<p class="bo-muted">Everyone in a company role has a verified company email.</p>{% endif %}
-    </div>
-</div>
-
-<div class="bo-card">
-    <h2>Recent administrative activity</h2>
-    <div class="bo-scroll"><table class="bo-table">
-        <tr><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>Reason</th></tr>
-        {% for e in recent %}<tr><td>{{ e.created_at|date:"Y-m-d H:i" }}</td><td>{{ e.actor_label }}</td><td>{{ e.action }}</td>
-            <td>{{ e.target_label }}{% if e.bond_code %} @ {{ e.bond_code }}{% endif %}</td><td class="bo-muted">{{ e.reason|truncatechars:60 }}</td></tr>
-        {% empty %}<tr><td colspan="5" class="bo-muted">Nothing yet.</td></tr>{% endfor %}
-    </table></div>
+        <p class="bo-card-foot"><a href="{% url 'backoffice:controls' %}">Change switches</a></p>
+    </section>
+    <section class="bo-card" aria-labelledby="act-h">
+        <h2 id="act-h">Recent changes</h2>
+        <ul class="bo-activity">
+            {% for e in recent %}<li>
+                <span class="when">{{ e.created_at|date:"j M, H:i" }}</span>
+                <span class="what"><strong>{{ e.actor_label }}</strong> {{ e.action }} {{ e.target_label }}{% if e.bond_code %} at {{ e.bond_code }}{% endif %}{% if e.reason %}<span class="bo-muted">: {{ e.reason|truncatechars:60 }}</span>{% endif %}</span>
+            </li>{% empty %}<li class="bo-muted">No changes yet.</li>{% endfor %}
+        </ul>
+        <p class="bo-card-foot"><a href="{% url 'backoffice:audit' %}">Open the audit log</a></p>
+    </section>
 </div>
 {% endblock %}

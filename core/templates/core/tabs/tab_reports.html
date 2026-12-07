@@ -1,13 +1,13 @@
 {% load close_ui %}
-<!-- TAB 6: REPORTS (where every plate of the working day is, and the day totals) -->
+<!-- TAB 6: REPORTS (where every plate of the working day is, and the totals) -->
 <div class="tab-pane c-page" id="pane-reports">
     <div class="c-page-inner rp">
 
         <div class="c-page-head">
             <div>
                 <h1>Reports</h1>
-                <p id="report-po-check">Checking order dates against the PO suffix…</p>
-                <p class="rp-updated" id="report-generated-timestamp">Loading the day totals…</p>
+                <p class="rp-line"><span id="report-po-check">Loading the day…</span><span class="rp-updated" id="report-generated-timestamp"></span></p>
+                <p class="rp-mismatch bad" id="report-po-mismatch" hidden></p>
                 <!-- Kept for scripts that still write the day here (the day bar shows it). -->
                 <span id="report-selected-date-badge" hidden></span>
                 <span id="report-active-shift-badge" hidden></span>
@@ -18,10 +18,10 @@
                     {% icon "refresh" %}
                 </button>
                 <button type="button" class="c-btn" id="btn-sync-report-shift" onclick="syncReportShiftOrders()" title="Bring this day's active and finished orders in from ITMS">
-                    <span>Sync day orders</span>
+                    <span>Sync <span class="rp-long">day </span>orders</span>
                 </button>
                 <button type="button" class="c-btn" onclick="openStockKitSyncModal()" title="Paste the delivery receipt to ready the kits in stock (K)">
-                    <span>Sync stock kits</span><kbd>K</kbd>
+                    <span>Sync <span class="rp-long">stock </span>kits</span><kbd>K</kbd>
                 </button>
                 <div class="rp-menu-wrap">
                     <button type="button" class="c-btn" onclick="toggleShiftCsvMenu(event)" aria-haspopup="true" title="Download the day as spreadsheets">
@@ -42,208 +42,239 @@
             </div>
         </div>
 
-        <!-- Where every plate of the day is -->
-        <section class="c-panel rp-cats" aria-label="Where every plate is">
-            <div class="rp-cat">
-                <span class="rp-cat-name">Installed, on the ITMS archive</span>
-                <span class="rp-cat-n tnum" id="report-cat1-count">0</span>
-                <span class="rp-cat-sub"><span class="tnum" id="report-cat1-pct">0%</span> of the day's orders, finished and verified</span>
-            </div>
-            <div class="rp-cat">
-                <span class="rp-cat-name">Not installed yet</span>
-                <span class="rp-cat-n tnum" id="report-cat2-count">0</span>
-                <span class="rp-cat-sub"><span class="tnum" id="report-cat2-pct">0%</span> of the day's orders, still active</span>
-            </div>
-            <div class="rp-cat">
-                <span class="rp-cat-name">On the line, not on an order</span>
-                <span class="rp-cat-n tnum" id="report-cat3-count">0</span>
-                <span class="rp-cat-sub" id="report-cat3-breakdown">Found by elimination</span>
-                <span class="rp-cat-flag" id="report-cat3-badge"></span>
-            </div>
-            <div class="rp-cat">
-                <span class="rp-cat-name">Scanned but skipped</span>
-                <span class="rp-cat-n tnum" id="report-skipped-count">0</span>
-                <span class="rp-cat-sub" id="report-skipped-breakdown">Missing from safe room: 0. Missing photos: 0.</span>
-            </div>
-        </section>
+        <div class="c-seg rp-views" role="tablist" aria-label="Show">
+            <button type="button" role="tab" id="rp-tab-day" aria-controls="rp-view-day" aria-selected="true" onclick="setReportView('day')">This day</button>
+            <button type="button" role="tab" id="rp-tab-totals" aria-controls="rp-view-totals" aria-selected="false" onclick="setReportView('totals')">Totals</button>
+        </div>
 
-        <div class="rp-two">
-            <!-- Not installed yet, by stage + installed by officer -->
-            <section class="c-panel" aria-labelledby="rp-stages-h">
-                <div class="c-panel-head"><h2 id="rp-stages-h">Not installed yet, by stage</h2></div>
-                <table class="c-table rp-kv">
-                    <tbody id="report-cat2-stages-pills">
-                        <tr><td class="muted" colspan="2">Loading stages…</td></tr>
-                    </tbody>
-                </table>
-                <span id="report-cat2-stages" hidden></span>
-                <h3 class="rp-sub-h">Installed, by officer</h3>
-                <table class="c-table rp-kv">
-                    <tbody id="report-cat1-officers">
-                        <tr><td class="muted" colspan="2">Loading officers…</td></tr>
-                    </tbody>
-                </table>
+        <!-- ===================== View: this day ===================== -->
+        <div class="rp-view" id="rp-view-day" role="tabpanel" aria-labelledby="rp-tab-day">
+
+            <!-- Where every plate of the day is -->
+            <section class="c-panel rp-cats" aria-label="Where every plate is">
+                <div class="rp-cat">
+                    <span class="rp-cat-name">Installed, on the ITMS archive</span>
+                    <span class="rp-cat-n tnum" id="report-cat1-count">0</span>
+                    <span class="rp-cat-sub"><span class="tnum" id="report-cat1-pct">0%</span> of the day's orders, finished and verified</span>
+                </div>
+                <div class="rp-cat">
+                    <span class="rp-cat-name">Not installed yet</span>
+                    <span class="rp-cat-n tnum" id="report-cat2-count">0</span>
+                    <span class="rp-cat-sub"><span class="tnum" id="report-cat2-pct">0%</span> of the day's orders, still active</span>
+                </div>
+                <div class="rp-cat">
+                    <span class="rp-cat-name">On the line, not on an order</span>
+                    <span class="rp-cat-n tnum" id="report-cat3-count">0</span>
+                    <span class="rp-cat-sub" id="report-cat3-breakdown">Found by elimination</span>
+                    <span class="rp-cat-flag" id="report-cat3-badge"></span>
+                </div>
+                <div class="rp-cat">
+                    <span class="rp-cat-name">Scanned but skipped</span>
+                    <span class="rp-cat-n tnum" id="report-skipped-count">0</span>
+                    <span class="rp-cat-sub" id="report-skipped-breakdown">Missing from safe room: 0. Missing photos: 0.</span>
+                </div>
             </section>
 
             <!-- On the line, not on an order -->
-            <section class="c-panel" aria-labelledby="rp-un-h">
+            <section class="c-panel rp-problems" id="rp-unallocated-panel" aria-labelledby="rp-un-h">
                 <div class="c-panel-head">
-                    <h2 id="rp-un-h">On the line, not on an order</h2>
-                    <div class="c-actions">
+                    <div class="rp-head-text">
+                        <h2 id="rp-un-h">On the line, not on an order</h2>
+                        <span class="muted rp-empty">Nothing to fix: every plate taken to the line is on an order or the archive.</span>
+                    </div>
+                    <div class="c-actions rp-list-actions">
                         <button type="button" class="c-btn sm" onclick="copyUnallocatedRawPlates()" title="Copy the plate numbers, one per line, for the MVR officers">{% icon "copy" %}<span>Copy plates</span></button>
-                        <button type="button" class="c-btn sm" onclick="copyMvrDocket()" title="Copy the MVR docket for these plates">{% icon "copy" %}<span>Copy MVR docket</span></button>
+                        <button type="button" class="c-btn sm" onclick="copyMvrDocket()" title="Copy the MVR docket for these plates">{% icon "copy" %}<span>MVR docket</span></button>
                         <button type="button" class="c-btn sm" onclick="downloadReportCsv('unallocated')" title="Download these plates as a spreadsheet">{% icon "download" %}<span>CSV</span></button>
                     </div>
                 </div>
-                <div class="rp-filter">
-                    <label class="c-search">
-                        {% icon "search" %}
-                        <input type="search" id="report-unallocated-search" placeholder="Filter plate or where it came from" oninput="filterUnallocatedTable(this.value)" aria-label="Filter plates on the line without an order">
-                    </label>
+                <div class="rp-list-body">
+                    <div class="rp-filter">
+                        <label class="c-search">
+                            {% icon "search" %}
+                            <input type="search" id="report-unallocated-search" placeholder="Filter plate or where it came from" oninput="filterUnallocatedTable(this.value)" aria-label="Filter plates on the line without an order">
+                        </label>
+                    </div>
+                    <div class="c-scroll">
+                        <table class="c-table rp-list rp-cards rp-unalloc">
+                            <thead>
+                                <tr><th scope="col">Plate</th><th scope="col">Where it came from</th><th scope="col">Kept at</th><th scope="col">Date</th></tr>
+                            </thead>
+                            <tbody id="report-unallocated-tbody">
+                                <tr><td colspan="4" class="muted">Loading plates…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="rp-foot muted" id="report-unallocated-more" hidden></p>
                 </div>
-                <div class="c-scroll">
-                    <table class="c-table rp-list">
-                        <thead>
-                            <tr><th scope="col">Plate</th><th scope="col">Where it came from</th><th scope="col">Kept at</th><th scope="col">Date</th></tr>
-                        </thead>
-                        <tbody id="report-unallocated-tbody">
-                            <tr><td colspan="4" class="muted">Loading plates…</td></tr>
+            </section>
+
+            <!-- Scanned and skipped -->
+            <section class="c-panel rp-problems" id="rp-skipped-panel" aria-labelledby="rp-sk-h">
+                <div class="c-panel-head">
+                    <div class="rp-head-text">
+                        <h2 id="rp-sk-h">Scanned and skipped</h2>
+                        <span class="muted rp-empty">Nothing skipped.</span>
+                        <span class="bad" id="report-skipped-table-count"></span>
+                        <span class="muted rp-scan-desc" id="report-scanned-vs-skipped-desc">Scanned: 0</span>
+                        <span class="muted" id="report-scanned-vs-skipped-ratio" hidden></span>
+                    </div>
+                    <div class="c-actions rp-list-actions">
+                        <button type="button" class="c-btn sm" onclick="copySkippedRawPlates()" title="Copy the skipped plate numbers, one per line">{% icon "copy" %}<span>Copy plates</span></button>
+                        <button type="button" class="c-btn sm" onclick="downloadReportCsv('scanned_vs_skipped')" title="Download the skipped plates as a spreadsheet">{% icon "download" %}<span>CSV</span></button>
+                    </div>
+                </div>
+                <div class="rp-list-body">
+                    <div class="rp-filter">
+                        <label class="c-search">
+                            {% icon "search" %}
+                            <input type="search" id="report-skipped-search" placeholder="Filter plate, order or reason" oninput="filterSkippedTable(this.value)" aria-label="Filter skipped plates">
+                        </label>
+                    </div>
+                    <div class="c-scroll">
+                        <table class="c-table rp-list rp-cards rp-skipped">
+                            <thead>
+                                <tr><th scope="col">Plate</th><th scope="col">Order</th><th scope="col">Why it was skipped</th><th scope="col">Vehicle and place</th><th scope="col">What to do</th></tr>
+                            </thead>
+                            <tbody id="report-skipped-tbody">
+                                <tr><td colspan="5" class="muted">Loading…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <div class="rp-two">
+                <section class="c-panel" aria-labelledby="rp-stages-h">
+                    <div class="c-panel-head"><h2 id="rp-stages-h">Not installed yet, by stage</h2></div>
+                    <table class="c-table rp-kv">
+                        <tbody id="report-cat2-stages-pills">
+                            <tr><td class="muted" colspan="2">Loading stages…</td></tr>
                         </tbody>
                     </table>
-                </div>
-                <p class="rp-foot muted" id="report-unallocated-more" hidden></p>
-            </section>
+                    <span id="report-cat2-stages" hidden></span>
+                </section>
+                <section class="c-panel" aria-labelledby="rp-off-h">
+                    <div class="c-panel-head"><h2 id="rp-off-h">Installed, by officer</h2></div>
+                    <table class="c-table rp-kv">
+                        <tbody id="report-cat1-officers">
+                            <tr><td class="muted" colspan="2">Loading officers…</td></tr>
+                        </tbody>
+                    </table>
+                </section>
+            </div>
         </div>
 
-        <!-- Scanned and skipped -->
-        <section class="c-panel" aria-labelledby="rp-sk-h">
-            <div class="c-panel-head">
-                <div class="rp-head-text">
-                    <h2 id="rp-sk-h">Scanned and skipped</h2>
-                    <span class="muted" id="report-scanned-vs-skipped-desc">Scanned: 0</span>
-                    <span class="muted" id="report-scanned-vs-skipped-ratio" hidden></span>
-                    <span class="bad" id="report-skipped-table-count"></span>
-                </div>
-                <div class="c-actions">
-                    <button type="button" class="c-btn sm" onclick="copySkippedRawPlates()" title="Copy the skipped plate numbers, one per line">{% icon "copy" %}<span>Copy skipped plates</span></button>
-                    <button type="button" class="c-btn sm" onclick="downloadReportCsv('scanned_vs_skipped')" title="Download the skipped plates as a spreadsheet">{% icon "download" %}<span>CSV</span></button>
-                </div>
-            </div>
-            <div class="rp-filter">
-                <label class="c-search">
-                    {% icon "search" %}
-                    <input type="search" id="report-skipped-search" placeholder="Filter plate, order or reason" oninput="filterSkippedTable(this.value)" aria-label="Filter skipped plates">
-                </label>
-            </div>
-            <div class="c-scroll">
-                <table class="c-table rp-list rp-skipped">
-                    <thead>
-                        <tr><th scope="col">Plate</th><th scope="col">Order</th><th scope="col">Why it was skipped</th><th scope="col">Vehicle and place</th><th scope="col">What to do</th></tr>
-                    </thead>
-                    <tbody id="report-skipped-tbody">
-                        <tr><td colspan="5" class="muted">Loading…</td></tr>
-                    </tbody>
-                </table>
-            </div>
-        </section>
+        <!-- ===================== View: totals ===================== -->
+        <div class="rp-view" id="rp-view-totals" role="tabpanel" aria-labelledby="rp-tab-totals" hidden>
 
-        <!-- Day totals -->
-        <h2 class="rp-section-h">Totals</h2>
-        <section class="c-panel rp-totals" aria-label="Totals">
-            <div class="rp-total">
-                <span class="rp-total-name">Photos</span>
-                <span class="rp-total-n tnum" id="report-val-photos-total">0</span>
-                <span class="rp-total-sub" id="report-val-photos-breakdown">Front 0, rear 0</span>
-            </div>
-            <div class="rp-total">
-                <span class="rp-total-name">Photo batches</span>
-                <span class="rp-total-n tnum" id="report-val-batches-total">0</span>
-                <span class="rp-total-sub" id="report-val-batches-today">Today 0</span>
-            </div>
-            <div class="rp-total">
-                <span class="rp-total-name">Photo pairs</span>
-                <span class="rp-total-n tnum" id="report-val-pairs-total">0</span>
-                <span class="rp-total-sub" id="report-val-pairs-approved">Approved 0, submitted 0</span>
-            </div>
-            <div class="rp-total">
-                <span class="rp-total-name">ITMS orders</span>
-                <span class="rp-total-n tnum" id="report-val-orders-total">0</span>
-                <span class="rp-total-sub" id="report-val-orders-active">Active 0, archive 0</span>
-            </div>
-            <div class="rp-total">
-                <span class="rp-total-name">Installation kits</span>
-                <span class="rp-total-n tnum" id="report-val-kits-total">0</span>
-                <span class="rp-total-sub" id="report-val-kits-unallocated">New 0 (0%)</span>
-            </div>
-        </section>
-
-        <div class="rp-two">
-            <section class="c-panel" aria-labelledby="rp-q-h">
-                <div class="c-panel-head">
-                    <h2 id="rp-q-h">Review queue</h2>
-                    <span class="muted tnum" id="report-queue-success-rate">100% sent without error</span>
-                </div>
-                <table class="c-table rp-kv">
-                    <tbody>
-                        <tr><th scope="row">Approved, ready to submit</th><td id="report-queue-approved">0</td></tr>
-                        <tr><th scope="row">Submitted to ITMS</th><td id="report-queue-submitted">0</td></tr>
-                        <tr><th scope="row">Waiting for review</th><td id="report-queue-pending">0</td></tr>
-                        <tr class="rp-problem"><th scope="row">Missing the front or rear photo</th><td id="report-queue-incomplete">0</td></tr>
-                        <tr class="rp-problem"><th scope="row">Colour or plate does not match</th><td id="report-queue-conflicts">0</td></tr>
-                        <tr class="rp-problem"><th scope="row">Submission failed</th><td id="report-queue-failed">0</td></tr>
-                        <tr><th scope="row">Changed by hand</th><td id="report-queue-manual">0</td></tr>
-                    </tbody>
-                </table>
-            </section>
-
+            <!-- Counts for the selected day -->
             <section class="c-panel" aria-labelledby="rp-d-h">
-                <div class="c-panel-head"><h2 id="rp-d-h">This day</h2></div>
-                <table class="c-table rp-kv">
-                    <tbody>
-                        <tr><th scope="row">Photos brought in</th><td id="report-shift-photos">0</td></tr>
-                        <tr><th scope="row">Pairs made</th><td id="report-shift-pairs">0</td></tr>
-                        <tr><th scope="row">Pairs approved</th><td id="report-shift-approved">0</td></tr>
-                        <tr><th scope="row">Pairs submitted</th><td id="report-shift-submitted">0</td></tr>
-                        <tr><th scope="row">Front and rear plates</th><td id="report-hw-plates">0 / 0</td></tr>
-                        <tr><th scope="row">GPS trackers and beacons</th><td id="report-hw-trackers">0 / 0</td></tr>
-                    </tbody>
-                </table>
+                <div class="c-panel-head">
+                    <h2 id="rp-d-h">This day</h2>
+                    <span class="rp-scope" id="rp-day-scope">Selected day only</span>
+                </div>
+                <div class="rp-grid rp-day-grid">
+                    <div class="rp-total"><span class="rp-total-name">Photos brought in</span><span class="rp-total-n tnum" id="report-shift-photos">0</span></div>
+                    <div class="rp-total"><span class="rp-total-name">Pairs made</span><span class="rp-total-n tnum" id="report-shift-pairs">0</span></div>
+                    <div class="rp-total"><span class="rp-total-name">Pairs approved</span><span class="rp-total-n tnum" id="report-shift-approved">0</span></div>
+                    <div class="rp-total"><span class="rp-total-name">Pairs submitted</span><span class="rp-total-n tnum" id="report-shift-submitted">0</span></div>
+                    <div class="rp-total"><span class="rp-total-name">Front and rear plates</span><span class="rp-total-n rp-total-n-sm tnum" id="report-hw-plates">0 / 0</span></div>
+                    <div class="rp-total"><span class="rp-total-name">GPS trackers and beacons</span><span class="rp-total-n rp-total-n-sm tnum" id="report-hw-trackers">0 / 0</span></div>
+                </div>
             </section>
-        </div>
 
-        <section class="c-panel" aria-labelledby="rp-k-h">
-            <div class="c-panel-head">
-                <h2 id="rp-k-h">Installation kits</h2>
-                <span class="muted" id="report-kits-badge" hidden></span>
-            </div>
-            <div class="rp-kits">
-                <div class="rp-total">
-                    <span class="rp-total-name">New, not on an order</span>
-                    <span class="rp-total-n tnum"><span id="report-kits-new-count">0</span> <small class="muted" id="report-kits-new-pct">(0%)</small></span>
-                    <span class="rp-total-sub">In ITMS stock, not yet given to an order</span>
+            <!-- Overall totals -->
+            <section class="c-panel" aria-labelledby="rp-all-h">
+                <div class="c-panel-head">
+                    <h2 id="rp-all-h">Overall</h2>
+                    <span class="rp-scope">All days</span>
                 </div>
-                <div class="rp-total">
-                    <span class="rp-total-name">On an order</span>
-                    <span class="rp-total-n tnum" id="report-kits-alloc-count">0</span>
-                    <span class="rp-total-sub">Installation in progress</span>
+                <div class="rp-grid rp-totals">
+                    <div class="rp-total">
+                        <span class="rp-total-name">Photos</span>
+                        <span class="rp-total-n tnum" id="report-val-photos-total">0</span>
+                        <span class="rp-total-sub" id="report-val-photos-breakdown">Front 0, rear 0</span>
+                    </div>
+                    <div class="rp-total">
+                        <span class="rp-total-name">Photo batches</span>
+                        <span class="rp-total-n tnum" id="report-val-batches-total">0</span>
+                        <span class="rp-total-sub" id="report-val-batches-today">This day 0</span>
+                    </div>
+                    <div class="rp-total">
+                        <span class="rp-total-name">Photo pairs</span>
+                        <span class="rp-total-n tnum" id="report-val-pairs-total">0</span>
+                        <span class="rp-total-sub" id="report-val-pairs-approved">Approved 0, submitted 0</span>
+                    </div>
+                    <div class="rp-total">
+                        <span class="rp-total-name">ITMS orders</span>
+                        <span class="rp-total-n tnum" id="report-val-orders-total">0</span>
+                        <span class="rp-total-sub" id="report-val-orders-active">Active 0, archive 0</span>
+                    </div>
+                    <div class="rp-total">
+                        <span class="rp-total-name">Installation kits</span>
+                        <span class="rp-total-n tnum" id="report-val-kits-total">0</span>
+                        <span class="rp-total-sub" id="report-val-kits-unallocated">New 0 (0%)</span>
+                    </div>
                 </div>
-                <div class="rp-total">
-                    <span class="rp-total-name">Installed</span>
-                    <span class="rp-total-n tnum" id="report-kits-inst-count">0</span>
-                    <span class="rp-total-sub">Finished and on the ITMS archive</span>
-                </div>
+            </section>
+
+            <div class="rp-two">
+                <section class="c-panel" aria-labelledby="rp-q-h">
+                    <div class="c-panel-head">
+                        <h2 id="rp-q-h">Review queue</h2>
+                        <span class="rp-scope">All days</span>
+                    </div>
+                    <table class="c-table rp-kv">
+                        <tbody>
+                            <tr><th scope="row">Approved, ready to submit</th><td id="report-queue-approved">0</td></tr>
+                            <tr><th scope="row">Submitted to ITMS</th><td id="report-queue-submitted">0</td></tr>
+                            <tr><th scope="row">Waiting for review</th><td id="report-queue-pending">0</td></tr>
+                            <tr class="rp-problem"><th scope="row">Missing the front or rear photo</th><td id="report-queue-incomplete">0</td></tr>
+                            <tr class="rp-problem"><th scope="row">Colour or plate does not match</th><td id="report-queue-conflicts">0</td></tr>
+                            <tr class="rp-problem"><th scope="row">Submission failed</th><td id="report-queue-failed">0</td></tr>
+                            <tr><th scope="row">Changed by hand</th><td id="report-queue-manual">0</td></tr>
+                        </tbody>
+                    </table>
+                    <p class="rp-foot muted tnum" id="report-queue-success-rate">100% sent without error</p>
+                </section>
+
+                <section class="c-panel" aria-labelledby="rp-k-h">
+                    <div class="c-panel-head">
+                        <h2 id="rp-k-h">Installation kits</h2>
+                        <span class="rp-scope">In stock now</span>
+                        <span class="muted" id="report-kits-badge" hidden></span>
+                    </div>
+                    <div class="rp-grid rp-kits">
+                        <div class="rp-total">
+                            <span class="rp-total-name">New, not on an order</span>
+                            <span class="rp-total-n tnum"><span id="report-kits-new-count">0</span> <small class="muted" id="report-kits-new-pct">(0%)</small></span>
+                            <span class="rp-total-sub">In ITMS stock, not yet given to an order</span>
+                        </div>
+                        <div class="rp-total">
+                            <span class="rp-total-name">On an order</span>
+                            <span class="rp-total-n tnum" id="report-kits-alloc-count">0</span>
+                            <span class="rp-total-sub">Installation in progress</span>
+                        </div>
+                        <div class="rp-total">
+                            <span class="rp-total-name">Installed</span>
+                            <span class="rp-total-n tnum" id="report-kits-inst-count">0</span>
+                            <span class="rp-total-sub">Finished and on the ITMS archive</span>
+                        </div>
+                    </div>
+                    <div class="c-scroll">
+                        <table class="c-table rp-wh rp-cards">
+                            <thead>
+                                <tr><th scope="col">Warehouse</th><th scope="col">Kits</th><th scope="col">New</th><th scope="col">On an order</th><th scope="col">Installed</th></tr>
+                            </thead>
+                            <tbody id="report-warehouses-tbody">
+                                <tr><td colspan="5" class="muted">Loading warehouses…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
             </div>
-            <div class="c-scroll">
-                <table class="c-table rp-wh">
-                    <thead>
-                        <tr><th scope="col">Warehouse</th><th scope="col">Kits</th><th scope="col">New</th><th scope="col">On an order</th><th scope="col">Installed</th></tr>
-                    </thead>
-                    <tbody id="report-warehouses-tbody">
-                        <tr><td colspan="5" class="muted">Loading warehouses…</td></tr>
-                    </tbody>
-                </table>
-            </div>
-        </section>
+        </div>
 
     </div>
 </div>

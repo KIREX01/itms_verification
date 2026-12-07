@@ -96,7 +96,12 @@ function reportKvRows(entries, emptyText) {
 function renderReportTotals(t) {
     if (!t) return;
 
-    reportSetText("report-generated-timestamp", t.generated_at ? `Updated ${t.generated_at}` : "Updated just now");
+    const stampEl = document.getElementById("report-generated-timestamp");
+    if (stampEl) {
+        const m = /(\d{1,2}:\d{2})/.exec(t.generated_at || "");
+        stampEl.textContent = m ? `updated ${m[1]}` : "updated just now";
+        stampEl.title = t.generated_at ? `Updated ${t.generated_at}` : "";
+    }
 
     // Where every plate of the day is (PO suffix date check)
     renderDateDrivenSection(t.date_driven || {});
@@ -108,9 +113,9 @@ function renderReportTotals(t) {
     const k = t.kits || {};
 
     reportSetText("report-val-photos-total", p.total ?? 0);
-    reportSetText("report-val-photos-breakdown", `Front ${p.front ?? 0}, rear ${p.rear ?? 0}, today ${p.today ?? 0}`);
+    reportSetText("report-val-photos-breakdown", `Front ${p.front ?? 0}, rear ${p.rear ?? 0}, this day ${p.today ?? 0}`);
     reportSetText("report-val-batches-total", b.total ?? 0);
-    reportSetText("report-val-batches-today", `Today ${b.today ?? 0}, about ${b.avg_photos_per_batch ?? 0} photos each`);
+    reportSetText("report-val-batches-today", `This day ${b.today ?? 0}, about ${b.avg_photos_per_batch ?? 0} photos each`);
     reportSetText("report-val-pairs-total", pr.total ?? 0);
     reportSetText("report-val-pairs-approved", `Approved ${pr.approved ?? 0}, submitted ${pr.submitted ?? 0}`);
     reportSetText("report-val-orders-total", o.total ?? 0);
@@ -133,10 +138,10 @@ function renderReportTotals(t) {
             tbodyWh.innerHTML = warehouses.map(w => `
                 <tr>
                     <th scope="row">${escapeHtml(w.warehouse || "Not set")}</th>
-                    <td class="tnum">${w.total || 0}</td>
-                    <td class="tnum">${w.new || 0}</td>
-                    <td class="tnum">${w.allocated || 0}</td>
-                    <td class="tnum">${w.installed || 0}</td>
+                    <td class="tnum" data-label="Kits">${w.total || 0}</td>
+                    <td class="tnum" data-label="New">${w.new || 0}</td>
+                    <td class="tnum" data-label="On an order">${w.allocated || 0}</td>
+                    <td class="tnum" data-label="Installed">${w.installed || 0}</td>
                 </tr>`).join("");
         }
     }
@@ -177,9 +182,29 @@ function renderDateDrivenSection(dd) {
     reportSetText("report-active-shift-badge", `${fmt} (${suf})`);
     const nOrders = dd.total_orders_for_date ?? 0;
     const ordersWord = `${nOrders} order${nOrders === 1 ? "" : "s"}`;
-    reportSetText("report-po-check", dd.is_all_dates
-        ? `All work dates: ${ordersWord} in total.`
-        : `Order dates checked against the PO suffix ${suf}: ${ordersWord} for ${fmt}.`);
+    const shortDay = reportShortDate(fmt);
+    const poCheck = document.getElementById("report-po-check");
+    if (poCheck) {
+        poCheck.textContent = dd.is_all_dates ? `${ordersWord}, all dates` : `${ordersWord} on ${shortDay}`;
+        poCheck.title = dd.is_all_dates
+            ? `All work dates: ${ordersWord} in total.`
+            : `Order dates checked against the PO suffix ${suf}: ${ordersWord} for ${fmt}.`;
+    }
+    // The PO suffix check shows only when it finds a mismatch.
+    const mismatchEl = document.getElementById("report-po-mismatch");
+    if (mismatchEl) {
+        const expected = reportSuffixFromDate(fmt);
+        const workSuf = (dd.stock_reconciliation || {}).work_date_suffix || "";
+        let msg = "";
+        if (!dd.is_all_dates && expected && suf !== expected) {
+            msg = `The PO suffix ${suf} does not match ${fmt}: check the order dates.`;
+        } else if (!dd.is_all_dates && workSuf && workSuf !== suf) {
+            msg = `The PO suffix ${suf} does not match the working day (${workSuf}): check the order dates.`;
+        }
+        mismatchEl.textContent = msg;
+        mismatchEl.hidden = !msg;
+    }
+    reportSetText("rp-day-scope", dd.is_all_dates ? "All dates" : `${shortDay} only`);
 
     // Installed, on the archive
     const inst = dd.installed_archive || {};
@@ -242,11 +267,66 @@ function renderDateDrivenSection(dd) {
     document.getElementById("rp-un-h")?.classList.toggle("bad", unallocN > 0);
 
     cachedUnallocatedItems = unalloc.items || [];
+    reportMarkEmpty("rp-unallocated-panel", cachedUnallocatedItems.length === 0 && unallocN === 0, "report-unallocated-search");
     renderUnallocatedTable(cachedUnallocatedItems);
 
     cachedSkippedItems = sc.items || [];
+    reportMarkEmpty("rp-skipped-panel", cachedSkippedItems.length === 0 && Number(skippedN) === 0, "report-skipped-search");
     renderSkippedTable(cachedSkippedItems);
 }
+
+/** "08.12.2026" -> "8 Dec". */
+function reportShortDate(fmt) {
+    const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(fmt || "");
+    if (!m) return fmt || "";
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `${Number(m[1])} ${months[Number(m[2]) - 1] || m[2]}`;
+}
+
+/** "08.12.2026" -> "081226" (the PO suffix the day's orders should carry). */
+function reportSuffixFromDate(fmt) {
+    const m = /^(\d{2})\.(\d{2})\.\d{2}(\d{2})$/.exec(fmt || "");
+    return m ? `${m[1]}${m[2]}${m[3]}` : "";
+}
+
+/** An empty problem list collapses to one line: no filter, no table, no actions. */
+function reportMarkEmpty(panelId, isEmpty, searchId) {
+    const panel = document.getElementById(panelId);
+    if (!panel) return;
+    panel.classList.toggle("is-empty", isEmpty);
+    if (isEmpty) {
+        const search = document.getElementById(searchId);
+        if (search) search.value = "";
+    }
+}
+
+/** This day / Totals views (remembered on this device). */
+const REPORT_VIEW_KEY = "close_reports_view";
+
+function setReportView(view) {
+    const v = view === "totals" ? "totals" : "day";
+    try { localStorage.setItem(REPORT_VIEW_KEY, v); } catch (_) { /* private mode */ }
+    [["day", "rp-tab-day", "rp-view-day"], ["totals", "rp-tab-totals", "rp-view-totals"]].forEach(([name, tabId, paneId]) => {
+        const on = name === v;
+        const tab = document.getElementById(tabId);
+        const pane = document.getElementById(paneId);
+        if (tab) { tab.setAttribute("aria-selected", on ? "true" : "false"); tab.classList.toggle("active", on); }
+        if (pane) pane.hidden = !on;
+    });
+}
+
+function initReportView() {
+    let v = "day";
+    try { v = localStorage.getItem(REPORT_VIEW_KEY) || "day"; } catch (_) { /* private mode */ }
+    setReportView(v);
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initReportView);
+} else {
+    initReportView();
+}
+window.setReportView = setReportView;
 
 const REPORT_UNALLOC_SOURCE = {
     PAIR_LINK_FAILED: "Photo pair not linked to an order",
@@ -259,7 +339,8 @@ function renderUnallocatedTable(items) {
     const more = document.getElementById("report-unallocated-more");
 
     if (!items || items.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="4" class="muted">None. Every plate taken to the line is on an order or on the archive.</td></tr>`;
+        const msg = cachedUnallocatedItems.length ? "No plates match the filter." : "None. Every plate taken to the line is on an order or on the archive.";
+        tbody.innerHTML = `<tr><td colspan="4" class="muted">${msg}</td></tr>`;
         if (more) more.hidden = true;
         return;
     }
@@ -270,10 +351,10 @@ function renderUnallocatedTable(items) {
         const reason = item.reason ? `<span class="rp-note">${escapeHtml(item.reason)}</span>` : "";
         return `
             <tr>
-                <td>${reportPlateChip(item)}</td>
-                <td><span class="bad">${escapeHtml(label)}</span>${sourceId ? `<span class="rp-note">${escapeHtml(sourceId)}</span>` : ""}${reason}</td>
-                <td>${escapeHtml(item.warehouse || item.status || "")}</td>
-                <td class="tnum muted">${escapeHtml(item.date || "")}</td>
+                <td class="rp-c-plate">${reportPlateChip(item)}</td>
+                <td data-label="From"><span class="bad">${escapeHtml(label)}</span>${sourceId ? `<span class="rp-note">${escapeHtml(sourceId)}</span>` : ""}${reason}</td>
+                <td data-label="Kept at">${escapeHtml(item.warehouse || item.status || "") || '<span class="muted">Not known</span>'}</td>
+                <td class="tnum muted rp-c-date" data-label="Date">${escapeHtml(item.date || "")}</td>
             </tr>`;
     }).join("");
 
@@ -311,7 +392,8 @@ function renderSkippedTable(items) {
     if (!tbody) return;
 
     if (!items || items.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" class="muted">Nothing skipped. Every plate was scanned out of the safe room and photographed.</td></tr>`;
+        const msg = cachedSkippedItems.length ? "No plates match the filter." : "Nothing skipped. Every plate was scanned out of the safe room and photographed.";
+        tbody.innerHTML = `<tr><td colspan="5" class="muted">${msg}</td></tr>`;
         return;
     }
 
@@ -322,11 +404,11 @@ function renderSkippedTable(items) {
         const vin = item.vin && item.vin !== "—" ? item.vin : "";
         return `
             <tr>
-                <td>${reportPlateChip(item)}</td>
-                <td>${escapeHtml(order)}<span class="rp-note">${escapeHtml(item.stage || "")}</span></td>
-                <td><span class="bad">${escapeHtml(label)}</span><span class="rp-note">${escapeHtml(item.reason || "")}</span></td>
-                <td>${escapeHtml(vin)}<span class="rp-note">${escapeHtml(item.warehouse || "")}</span></td>
-                <td>${escapeHtml(item.action_required || "")}</td>
+                <td class="rp-c-plate">${reportPlateChip(item)}</td>
+                <td data-label="Order">${escapeHtml(order)}<span class="rp-note">${escapeHtml(item.stage || "")}</span></td>
+                <td data-label="Why"><span class="bad">${escapeHtml(label)}</span><span class="rp-note">${escapeHtml(item.reason || "")}</span></td>
+                <td data-label="Vehicle">${escapeHtml(vin) || '<span class="muted">Not known</span>'}<span class="rp-note">${escapeHtml(item.warehouse || "")}</span></td>
+                <td data-label="To do">${escapeHtml(item.action_required || "")}</td>
             </tr>`;
     }).join("");
 }

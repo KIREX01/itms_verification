@@ -10,7 +10,7 @@ document.addEventListener("DOMContentLoaded", () => {
     fetchPairs();
     fetchItmsStatus();
     initDropzones();
-    appendConsoleLog("ITMS Closing System initialized. Operator ready.", "info");
+    console.log("CLOSE Copilot ready.");  // startup note stays in the console, not in the day bar
 
     // 2. Periodic telemetry polling intervals
     setInterval(fetchStats, 8000);

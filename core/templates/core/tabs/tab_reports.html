@@ -31,7 +31,7 @@
                         <a href="javascript:void(0)" role="menuitem" onclick="downloadReportCsv('master')">All photo pairs</a>
                         <a href="javascript:void(0)" role="menuitem" onclick="downloadReportCsv('stages')">Orders by stage</a>
                         <a href="javascript:void(0)" role="menuitem" onclick="downloadReportCsv('scanned_vs_skipped')">Scanned and skipped</a>
-                        <a href="javascript:void(0)" role="menuitem" onclick="downloadReportCsv('unallocated')">On the line, not on an order</a>
+                        <a href="javascript:void(0)" role="menuitem" onclick="downloadReportCsv('unallocated')">Unallocated kits (CSV)</a>
                         <a href="javascript:void(0)" role="menuitem" onclick="downloadReportCsv('archived')">Installed, on the ITMS archive</a>
                         <a href="javascript:void(0)" role="menuitem" onclick="downloadReportCsv('pending')">Not installed yet</a>
                     </div>
@@ -63,9 +63,9 @@
                     <span class="rp-cat-sub"><span class="tnum" id="report-cat2-pct">0%</span> of the day's orders, still active</span>
                 </div>
                 <div class="rp-cat">
-                    <span class="rp-cat-name">On the line, not on an order</span>
+                    <span class="rp-cat-name">Unallocated</span>
                     <span class="rp-cat-n tnum" id="report-cat3-count">0</span>
-                    <span class="rp-cat-sub" id="report-cat3-breakdown">Found by elimination</span>
+                    <span class="rp-cat-sub" id="report-cat3-breakdown">Taken to the line, not on an order or the archive</span>
                     <span class="rp-cat-flag" id="report-cat3-badge"></span>
                 </div>
                 <div class="rp-cat">
@@ -79,7 +79,7 @@
             <section class="c-panel rp-problems" id="rp-unallocated-panel" aria-labelledby="rp-un-h">
                 <div class="c-panel-head">
                     <div class="rp-head-text">
-                        <h2 id="rp-un-h">On the line, not on an order</h2>
+                        <h2 id="rp-un-h">Unallocated</h2>
                         <span class="muted rp-empty">Nothing to fix: every plate taken to the line is on an order or the archive.</span>
                     </div>
                     <div class="c-actions rp-list-actions">
@@ -247,7 +247,7 @@
                     </div>
                     <div class="rp-grid rp-kits">
                         <div class="rp-total">
-                            <span class="rp-total-name">New, not on an order</span>
+                            <span class="rp-total-name">New (unallocated)</span>
                             <span class="rp-total-n tnum"><span id="report-kits-new-count">0</span> <small class="muted" id="report-kits-new-pct">(0%)</small></span>
                             <span class="rp-total-sub">In ITMS stock, not yet given to an order</span>
                         </div>
@@ -265,7 +265,7 @@
                     <div class="c-scroll">
                         <table class="c-table rp-wh rp-cards">
                             <thead>
-                                <tr><th scope="col">Warehouse</th><th scope="col">Kits</th><th scope="col">New</th><th scope="col">On an order</th><th scope="col">Installed</th></tr>
+                                <tr><th scope="col">Warehouse</th><th scope="col">Kits</th><th scope="col">Unallocated</th><th scope="col">On an order</th><th scope="col">Installed</th></tr>
                             </thead>
                             <tbody id="report-warehouses-tbody">
                                 <tr><td colspan="5" class="muted">Loading warehouses…</td></tr>

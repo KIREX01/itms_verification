@@ -121,7 +121,7 @@ function renderReportTotals(t) {
     reportSetText("report-val-orders-total", o.total ?? 0);
     reportSetText("report-val-orders-active", `Active ${o.active ?? 0}, archive ${o.archive ?? 0}`);
     reportSetText("report-val-kits-total", k.total ?? 0);
-    reportSetText("report-val-kits-unallocated", `New ${k.new_unallocated ?? 0} (${k.unallocated_pct || "0%"})`);
+    reportSetText("report-val-kits-unallocated", `Unallocated ${k.new_unallocated ?? 0} (${k.unallocated_pct || "0%"})`);
 
     // Installation kits
     reportSetText("report-kits-new-count", k.new_unallocated ?? 0);
@@ -139,7 +139,7 @@ function renderReportTotals(t) {
                 <tr>
                     <th scope="row">${escapeHtml(w.warehouse || "Not set")}</th>
                     <td class="tnum" data-label="Kits">${w.total || 0}</td>
-                    <td class="tnum" data-label="New">${w.new || 0}</td>
+                    <td class="tnum" data-label="Unallocated">${w.new || 0}</td>
                     <td class="tnum" data-label="On an order">${w.allocated || 0}</td>
                     <td class="tnum" data-label="Installed">${w.installed || 0}</td>
                 </tr>`).join("");
@@ -267,7 +267,8 @@ function renderDateDrivenSection(dd) {
     document.getElementById("rp-un-h")?.classList.toggle("bad", unallocN > 0);
 
     cachedUnallocatedItems = unalloc.items || [];
-    reportMarkEmpty("rp-unallocated-panel", cachedUnallocatedItems.length === 0 && unallocN === 0, "report-unallocated-search");
+    // The Unallocated table always shows, with a plain row when there is nothing (owner's request).
+    reportMarkEmpty("rp-unallocated-panel", false, "report-unallocated-search");
     renderUnallocatedTable(cachedUnallocatedItems);
 
     cachedSkippedItems = sc.items || [];
@@ -339,7 +340,7 @@ function renderUnallocatedTable(items) {
     const more = document.getElementById("report-unallocated-more");
 
     if (!items || items.length === 0) {
-        const msg = cachedUnallocatedItems.length ? "No plates match the filter." : "None. Every plate taken to the line is on an order or on the archive.";
+        const msg = cachedUnallocatedItems.length ? "No plates match the filter." : "No unallocated kits. Every plate taken to the line is on an order or on the archive.";
         tbody.innerHTML = `<tr><td colspan="4" class="muted">${msg}</td></tr>`;
         if (more) more.hidden = true;
         return;
@@ -792,7 +793,7 @@ async function refreshStockKitReadinessInModal() {
             if (elInst) elInst.textContent = r.installed_archived ?? 0;
             if (elWh && r.facility_name) elWh.textContent = r.facility_name.substring(0, 24);
             if (elBadge) {
-                elBadge.textContent = `${r.new_unallocated ?? 0} Ready ('New')`;
+                elBadge.textContent = `${r.new_unallocated ?? 0} unallocated, ready for the line`;
             }
         }
     } catch (err) {

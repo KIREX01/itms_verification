@@ -186,7 +186,7 @@
                             <button type="button" role="tab" class="stock-table-filter-pill active" aria-selected="true" id="btn-filter-disp-all" onclick="filterDispatchTable('all')">All <span class="tnum" id="count-disp-all">0</span></button>
                             <button type="button" role="tab" class="stock-table-filter-pill" aria-selected="false" id="btn-filter-disp-valid" onclick="filterDispatchTable('valid')">On stock <span class="tnum" id="count-disp-valid">0</span></button>
                             <button type="button" role="tab" class="stock-table-filter-pill is-bad" aria-selected="false" id="btn-filter-disp-blocked" onclick="filterDispatchTable('blocked')">Not on stock <span class="tnum" id="count-disp-blocked">0</span></button>
-                            <button type="button" role="tab" class="stock-table-filter-pill" aria-selected="false" id="btn-filter-disp-unalloc" onclick="filterDispatchTable('unallocated')">Not matched <span class="tnum" id="count-disp-unalloc">0</span></button>
+                            <button type="button" role="tab" class="stock-table-filter-pill" aria-selected="false" id="btn-filter-disp-unalloc" onclick="filterDispatchTable('unallocated')">Unallocated <span class="tnum" id="count-disp-unalloc">0</span></button>
                         </div>
                         <div class="c-actions">
                             <button type="button" class="c-btn sm danger" id="btn-clear-dispatches" onclick="clearDispatchesToday()">Clear today's dispatches</button>
@@ -337,7 +337,7 @@
                             <dt>Motorcycle</dt><dd id="ins-order-bike">-</dd>
                             <dt>Chassis</dt><dd id="ins-order-chassis">-</dd>
                         </dl>
-                        <p id="ins-unallocated-box" class="muted" style="display:none;">Not linked to an order yet. Free to give to the line.</p>
+                        <p id="ins-unallocated-box" class="muted" style="display:none;">Unallocated kit: free to give to the line.</p>
                         <a href="#" id="link-ins-itms-web" target="_blank" rel="noopener noreferrer" class="c-btn sm stock-ins-link" style="display:none;">Open on ITMS {% icon "external" %}</a>
                     </section>
                     <section id="ins-dispatch-section" style="display:none;">

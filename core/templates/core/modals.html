@@ -466,12 +466,12 @@
                     <div class="c-stat"><span class="n" id="shift-res-archived">0</span><span class="l">Completed in ITMS</span></div>
                     <div class="c-stat"><span class="n" id="shift-res-pending">0</span><span class="l">Still open</span></div>
                     <div class="c-stat"><span class="n" id="shift-res-returned">0</span><span class="l">Brought back</span></div>
-                    <div class="c-stat bad"><span class="n" id="shift-res-unallocated">0</span><span class="l">Not on any order</span></div>
+                    <div class="c-stat bad"><span class="n" id="shift-res-unallocated">0</span><span class="l">Unallocated</span></div>
                 </div>
                 <div>
                     <h3 class="c-section-title">Download CSV</h3>
                     <div class="c-actions" style="margin-top:8px;">
-                        <button type="button" class="c-btn sm" onclick="downloadShiftCsvFromModal('unallocated')">{% icon "download" %} Not on any order (<span id="btn-cnt-unallocated" class="tnum">0</span>)</button>
+                        <button type="button" class="c-btn sm" onclick="downloadShiftCsvFromModal('unallocated')">{% icon "download" %} Unallocated kits (<span id="btn-cnt-unallocated" class="tnum">0</span>)</button>
                         <button type="button" class="c-btn sm" onclick="downloadShiftCsvFromModal('archived')">{% icon "download" %} Completed (<span id="btn-cnt-archived" class="tnum">0</span>)</button>
                         <button type="button" class="c-btn sm" onclick="downloadShiftCsvFromModal('pending')">{% icon "download" %} Still open (<span id="btn-cnt-pending" class="tnum">0</span>)</button>
                         <button type="button" class="c-btn sm" onclick="downloadShiftCsvFromModal('dispatched')">{% icon "download" %} Taken to the line (<span id="btn-cnt-dispatched" class="tnum">0</span>)</button>

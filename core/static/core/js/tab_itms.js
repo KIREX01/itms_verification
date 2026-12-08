@@ -784,6 +784,7 @@ function openItmsOrderDetailsModal(order) {
     if (modalQuickInstallBtn) {
         if (!isKit && !isArchive && order && order.order_number) {
             modalQuickInstallBtn.style.display = "inline-flex";
+            const qNote = document.getElementById("itms-modal-quick-note"); if (qNote) qNote.style.display = "";
             modalQuickInstallBtn.onclick = () => {
                 closeModal("modal-itms-order-details");
                 if (typeof window.openOrderInstallModal === "function") {
@@ -792,6 +793,7 @@ function openItmsOrderDetailsModal(order) {
             };
         } else {
             modalQuickInstallBtn.style.display = "none";
+            const qNote = document.getElementById("itms-modal-quick-note"); if (qNote) qNote.style.display = "none";
         }
     }
 
@@ -813,10 +815,8 @@ function selectItmsOrderAtIndex(idx) {
     if (itmsExplorerOrders && itmsExplorerOrders[idx]) {
         const order = itmsExplorerOrders[idx];
         selectItmsOrder(order, idx);
-        if (window.innerWidth <= 900) {
-            const insp = document.getElementById("itms-inspector-panel");
-            if (insp && typeof insp.scrollIntoView === "function") insp.scrollIntoView({ behavior: "smooth", block: "start" });
-        }
+        // As in the old version: tapping a record opens its details in a pop-up.
+        openItmsOrderDetailsModal(order);
     }
 }
 

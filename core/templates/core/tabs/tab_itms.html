@@ -133,7 +133,8 @@
                 </div>
             </section>
 
-            <aside class="c-panel itms-insp" id="itms-inspector-panel" aria-labelledby="itms-insp-order">
+            <!-- Details open in a pop-up (modal-itms-order-details). This panel stays hidden: scripts still fill it. -->
+            <aside class="c-panel itms-insp" id="itms-inspector-panel" hidden aria-hidden="true">
                 <div class="itms-insp-head">
                     <h2 id="itms-insp-order">No order picked</h2>
                     <span class="plate itms-insp-plate is-empty" id="itms-insp-plate">—</span>
@@ -147,7 +148,6 @@
                     <button type="button" class="c-btn primary" id="btn-itms-insp-quick-install" onclick="openCurrentOrderInInstallModal()" style="display:none;">Quick install this order</button>
                     <button type="button" class="c-btn" onclick="openCurrentOrderInModal()">{% icon "view" %} Full details</button>
                 </div>
-                <p class="muted itms-insp-note" data-cap="queue.edit">Quick install: fill in the plates and tracker, add the front and rear photos, then finish on ITMS. Works the same on a phone.</p>
 
                 <div id="itms-insp-photos-section">
                     <h3 class="itms-insp-sub">Photos on ITMS</h3>

@@ -213,3 +213,7 @@
 @media (max-width: 640px) {
     #order-install-modal .qi-photo-state { flex-direction: column; }
 }
+
+/* Details open in a pop-up, as in the old version: no inspector panel under or beside the list. */
+#pane-itms .itms-insp { display: none !important; }
+#pane-itms .itms-split > section { flex: 1 1 100%; }

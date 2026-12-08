@@ -237,8 +237,12 @@ def api_upload_photos(request: HttpRequest) -> JsonResponse:
             "vault_file": img.vault_file if img else None,
         })
 
+    # The web app sends defer_processing=1 and starts the pipeline for this batch right after,
+    # so the upload answers as soon as the photos are saved (no minutes-long wait on a phone).
+    defer = str(request.POST.get("defer_processing", "")).strip().lower() in ("1", "true", "yes")
+
     # Run vision pipeline on each newly ingested photo for ALPR plate detection
-    for new_img in new_images:
+    for new_img in ([] if defer else new_images):
         try:
             vault_service.process_single_image_vision(new_img)
         except Exception as ve:
@@ -260,19 +264,21 @@ def api_upload_photos(request: HttpRequest) -> JsonResponse:
     is_symmetric = (front_count == rear_count and front_count > 0)
     discrepancy = abs(front_count - rear_count)
 
-    # Automatic initial association & order matching
-    try:
-        from core.matcher import association, order_matcher
-        association.run_association(batch_id=batch.batch_id)
-        order_matcher.match_all_pending_pairs()
-    except Exception as assoc_err:
-        logger.warning("Auto-association warning on API upload %s: %s", batch.batch_id, assoc_err)
+    # Automatic initial association & order matching (the pipeline does this when deferred)
+    if not defer:
+        try:
+            from core.matcher import association, order_matcher
+            association.run_association(batch_id=batch.batch_id)
+            order_matcher.match_all_pending_pairs()
+        except Exception as assoc_err:
+            logger.warning("Auto-association warning on API upload %s: %s", batch.batch_id, assoc_err)
 
     pairs_count = VehicleInstallationPair.objects.filter(Q(front_image__batch=batch) | Q(rear_image__batch=batch)).count()
 
     return JsonResponse({
         "success": True,
         "batch_id": batch.batch_id,
+        "processing_deferred": defer,
         "pairs_count": pairs_count,
         "source_type": batch.source_type,
         "source_label": batch.source_label,

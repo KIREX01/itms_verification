@@ -461,6 +461,12 @@ let activeIngestPollInterval = null;
 let isBatchIngesting = false;
 
 function openBatchUploadModal() {
+    if (isBatchIngesting) {
+        // One batch at a time: show the batch that is still uploading or being read.
+        openModal("modal-batch-upload");
+        showToast("The last batch is still being processed. You can upload again when it is done.", "info");
+        return;
+    }
     tabSelectedFrontFiles = [];
     tabSelectedRearFiles = [];
     setText("count-tab-front", "0 files selected");
@@ -501,7 +507,8 @@ function openBatchUploadModal() {
         titleBadge.className = "badge badge-yellow";
     }
 
-    isBatchIngesting = false;
+    const btnUp = document.getElementById("btn-submit-tab-upload");
+    if (btnUp) btnUp.disabled = false;
     openModal("modal-batch-upload");
 }
 
@@ -687,6 +694,26 @@ async function compressImageForUpload(file, maxDimension = 1920, quality = 0.85)
     if (file.size < 450 * 1024) {
         return file;
     }
+    if (typeof createImageBitmap === "function") {
+        try {
+            const bmp = await createImageBitmap(file);
+            let w = bmp.width, h = bmp.height;
+            if (w > maxDimension || h > maxDimension) {
+                if (w > h) { h = Math.round((h * maxDimension) / w); w = maxDimension; }
+                else { w = Math.round((w * maxDimension) / h); h = maxDimension; }
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w; canvas.height = h;
+            canvas.getContext("2d").drawImage(bmp, 0, 0, w, h);
+            if (typeof bmp.close === "function") bmp.close();
+            const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", quality));
+            canvas.width = canvas.height = 0;
+            if (blob && blob.size < file.size) {
+                return new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg", lastModified: file.lastModified || Date.now() });
+            }
+            return file;
+        } catch (err) { /* fall back to the older path below */ }
+    }
     return new Promise((resolve) => {
         const img = new Image();
         const reader = new FileReader();
@@ -733,25 +760,22 @@ async function compressImageForUpload(file, maxDimension = 1920, quality = 0.85)
 }
 
 async function submitTabBatchUpload() {
+    if (isBatchIngesting) return;  // a second tap must never start a second batch
     const total = tabSelectedFrontFiles.length + tabSelectedRearFiles.length;
     if (total === 0) {
         showToast("Choose the photos to upload first", "error");
         return;
     }
+    isBatchIngesting = true;
+    const btnUp = document.getElementById("btn-submit-tab-upload");
+    if (btnUp) btnUp.disabled = true;
 
     const formData = new FormData();
     const labelInput = document.getElementById("batch-upload-label");
     const labelText = (labelInput ? labelInput.value.trim() : "") || "Web Console Upload";
     formData.append("batch_label", labelText);
 
-    // Optimize images client-side before upload to prevent server OOM and accelerate transfer
-    const compressedFront = await Promise.all(tabSelectedFrontFiles.map(f => compressImageForUpload(f)));
-    const compressedRear = await Promise.all(tabSelectedRearFiles.map(f => compressImageForUpload(f)));
-    compressedFront.forEach(f => formData.append("front_photos", f));
-    compressedRear.forEach(f => formData.append("rear_photos", f));
-
     // Transition view to progress view
-    isBatchIngesting = true;
     const formView = document.getElementById("batch-upload-form-view");
     const progressView = document.getElementById("batch-upload-progress-view");
     const formActions = document.getElementById("batch-footer-form-actions");
@@ -774,6 +798,20 @@ async function submitTabBatchUpload() {
     setText("ingest-batch-id", "Creating batch...");
     setText("ingest-total-photos", `${total} photos chosen`);
     setIngestProgress(2, "Starting the upload...");
+    setStepStatus(1, "active", "Preparing", "refresh");
+
+    // Shrink photos one at a time (all at once froze phones), showing a count as it goes.
+    const prepared = [...tabSelectedFrontFiles.map(f => ["front_photos", f]), ...tabSelectedRearFiles.map(f => ["rear_photos", f])];
+    for (let k = 0; k < prepared.length; k++) {
+        const [field, file] = prepared[k];
+        const pct = Math.round(((k + 1) / prepared.length) * 10);
+        setIngestProgress(pct, `Preparing photos: ${k + 1} of ${prepared.length}`);
+        setText("ingest-step-1-desc", `Preparing ${k + 1} of ${prepared.length} photos for sending.`);
+        formData.append(field, await compressImageForUpload(file));
+        await new Promise(r => setTimeout(r, 0));  // let the screen update between photos
+    }
+    // Reading and matching run in the pipeline started below, so the server answers right after saving.
+    formData.append("defer_processing", "1");
     setStepStatus(1, "active", "Uploading", "refresh");
 
     const xhr = new XMLHttpRequest();
@@ -782,7 +820,7 @@ async function submitTabBatchUpload() {
     xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && e.total > 0) {
             const rawPct = Math.round((e.loaded / e.total) * 100);
-            const scaledPct = Math.round((rawPct * 0.35)); // 0% to 35% of total pipeline
+            const scaledPct = 10 + Math.round(rawPct * 0.28); // 10% to 38%: preparing takes 0% to 10%
             const loadedMB = (e.loaded / (1024 * 1024)).toFixed(1);
             const totalMB = (e.total / (1024 * 1024)).toFixed(1);
             setIngestProgress(scaledPct, `Uploading photos: ${loadedMB} of ${totalMB} MB (${rawPct}%)`);
@@ -802,14 +840,14 @@ async function submitTabBatchUpload() {
 
         // Step 2: Vault Cryptographic Storage & Deduplication
         setStepStatus(2, "completed", "Saved", "yes");
-        setText("ingest-step-2-desc", `Saved ${data.ingested_count} photos and made ${Math.min(data.front_count || 0, data.rear_count || 0)} front and rear pairs.`);
-        setStepStatus(2, "completed", "Paired", "yes");
+        const dupes = Number(data.duplicate_count || 0);
+        setText("ingest-step-2-desc", `Saved ${data.ingested_count} photos${dupes ? `, skipped ${dupes} already uploaded` : ""}.`);
 
         // Immediately refresh Review Queue so operator sees pairs & photos instantly!
         if (typeof fetchPairs === "function") void fetchPairs();
         if (typeof fetchBatchesList === "function") void fetchBatchesList();
         if (typeof fetchStats === "function") void fetchStats();
-        updateGlobalBgUploadPill("Photos saved and paired", 45, "Reading plates");
+        updateGlobalBgUploadPill("Photos saved", 45, "Reading plates");
         setIngestProgress(40, "Photos saved. Reading plates...");
 
         // Clear file selections in memory
@@ -858,6 +896,8 @@ async function submitTabBatchUpload() {
 
 function handleIngestError(errorMsg) {
     isBatchIngesting = false;
+    const btnUp = document.getElementById("btn-submit-tab-upload");
+    if (btnUp) btnUp.disabled = false;
     setStepStatus(1, "failed", "Failed", "no");
     setIngestProgress(0, `Error: ${errorMsg}`);
     showToast(errorMsg, "error");
@@ -935,14 +975,28 @@ async function startIngestionPipelineTracking(batchId, batchData) {
     setText("ingest-step-3-desc", "Reading the plate on each photo...");
     setIngestProgress(45, "Reading plates");
 
-    try {
-        await fetch("/api/pipeline/run/", {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: `task_type=full_pipeline&batch_id=${encodeURIComponent(batchId)}`,
-        });
-    } catch (err) {
-        console.warn("Pipeline trigger notice:", err);
+    // Start reading this batch. If the reader is busy (409), wait for it and try again, so a batch
+    // uploaded during another run is still read (the upload no longer reads plates itself).
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content
+        || (document.cookie.split('; ').find(row => row.startsWith('csrftoken='))?.split('=')[1] || '');
+    for (let attempt = 0; attempt < 400; attempt++) {
+        let started = false, busy = false;
+        try {
+            const res = await fetch("/api/pipeline/run/", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded", "X-CSRFToken": csrf },
+                body: `task_type=full_pipeline&batch_id=${encodeURIComponent(batchId)}`,
+            });
+            started = res.ok;
+            busy = res.status === 409;
+        } catch (err) {
+            console.warn("Pipeline trigger notice:", err);
+        }
+        if (started) break;
+        if (!busy && attempt >= 2) break;  // not a busy reader: fall through and track whatever runs
+        setIngestProgress(45, "Waiting: the plate reader is finishing another batch");
+        setText("ingest-step-3-desc", "Waiting for the plate reader to finish another batch...");
+        await new Promise(r => setTimeout(r, 3000));
     }
 
     let pollCount = 0;

@@ -16,6 +16,8 @@
         <td><form method="post" class="bo-inline">{% csrf_token %}
             <input type="hidden" name="kind" value="setting"><input type="hidden" name="key" value="{{ s.key }}">
             {% if s.type == "bool" %}<label><input type="checkbox" name="value" {% if s.value %}checked{% endif %}> on</label>
+            {% elif s.type == "select" %}<select name="value" aria-label="{{ s.label }}">{% for opt in s.options %}<option value="{{ opt }}" {% if opt == s.value %}selected{% endif %}>{{ opt }}</option>{% endfor %}</select>
+            {% elif s.type == "str" %}<input type="text" name="value" value="{{ s.value|default_if_none:'' }}" style="width:160px;" aria-label="{{ s.label }}">
             {% else %}<input name="value" value="{{ s.value|default_if_none:'' }}" style="width:110px;" inputmode="numeric" aria-label="{{ s.label }}">{% endif %}
             {% include "backoffice/_confirm.html" %}
             <button class="bo-btn small">Save</button></form></td></tr>
@@ -87,6 +89,8 @@
         <td><form method="post" class="bo-inline">{% csrf_token %}
             <input type="hidden" name="kind" value="setting"><input type="hidden" name="key" value="{{ s.key }}">
             {% if s.type == "bool" %}<label><input type="checkbox" name="value" {% if s.value %}checked{% endif %}> on</label>
+            {% elif s.type == "select" %}<select name="value" aria-label="{{ s.label }}">{% for opt in s.options %}<option value="{{ opt }}" {% if opt == s.value %}selected{% endif %}>{{ opt }}</option>{% endfor %}</select>
+            {% elif s.type == "str" %}<input type="text" name="value" value="{{ s.value|default_if_none:'' }}" style="width:160px;" aria-label="{{ s.label }}">
             {% elif s.type == "choice" %}<select name="value">{% for c in model_choices %}<option value="{{ c }}" {% if c == s.value %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
             {% else %}<input name="value" value="{{ s.value|default_if_none:'' }}" style="width:110px;" inputmode="decimal">{% endif %}
             {% include "backoffice/_confirm.html" %}

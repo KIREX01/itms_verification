@@ -42,7 +42,7 @@
     <link rel="stylesheet" href="{% static 'core/css/r_reports.css' %}?v=r3">
     <link rel="stylesheet" href="{% static 'core/css/r_history.css' %}?v=r2">
     <link rel="stylesheet" href="{% static 'core/css/r_settings.css' %}?v=r2">
-    <link rel="stylesheet" href="{% static 'core/css/r_dialogs.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'core/css/r_dialogs.css' %}?v=r3">
     <meta name="theme-color" content="#0E1013">
     <meta name="csrf-token" content="{{ csrf_token }}">
     {% if active_bond.code %}<script>window.activeBond = { code: "{{ active_bond.code|escapejs }}", name: "{{ active_bond.name|default:active_bond.code|escapejs }}" };</script>{% endif %}
@@ -145,7 +145,6 @@
                     <dt>D</dt><dd>Pick the day</dd>
                     <dt>M</dt><dd>Match pairs</dd>
                     <dt>P</dt><dd>Read plates</dd>
-                    <dt>Y</dt><dd>Sync orders</dd>
                     <dt>B</dt><dd>Submit approved</dd>
                     <dt>A</dt><dd>Approve</dd>
                     <dt>S</dt><dd>Swap front and rear</dd>
@@ -186,22 +185,22 @@
     <script src="{% static 'core/js/theme.js' %}?v=r2"></script>
     <script src="{% static 'core/js/vendor/qrcode.min.js' %}?v=r1"></script>
     <script src="{% static 'core/js/state.js' %}?v=r1"></script>
-    <script src="{% static 'core/js/utils.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/utils.js' %}?v=r2"></script>
     <script src="{% static 'core/js/day_bar.js' %}?v=r1"></script>
     <script src="{% static 'core/js/navigation.js' %}?v=r3"></script>
     <script src="{% static 'core/js/tab_dashboard.js' %}?v=r1"></script>
     <script src="{% static 'core/js/tab_itms.js' %}?v=r1"></script>
     <script src="{% static 'core/js/tab_orders.js' %}?v=r1"></script>
-    <script src="{% static 'core/js/tab_batches.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/tab_batches.js' %}?v=r2"></script>
     <script src="{% static 'core/js/tab_queue.js' %}?v=r1"></script>
     <script src="{% static 'core/js/tab_history.js' %}?v=r1"></script>
     <script src="{% static 'core/js/tab_settings.js' %}?v=r1"></script>
     <script src="{% static 'core/js/tab_reports.js' %}?v=r4"></script>
-    <script src="{% static 'core/js/tab_stock.js' %}?v=r4"></script>
-    <script src="{% static 'core/js/pipeline.js' %}?v=r3"></script>
+    <script src="{% static 'core/js/tab_stock.js' %}?v=r5"></script>
+    <script src="{% static 'core/js/pipeline.js' %}?v=r4"></script>
     <script src="{% static 'core/js/governance.js' %}?v=r1"></script>
     <script src="{% static 'core/js/device_report.js' %}?v=r1"></script>
-    <script src="{% static 'core/js/app.js' %}?v=r3"></script>
+    <script src="{% static 'core/js/app.js' %}?v=r4"></script>
     <script src="{% static 'core/js/shell.js' %}?v=r1"></script>
 
     {% block extra_js %}{% endblock %}

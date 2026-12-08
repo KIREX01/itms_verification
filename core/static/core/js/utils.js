@@ -71,6 +71,8 @@ function minimizeSubmissionModal() {
 
 function closeSubmissionModal() {
     closeModal("modal-submission-progress");
+    // While sending, closing only hides the dialog: progress stays in the background pill.
+    if (typeof isBatchSubmitting !== "undefined" && isBatchSubmitting) return;
     hideTopSubmissionIndicator();
 }
 

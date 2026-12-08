@@ -218,6 +218,13 @@ USER_SETTINGS_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": 10800,
         "category": "Shift & Synchronization",
     },
+    "sync.archive_sync_interval_seconds": {
+        "label": "Archive Sync Interval (seconds)",
+        "description": "Background interval for fetching the day's completed ITMS archive orders (default: 1200s = 20 minutes).",
+        "type": "int",
+        "default": 1200,
+        "category": "Shift & Synchronization",
+    },
     "storage.vault_path": {
         "label": "Evidence Vault Folder",
         "description": "Local directory where photographic evidence and camera files are stored.",

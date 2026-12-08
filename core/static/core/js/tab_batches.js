@@ -640,6 +640,16 @@ function setIngestProgress(pct, statusText) {
     if (bar) bar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
     setText("ingest-progress-percent", `${pct}%`);
     if (statusText) setText("ingest-status-text", statusText);
+    // Keep the background pill on the same percentage (it shows while the dialog is closed).
+    const p = Math.min(100, Math.max(0, Number(pct) || 0));
+    const pEl = document.getElementById("global-bg-upload-pct");
+    const fill = document.getElementById("global-bg-upload-fill");
+    const lbl = document.getElementById("global-bg-upload-label");
+    const dEl = document.getElementById("global-bg-upload-desc");
+    if (pEl) pEl.innerText = `${p}%`;
+    if (fill) fill.style.width = `${p}%`;
+    if (lbl) lbl.innerText = p >= 100 ? "Upload done" : (p < 45 ? "Uploading photos" : "Reading and matching plates");
+    if (dEl && statusText) dEl.innerText = statusText;
 }
 
 function setStepStatus(stepNum, status, badgeText, iconName) {

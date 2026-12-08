@@ -156,9 +156,6 @@ document.addEventListener('DOMContentLoaded', () => {
             } else if (e.key === 'v' || e.key === 'V') {
                 e.preventDefault();
                 openStockPasteModal();
-            } else if (e.key === 's' || e.key === 'S') {
-                e.preventDefault();
-                void syncStock();
             } else if (e.key === 'e' || e.key === 'E') {
                 e.preventDefault();
                 if (currentStockMode === 'dispatch') {
@@ -2380,7 +2377,8 @@ function openEmailStockReportModal() {
     if (menu) menu.style.display = 'none';
     const dateInput = document.getElementById('email-stock-date');
     if (dateInput) {
-        dateInput.value = currentStockDateSuffix || '';
+        // Opened from Reports before Plate stock: fall back to the working day.
+        dateInput.value = currentStockDateSuffix || (typeof workingDaySuffix === 'function' ? (workingDaySuffix() || '') : '');
     }
 
     const recipInput = document.getElementById('email-stock-recipients');

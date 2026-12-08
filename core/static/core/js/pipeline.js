@@ -460,6 +460,7 @@ async function startSubmissionExecution() {
 
         appendSubmissionLog(`1 of 1: submitting ${plate}, order ${orderNo} (${isDryRun ? 'dry run' : 'live'})...`, "info");
         showTopSubmissionIndicator(`Submitting ${plate}...`);
+        updateSubmitPillProgress(1, 1, plate, 50);
 
         let success = false;
         try {
@@ -522,6 +523,7 @@ async function startSubmissionExecution() {
         if (btnDone) btnDone.style.display = "inline-flex";
 
         showTopSubmissionIndicator(`Done: ${plate} ${success ? 'sent' : 'not sent'}`);
+        finishSubmitPill(success ? 1 : 0, success ? 0 : 1, 1);
         setTimeout(() => {
             if (!isBatchSubmitting) hideTopSubmissionIndicator();
         }, 5000);
@@ -545,6 +547,7 @@ async function startSubmissionExecution() {
 
         appendSubmissionLog(`Starting: ${total} approved pairs (${isDryRun ? 'dry run' : 'live'})...`, "info");
         showTopSubmissionIndicator(`Submitting 0 of ${total}`);
+        updateSubmitPillProgress(0, total, "", 0);
 
         let succeeded = 0;
         let failed = 0;
@@ -1118,3 +1121,19 @@ window.addEventListener("shiftDateChanged", (e) => {
         syncAllDateSelectorsUI(e.detail);
     }
 });
+
+
+/* Background progress: while an upload or a submission runs and its dialog is closed,
+   its pill (with the percentage) shows on every tab, phone included. */
+function syncBackgroundProgressPills() {
+    const isOpen = id => { const m = document.getElementById(id); return !!(m && m.classList.contains("active")); };
+    const up = document.getElementById("global-bg-upload-pill");
+    const sub = document.getElementById("global-bg-submit-pill");
+    const uploading = typeof isBatchIngesting !== "undefined" && isBatchIngesting;
+    const submitting = typeof isBatchSubmitting !== "undefined" && isBatchSubmitting;
+    if (up && uploading) up.style.display = isOpen("modal-batch-upload") ? "none" : "block";
+    if (sub && submitting) sub.style.display = isOpen("modal-submission-progress") ? "none" : "block";
+    const shown = el => !!(el && el.style.display === "block");
+    document.body.classList.toggle("bg-two", shown(up) && shown(sub));
+}
+setInterval(syncBackgroundProgressPills, 600);

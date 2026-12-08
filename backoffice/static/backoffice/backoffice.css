@@ -341,3 +341,13 @@ details.bo-confirm summary { cursor: pointer; font-weight: 500; }
           white-space: pre-wrap; overflow-wrap: anywhere; }
 .bo-actions-row { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 860px) { .bo-log { max-height: 60vh; font-size: 11px; } }
+
+/* ITMS sync card sub-heading */
+.bo .bo-subhead { font-size: .9rem; font-weight: 600; margin: 16px 0 8px; }
+.bo #itms-sync-card .bo-actions-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+@media (max-width: 700px) {
+    .bo #itms-sync-card .bo-table tr, .bo #itms-sync-card .bo-table td { display: block; width: auto; }
+    .bo #itms-sync-card .bo-table td + td { padding-top: 0; }
+    .bo #itms-sync-card .bo-inline { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+    .bo #itms-sync-card .bo-inline .bo-field { flex: 1 1 160px; margin: 0; }
+}

@@ -17,11 +17,8 @@
                 <button type="button" class="c-btn icon" onclick="fetchReportTotals()" title="Refresh (R)" aria-label="Refresh (R)">
                     {% icon "refresh" %}
                 </button>
-                <button type="button" class="c-btn" id="btn-sync-report-shift" onclick="syncReportShiftOrders()" title="Bring this day's active and finished orders in from ITMS">
-                    <span>Sync <span class="rp-long">day </span>orders</span>
-                </button>
-                <button type="button" class="c-btn" onclick="openStockKitSyncModal()" title="Paste the delivery receipt to ready the kits in stock (K)">
-                    <span>Sync <span class="rp-long">stock </span>kits</span><kbd>K</kbd>
+                <button type="button" class="c-btn" onclick="openStockKitSyncModal()" title="Paste the delivery note to add the kits to stock (K)">
+                    {% icon "add" %}<span>Delivery note</span><kbd>K</kbd>
                 </button>
                 <div class="rp-menu-wrap">
                     <button type="button" class="c-btn" onclick="toggleShiftCsvMenu(event)" aria-haspopup="true" title="Download the day as spreadsheets">
@@ -36,6 +33,9 @@
                         <a href="javascript:void(0)" role="menuitem" onclick="downloadReportCsv('pending')">Not installed yet</a>
                     </div>
                 </div>
+                <button type="button" class="c-btn" id="btn-reports-email" onclick="openEmailStockReportModal()" title="Email the day's stock report">
+                    {% icon "mail" %}<span>Email<span class="rp-long"> report</span></span>
+                </button>
                 <button type="button" class="c-btn primary" onclick="openShiftReconcileModal()" title="Paste the morning count and reconcile the day (S)">
                     <span>Reconcile the day</span><kbd>S</kbd>
                 </button>

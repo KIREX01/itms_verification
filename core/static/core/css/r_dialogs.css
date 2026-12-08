@@ -365,11 +365,18 @@
 .c-pill-top .pct { font-variant-numeric: tabular-nums; }
 .c-pill-dot { width: 8px; height: 8px; border-radius: 4px; background: var(--c-ink); flex: none; animation: c-dlg-pulse 1.2s ease-in-out infinite; }
 .c-pill-bar { height: 6px; border-radius: 3px; background: var(--c-sunken); overflow: hidden; margin-bottom: 8px; }
-.c-pill-bar > div { height: 100%; width: 0; background: var(--c-ink); border-radius: 3px; transition: width 0.25s ease; }
+.c-pill-bar > div, .c-pill-bar > span { height: 100%; width: 0; background: var(--c-ink); border-radius: 3px; transition: width 0.25s ease; }
 .c-pill-bottom { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--c-muted); }
 .c-pill-bottom .open { color: var(--c-ink); font-weight: 600; white-space: nowrap; }
 @media (max-width: 900px) {
     #global-bg-upload-pill, #global-bg-submit-pill { left: 16px; right: 16px; max-width: none; min-width: 0; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+}
+/* Upload and submit running together: stack the submit pill above the upload pill. */
+body.bg-two #global-bg-submit-pill { bottom: 124px; }
+@media (max-width: 900px) {
+    #global-bg-upload-pill, #global-bg-submit-pill { padding: 10px 12px; }
+    #global-bg-upload-pill .c-pill-top, #global-bg-submit-pill .c-pill-top { margin-bottom: 6px; }
+    body.bg-two #global-bg-submit-pill { bottom: calc(160px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (prefers-reduced-motion: reduce) { .c-pill-dot { animation: none; } }
 

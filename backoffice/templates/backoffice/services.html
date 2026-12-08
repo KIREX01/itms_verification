@@ -5,6 +5,34 @@
     <p>Background services on the central server and every laptop install: ITMS sync, vision, offline outbox and housekeeping.
        Laptops report on each check-in (about every minute) and run the actions you send them on their next check-in.</p></div></div>
 
+<div class="bo-card" id="itms-sync-card">
+    <h2>ITMS sync</h2>
+    <p class="bo-muted">Orders, the day's archive and kits come in from ITMS on their own in the background, so the app has no sync buttons.
+       Set how often each one runs and how many ITMS pages it reads here. Changes reach the server now and laptops on their next check-in.</p>
+    <div class="bo-scroll"><table class="bo-table">
+    {% for s in settings_rows %}{% with p=s.key|slice:":5" %}{% if p == "sync." or p == "crawl" %}
+    <tr><td>{{ s.label }}
+            <div class="bo-muted">{% if s.type == "int" and "interval" in s.key and s.value %}Every {% widthratio s.value 60 1 %} min · {% endif %}<code>{{ s.key }}</code>{% if s.central %} · set centrally{% endif %}</div></td>
+        <td><form method="post" class="bo-inline">{% csrf_token %}
+            <input type="hidden" name="kind" value="setting"><input type="hidden" name="key" value="{{ s.key }}">
+            {% if s.type == "bool" %}<label><input type="checkbox" name="value" {% if s.value %}checked{% endif %}> on</label>
+            {% else %}<input name="value" value="{{ s.value|default_if_none:'' }}" style="width:110px;" inputmode="numeric" aria-label="{{ s.label }}">{% endif %}
+            {% include "backoffice/_confirm.html" %}
+            <button class="bo-btn small">Save</button></form></td></tr>
+    {% endif %}{% endwith %}{% endfor %}
+    </table></div>
+    <h3 class="bo-subhead">Run now on this server</h3>
+    <form method="post" class="bo-sync-run">{% csrf_token %}
+        <input type="hidden" name="kind" value="action"><input type="hidden" name="target" value="server">
+        {% include "backoffice/_confirm.html" %}
+        <div class="bo-actions-row">
+            {% for a in actions %}{% if a.service == "order_sync" or a.service == "kit_sync" %}
+            <button class="bo-btn{% if a.key == 'order_sync.run_now' %} primary{% endif %}" name="action" value="{{ a.key }}">{{ a.label }}</button>
+            {% endif %}{% endfor %}
+        </div>
+    </form>
+</div>
+
 {% for m in machines %}
 <div class="bo-card">
     <h2>{{ m.name }}
@@ -51,10 +79,10 @@
 {% endif %}
 
 <div class="bo-card">
-    <h2>Central settings</h2>
+    <h2>Other central settings</h2>
     <p class="bo-muted">Set once here and applied on the server and every laptop. Vision models are chosen from the model files shipped with the release.</p>
     <div class="bo-scroll"><table class="bo-table">
-    {% for s in settings_rows %}
+    {% for s in settings_rows %}{% with p=s.key|slice:":5" %}{% if p != "sync." and p != "crawl" %}
     <tr><td>{{ s.label }}<div class="bo-muted"><code>{{ s.key }}</code>{% if s.central %} · set centrally{% endif %}</div></td>
         <td><form method="post" class="bo-inline">{% csrf_token %}
             <input type="hidden" name="kind" value="setting"><input type="hidden" name="key" value="{{ s.key }}">
@@ -63,7 +91,7 @@
             {% else %}<input name="value" value="{{ s.value|default_if_none:'' }}" style="width:110px;" inputmode="decimal">{% endif %}
             {% include "backoffice/_confirm.html" %}
             <button class="bo-btn small">Save</button></form></td></tr>
-    {% endfor %}
+    {% endif %}{% endwith %}{% endfor %}
     </table></div>
 </div>
 

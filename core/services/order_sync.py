@@ -930,6 +930,15 @@ class OrderSyncService:
         }
 
 
+
+def _setting_pages(key: str, default: int) -> int:
+    """Pages to crawl per sync pass, from the central setting (Backoffice > Services), kept within 1..1000."""
+    try:
+        from core.services import config_service
+        return max(1, min(int(config_service.get_setting(key, default) or default), 1000))
+    except Exception:
+        return default
+
 class ShiftOrderSyncDaemon:
     """
     Smart Multi-Cadence & Event-Triggered Background Sync Worker.
@@ -1148,7 +1157,7 @@ class ShiftOrderSyncDaemon:
         # 1. Active Orders Sync (10-min cadence)
         active_res: Dict[str, Any] = {}
         if orders_due:
-            active_res = sync_svc.sync_active_orders(force=True, max_pages=25)
+            active_res = sync_svc.sync_active_orders(force=True, max_pages=_setting_pages("crawl.max_active_pages", 25))
             self._last_orders_sync_ts = time.time()
             cycle_summary["active"] = active_res
             cycle_summary["tasks_executed"].append("active_orders")
@@ -1190,7 +1199,7 @@ class ShiftOrderSyncDaemon:
                 archive_res = sync_svc.sync_archive_today(
                     target_date=sfx,
                     force=True,
-                    max_pages=25,
+                    max_pages=_setting_pages("crawl.max_archive_pages", 50),
                 )
             self._last_archive_sync_ts = time.time()
             cycle_summary["archive"] = archive_res

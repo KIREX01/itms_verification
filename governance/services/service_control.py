@@ -220,7 +220,7 @@ def _rollback(args):
 
 
 ACTIONS: Dict[str, Dict[str, Any]] = {
-    "order_sync.run_now": {"service": "order_sync", "label": "Sync orders now", "fn": _order_sync_now},
+    "order_sync.run_now": {"service": "order_sync", "label": "Sync orders and archive now", "fn": _order_sync_now},
     "kit_sync.run_now": {"service": "kit_sync", "label": "Sync kits now", "fn": _kit_sync_now},
     "sync.pause": {"service": "order_sync", "label": "Pause automatic sync", "fn": _set_auto_sync(False)},
     "sync.resume": {"service": "order_sync", "label": "Resume automatic sync", "fn": _set_auto_sync(True)},
@@ -272,6 +272,10 @@ CENTRAL_SETTINGS: Dict[str, Dict[str, Any]] = {
     "sync.auto_sync_enabled": {"label": "Automatic ITMS sync", "type": "bool"},
     "sync.order_sync_interval_seconds": {"label": "Order sync interval (seconds)", "type": "int", "min": 120, "max": 86400},
     "sync.kit_sync_interval_seconds": {"label": "Kit sync interval (seconds)", "type": "int", "min": 600, "max": 172800},
+    "sync.archive_sync_interval_seconds": {"label": "Archive sync interval (seconds)", "type": "int", "min": 120, "max": 86400},
+    "crawl.max_active_pages": {"label": "Active orders: pages per sync", "type": "int", "min": 1, "max": 1000},
+    "crawl.max_archive_pages": {"label": "Archive orders: pages per sync", "type": "int", "min": 1, "max": 1000},
+    "crawl.max_kit_pages": {"label": "Kits: pages per sync", "type": "int", "min": 1, "max": 1000},
     "outbox.auto_sync_interval_seconds": {"label": "Outbox retry interval (seconds)", "type": "int", "min": 10, "max": 3600},
     "vision.use_direct_character_reader": {"label": "Use the Ugandan character reader", "type": "bool"},
     "vision.direct_char_min_confidence": {"label": "Character reader minimum confidence", "type": "float", "min": 0.05, "max": 0.99},
@@ -343,6 +347,9 @@ def central_setting_values() -> list:
     rows = []
     for key, spec in CENTRAL_SETTINGS.items():
         central = flags.get_flag(f"setting.{key}", default=None)
-        rows.append({"key": key, **spec, "value": central if central is not None else config_service.get_setting(key),
+        local = config_service.get_setting(key)
+        if local is None:  # older config files lack newer keys: show the built-in default
+            local = (config_service.USER_SETTINGS_SCHEMA.get(key) or config_service.DEVELOPER_SETTINGS_SCHEMA.get(key) or {}).get("default")
+        rows.append({"key": key, **spec, "value": central if central is not None else local,
                      "central": central is not None})
     return rows

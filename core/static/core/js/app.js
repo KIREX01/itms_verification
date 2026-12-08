@@ -61,8 +61,6 @@ document.addEventListener("DOMContentLoaded", () => {
             triggerPipeline("full_pipeline");
         } else if (key === "m") {
             triggerMatching();
-        } else if (key === "y") {
-            triggerSyncOrders();
         } else if (key === "b") {
             triggerBatchSubmit(typeof currentQueueDateScope !== "undefined" ? currentQueueDateScope : "TODAY");
         } else if (key === "d") {
@@ -75,14 +73,12 @@ document.addEventListener("DOMContentLoaded", () => {
             if (typeof fetchReportTotals === "function") {
                 fetchReportTotals();
             }
-        } else if (key === "s" && activeNavTab === 7) {
+        } else if (key === "s" && activeNavTab === 6) {
             if (typeof openShiftReconcileModal === "function") {
                 openShiftReconcileModal();
             }
-        } else if (key === "k" && activeNavTab === 7) {
-            if (typeof openStockKitSyncModal === "function") {
-                openStockKitSyncModal();
-            }
+        } else if (key === "k" && activeNavTab === 6) {
+            if (typeof openStockKitSyncModal === "function") openStockKitSyncModal();
         } else if (key === "i") {
             openBatchUploadModal();
         } else if (key === "a" && activeNavTab === 4) {

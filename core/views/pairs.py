@@ -211,6 +211,11 @@ def api_pairs_list(request: HttpRequest) -> JsonResponse:
         qs = qs.filter(verification_status=VehicleInstallationPair.VerificationStatus.PENDING_REVIEW, order__isnull=False)
     elif status_filter == "APPROVED":
         qs = qs.filter(verification_status=VehicleInstallationPair.VerificationStatus.APPROVED)
+    elif status_filter == "SENDABLE":
+        qs = qs.filter(verification_status__in=[
+            VehicleInstallationPair.VerificationStatus.APPROVED,
+            VehicleInstallationPair.VerificationStatus.OFFLINE_OUTBOX,
+        ])
     elif status_filter == "SUBMITTED":
         qs = qs.filter(verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED)
     elif status_filter == "DONE":
@@ -927,6 +932,13 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
         if not pair.order:
             return JsonResponse({"success": False, "error": "Cannot submit: pair is not matched to an order."}, status=400)
 
+        # A pair waiting to send (offline outbox) is claimed first, so it is never sent twice.
+        if pair.verification_status == VehicleInstallationPair.VerificationStatus.OFFLINE_OUTBOX:
+            if not submission_worker.claim_outbox_pair(pair.id):
+                return JsonResponse({"success": False, "code": "ALREADY_SENDING",
+                                     "error": "This install is already being sent from the offline queue."}, status=409)
+            pair.verification_status = VehicleInstallationPair.VerificationStatus.APPROVED
+
         # Auto-approve if currently PENDING_REVIEW or FAILED (operator decision to submit)
         if pair.verification_status != VehicleInstallationPair.VerificationStatus.APPROVED:
             pair.verification_status = VehicleInstallationPair.VerificationStatus.APPROVED
@@ -1072,7 +1084,10 @@ def api_batch_submit(request: HttpRequest) -> JsonResponse:
 
     qs = VehicleInstallationPair.objects.filter(
         is_deleted=False,
-        verification_status=VehicleInstallationPair.VerificationStatus.APPROVED,
+        verification_status__in=[
+            VehicleInstallationPair.VerificationStatus.APPROVED,
+            VehicleInstallationPair.VerificationStatus.OFFLINE_OUTBOX,  # waiting to send since the network dropped
+        ],
         order__isnull=False,
         order__status=InstallationOrder.Status.PENDING,
         order__is_archived=False,
@@ -1133,6 +1148,10 @@ def api_batch_submit(request: HttpRequest) -> JsonResponse:
     for idx, p in enumerate(approved_pairs, 1):
         if idx > 1 and pacing_seconds > 0:
             time.sleep(pacing_seconds)
+
+        if p.verification_status == VehicleInstallationPair.VerificationStatus.OFFLINE_OUTBOX:
+            if not submission_worker.claim_outbox_pair(p.id):
+                continue  # the background sender has it
 
         # Check that pair is still APPROVED to prevent concurrent race condition submissions
         refreshed = VehicleInstallationPair.objects.select_related(

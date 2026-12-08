@@ -297,7 +297,7 @@ async function triggerBatchSubmit(requestedScope, shiftDate = null) {
     try {
         // Always query for all approved pairs across all shift batches for the active shift date
         // limit=5000 is the API maximum; a lower cap silently dropped approved pairs past it.
-        let pairsUrl = `/api/pairs/?batch=ALL&status=APPROVED&limit=5000`;
+        let pairsUrl = `/api/pairs/?batch=ALL&status=SENDABLE&limit=5000`;  // approved + waiting to send (offline)
         if (currentShiftDate && currentShiftDate !== "ALL") {
             pairsUrl += `&date=${encodeURIComponent(currentShiftDate)}`;
         }
@@ -307,7 +307,7 @@ async function triggerBatchSubmit(requestedScope, shiftDate = null) {
 
         // Exclude pairs that are already SUBMITTED to ITMS to prevent false discrepancy alarms
         const approvedPairs = allPairs.filter(p => 
-            p.verification_status === "APPROVED" && 
+            (p.verification_status === "APPROVED" || p.verification_status === "OFFLINE_OUTBOX") && 
             p.submission_status !== "SUBMITTED"
         );
         const totalInScope = (data.counts && data.counts.all !== undefined) ? data.counts.all : allPairs.length;

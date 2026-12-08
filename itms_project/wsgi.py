@@ -17,6 +17,13 @@ except Exception:
     pass
 
 try:
+    # Sends installs that were waiting while the network was down, once ITMS is reachable again.
+    from core.services.outbox_daemon import OfflineOutboxDaemon
+    OfflineOutboxDaemon.get_instance().start()
+except Exception:
+    pass
+
+try:
     from governance.services.policy_sync import start_policy_sync_daemon
     start_policy_sync_daemon()
 except Exception:

@@ -487,6 +487,17 @@ def submit_approved_pairs(
     return outcomes
 
 
+def claim_outbox_pair(pair_id: int) -> bool:
+    """Moves one pair from OFFLINE_OUTBOX to APPROVED in a single UPDATE.
+
+    Only one caller wins, so the background sender, "Submit approved" and a single submit can never
+    send the same parked pair twice (the web server runs several processes).
+    """
+    return VehicleInstallationPair.objects.filter(
+        pk=pair_id, verification_status=VehicleInstallationPair.VerificationStatus.OFFLINE_OUTBOX,
+    ).update(verification_status=VehicleInstallationPair.VerificationStatus.APPROVED) == 1
+
+
 def drain_offline_outbox(
     backend: Optional[str] = None,
     dry_run: Optional[bool] = None,
@@ -522,8 +533,9 @@ def drain_offline_outbox(
     outcomes = []
     total = len(outbox_qs)
     for idx, pair in enumerate(outbox_qs, 1):
+        if not claim_outbox_pair(pair.id):
+            continue  # already being sent by someone else
         pair.verification_status = VehicleInstallationPair.VerificationStatus.APPROVED
-        pair.save(update_fields=["verification_status"])
         _log(
             pair,
             SubmissionAuditLog.Action.OUTBOX_DRAIN,

@@ -87,7 +87,12 @@ def _outbox_status() -> Dict[str, Any]:
     from core.models import VehicleInstallationPair
     from core.services import config_service
 
+    from core.services.outbox_daemon import OfflineOutboxDaemon
+
+    d = OfflineOutboxDaemon.get_instance().status()
     return {"enabled": bool(config_service.get_setting("outbox.enabled", True)),
+            "running": d["running"], "interval_seconds": d["interval_seconds"],
+            "last_result": d["last_result"], "last_run": d["last_run"],
             "queued": VehicleInstallationPair.objects.filter(verification_status="OFFLINE_OUTBOX").count(),
             "failed": VehicleInstallationPair.objects.filter(verification_status="FAILED").count()}
 

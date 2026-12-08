@@ -216,6 +216,13 @@ class Command(BaseCommand):
                 logger.debug("Could not start MorningKitSyncDaemon in Web: %s", d_err)
 
             try:
+                from core.services.outbox_daemon import OfflineOutboxDaemon
+                OfflineOutboxDaemon.get_instance().start()
+                self.stdout.write(self.style.NOTICE("    [✓] Offline outbox sender active (sends queued installs when ITMS is back)"))
+            except Exception as ob_err:
+                logger.debug("Could not start OfflineOutboxDaemon in Web: %s", ob_err)
+
+            try:
                 from core.services.order_sync import ShiftOrderSyncDaemon
                 order_daemon = ShiftOrderSyncDaemon.get_instance()
                 order_daemon.start()

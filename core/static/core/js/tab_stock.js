@@ -115,6 +115,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.key === '/') {
             if (!isEditing || document.activeElement !== scanInput) {
                 e.preventDefault();
+                if (currentStockMode !== 'ledger') toggleStockAddBox(true);
                 if (scanInput) {
                     scanInput.focus();
                     scanInput.select();
@@ -233,6 +234,9 @@ function setStockMode(mode) {
             }
         }
     });
+
+    // Each tab remembers whether its Add plates box was open.
+    restoreStockAddBox(mode);
 
     // Keep the Add plates box on the matching movement.
     if (mode === 'dispatch' && stockAddMovement !== 'DISPATCH') {
@@ -853,7 +857,44 @@ async function setManualAuditCount() {
 // -----------------------------------------------------------------------------
 
 // Hotkey V and older callers: bring the Add plates box into view and focus its list.
+/** People who only scan (no stock lists, e.g. Helpers) always see the Add plates box. */
+function stockAddAlwaysOpen() {
+    return typeof hasCap === 'function' && !hasCap('stock.view');
+}
+
+function stockAddOpenKey(mode) { return `close_stock_add_open_${mode || currentStockMode}`; }
+
+/**
+ * Show or hide the Add plates box (folded away by default so each tab shows its own list first).
+ * force: true to open, false to close, undefined to toggle. Remembered per tab.
+ */
+function toggleStockAddBox(force) {
+    const pane = document.getElementById('pane-stock');
+    const btn = document.getElementById('btn-toggle-add-plates');
+    if (!pane) return;
+    const open = stockAddAlwaysOpen() || (force === undefined ? !pane.classList.contains('add-open') : !!force);
+    pane.classList.toggle('add-open', open);
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    try { localStorage.setItem(stockAddOpenKey(), open ? '1' : '0'); } catch (e) { /* storage blocked */ }
+    if (open && force === undefined) {
+        const scan = document.getElementById('stock-universal-scan');
+        if (scan) setTimeout(() => scan.focus(), 60);
+    }
+}
+window.toggleStockAddBox = toggleStockAddBox;
+
+function restoreStockAddBox(mode) {
+    let open = false;
+    try { open = localStorage.getItem(stockAddOpenKey(mode)) === '1'; } catch (e) { /* storage blocked */ }
+    const pane = document.getElementById('pane-stock');
+    const btn = document.getElementById('btn-toggle-add-plates');
+    const isOpen = stockAddAlwaysOpen() || open;
+    if (pane) pane.classList.toggle('add-open', isOpen);
+    if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+}
+
 function openStockPasteModal() {
+    toggleStockAddBox(true);
     const box = document.getElementById('stock-paste-modal');
     const area = document.getElementById('stock-paste-area');
     if (box && typeof box.scrollIntoView === 'function') box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });

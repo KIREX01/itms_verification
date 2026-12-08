@@ -19,7 +19,7 @@
                     {% icon "more" %} More
                 </button>
                 <div class="stock-drawer" id="stock-filter-drawer">
-                    <button type="button" class="c-btn" onclick="syncStock()" title="Sync plate stock with ITMS (S)">Sync with ITMS <kbd>S</kbd></button>
+                    <button type="button" class="c-btn" onclick="syncStock()" data-stock-tabs="dispatch movements audit" title="Sync plate stock with ITMS (S)">Sync with ITMS <kbd>S</kbd></button>
                     <div class="stock-menu-wrap">
                         <button type="button" class="c-btn" onclick="toggleStockExportMenu(event)" aria-haspopup="menu" title="Download stock lists as CSV (E), or email the daily report">
                             {% icon "download" %} Export <kbd>E</kbd> {% icon "chevron-down" %}
@@ -27,14 +27,14 @@
                         <!-- Every stock export lives here (the lists no longer repeat them). -->
                         <div id="stock-export-dropdown" class="stock-menu" role="menu" style="display:none;">
                             <p class="stock-menu-label">Download as CSV</p>
-                            <button type="button" role="menuitem" onclick="exportStockCSV()">Day ledger</button>
-                            <button type="button" role="menuitem" onclick="exportDispatchCSV()">Taken to the line</button>
-                            <button type="button" role="menuitem" onclick="exportMovementsCSV()">Deliveries and transfers</button>
-                            <button type="button" role="menuitem" onclick="exportAuditCSV()">Count scans</button>
-                            <button type="button" role="menuitem" onclick="exportUnregistered()">Kits not registered on ITMS</button>
-                            <button type="button" role="menuitem" onclick="exportCategoryFromStock('blocked')">Not on stock</button>
+                            <button type="button" role="menuitem" onclick="exportStockCSV()" data-stock-tabs="ledger">Day ledger</button>
+                            <button type="button" role="menuitem" onclick="exportDispatchCSV()" data-stock-tabs="dispatch">Taken to the line</button>
+                            <button type="button" role="menuitem" onclick="exportMovementsCSV()" data-stock-tabs="movements">Deliveries and transfers</button>
+                            <button type="button" role="menuitem" onclick="exportAuditCSV()" data-stock-tabs="audit">Count scans</button>
+                            <button type="button" role="menuitem" onclick="exportUnregistered()" data-stock-tabs="audit">Kits not registered on ITMS</button>
+                            <button type="button" role="menuitem" onclick="exportCategoryFromStock('blocked')" data-stock-tabs="dispatch">Not on stock</button>
                             <hr class="stock-menu-sep">
-                            <button type="button" role="menuitem" id="btn-open-email-report" onclick="openEmailStockReportModal()" title="Email the daily stock report">{% icon "mail" %} Email the daily report</button>
+                            <button type="button" role="menuitem" id="btn-open-email-report" data-stock-tabs="ledger" onclick="openEmailStockReportModal()" title="Email the daily stock report">{% icon "mail" %} Email the daily report</button>
                         </div>
                     </div>
                 </div>
@@ -42,11 +42,16 @@
         </header>
 
         <!-- Mode tabs (lists need stock.view; Helpers only add plates) -->
+        <div class="stock-tabs-row">
         <div class="stock-tabs" role="tablist" aria-label="Stock sections" data-cap="stock.view">
             <button type="button" role="tab" class="stock-mode-btn active" aria-selected="true" id="btn-mode-dispatch" onclick="setStockMode('dispatch')">Dispatch</button>
             <button type="button" role="tab" class="stock-mode-btn" aria-selected="false" id="btn-mode-movements" onclick="setStockMode('movements')"><span class="long-label">Deliveries and transfers</span><span class="short-label">Deliveries</span></button>
             <button type="button" role="tab" class="stock-mode-btn" aria-selected="false" id="btn-mode-audit" onclick="setStockMode('audit')">Count</button>
             <button type="button" role="tab" class="stock-mode-btn" aria-selected="false" id="btn-mode-ledger" onclick="setStockMode('ledger')">Ledger</button>
+        </div>
+        <!-- Add plates is folded away until needed (like the old filter funnel). "/" and V open it too. -->
+        <button type="button" class="c-btn sm stock-add-toggle" id="btn-toggle-add-plates" aria-expanded="false" aria-controls="stock-paste-modal"
+                data-stock-tabs="dispatch movements audit" data-cap="stock.scan stock.edit" onclick="toggleStockAddBox()" title="Show or hide the Add plates box">{% icon "add" %}<span>Add plates</span></button>
         </div>
 
         <div class="stock-entry-row">

@@ -265,3 +265,23 @@
 @media (max-width: 600px) {
     #pane-stock .stock-ledger-table td.num.stock-ledger-total { font-weight: 700; }
 }
+
+/* ---- Each tab shows only its own exports and header actions ---- */
+#pane-stock[data-stock-mode="dispatch"] [data-stock-tabs]:not([data-stock-tabs~="dispatch"]),
+#pane-stock[data-stock-mode="movements"] [data-stock-tabs]:not([data-stock-tabs~="movements"]),
+#pane-stock[data-stock-mode="audit"] [data-stock-tabs]:not([data-stock-tabs~="audit"]),
+#pane-stock[data-stock-mode="ledger"] [data-stock-tabs]:not([data-stock-tabs~="ledger"]) { display: none !important; }
+
+/* ---- Add plates: folded away until opened from the + button ---- */
+#pane-stock:not(.add-open) #stock-paste-modal { display: none !important; }
+#pane-stock .stock-add-toggle { flex: none; }
+#pane-stock .stock-add-toggle[aria-expanded="true"] { background: var(--c-ink); border-color: var(--c-ink); color: var(--c-ink-on, #fff); }
+#pane-stock .stock-tabs-row { display: flex; align-items: flex-end; gap: 10px; }
+#pane-stock .stock-tabs-row .stock-tabs { flex: 1; min-width: 0; }
+@media (max-width: 600px) {
+    #pane-stock .stock-add-toggle span:not(.ico) { display: none; }
+    #pane-stock .stock-add-toggle .ico { width: 20px; height: 20px; }
+    #pane-stock .stock-tabs-row .stock-mode-btn { padding-left: 9px; padding-right: 9px; }
+    #pane-stock .stock-tabs-row { gap: 6px; }
+    #pane-stock .stock-add-toggle { width: 44px; min-height: 44px; padding: 0; justify-content: center; }
+}

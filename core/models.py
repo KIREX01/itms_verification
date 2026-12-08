@@ -433,6 +433,19 @@ class VehicleInstallationPair(models.Model):
     def __str__(self):
         return f"Pair<{self.registration_number_detected}> {self.verification_status}"
 
+    def save(self, *args, **kwargs):
+        # A new pair belongs to the bond of its photos' batch. Pairs are created in several places
+        # without a bond, which left them on the field default (AGM) and hid them from other bonds.
+        if self._state.adding:
+            default = self._meta.get_field("facility_code").default
+            if not self.facility_code or self.facility_code == default:
+                for img in (self.front_image, self.rear_image):
+                    code = getattr(getattr(img, "batch", None), "facility_code", "") if img else ""
+                    if code:
+                        self.facility_code = code
+                        break
+        super().save(*args, **kwargs)
+
     def refresh_completeness(self):
         self.is_complete = bool(self.front_image_id and self.rear_image_id)
         return self.is_complete

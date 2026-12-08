@@ -954,17 +954,20 @@ async function startIngestionPipelineTracking(batchId, batchData) {
             .then(res => res.json())
             .then(st => {
                 if (st.running) {
-                    if (st.stage === "VISION_PROCESSING") {
+                    // Stage names come from core/services/pipeline_runner.py.
+                    const READING = ["INITIALIZING", "PRE_PAIRING", "JOINT_VISION", "SINGLE_VISION"];
+                    const pct = Number(st.progress_pct) || 0;
+                    if (READING.includes(st.stage)) {
                         setStepStatus(3, "active", "Reading plates", "refresh");
-                        setText("ingest-step-3-desc", st.message || "Reading plates...");
-                        const prog = Math.min(68, 45 + Math.round((st.progress_pct || 25) * 0.25));
-                        setIngestProgress(prog, `Reading plates: ${st.message || 'working...'}`);
-                    } else if (st.stage === "PAIR_ASSOCIATION") {
+                        setText("ingest-step-3-desc", "Reading the plate on each photo...");
+                        const prog = Math.min(68, 45 + Math.round(pct * 0.33));
+                        setIngestProgress(prog, "Reading plates");
+                    } else if (st.stage === "ORDER_MATCHING") {
                         setStepStatus(3, "completed", "Done", "yes");
                         setStepStatus(4, "active", "Matching", "refresh");
-                        setText("ingest-step-4-desc", st.message || "Putting front and rear photos together, finding orders...");
-                        const prog = Math.min(95, 70 + Math.round((st.progress_pct || 70) * 0.25));
-                        setIngestProgress(prog, `Matching pairs: ${st.message || 'finding orders...'}`);
+                        setText("ingest-step-4-desc", "Putting front and rear photos together, finding orders...");
+                        const prog = Math.min(95, 70 + Math.round(Math.max(0, pct - 70) * 0.8));
+                        setIngestProgress(prog, "Plates read. Matching pairs and orders");
                     }
                 } else {
                     void _finalizePipelineTracking(batchId, batchData);

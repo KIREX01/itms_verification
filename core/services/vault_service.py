@@ -85,6 +85,13 @@ def create_ingestion_batch(
 
     facility = str(facility_code).strip().upper() if facility_code else ""
     if not facility and user and getattr(user, "is_authenticated", False):
+        # The uploader's own bond first: the Review list shows only that bond, so uploads must land there.
+        try:
+            from core.services import bond_service
+            facility = (bond_service.get_user_scoped_bond_code(user) or "").strip().upper()
+        except Exception:
+            facility = ""
+    if not facility and user and getattr(user, "is_authenticated", False):
         try:
             from core.models import OperatorProfile, OperatorITMSSession
             prof = OperatorProfile.objects.filter(user=user).first()

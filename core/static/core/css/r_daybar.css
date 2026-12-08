@@ -1,0 +1,61 @@
+/* Working day bar: one date button that opens a small month calendar. No day arrows. */
+.close-ui .day-bar { flex-wrap: nowrap; gap: 8px; }
+.close-ui .day-pick { position: relative; min-width: 0; }
+
+.close-ui .day-pick-btn {
+    display: inline-flex; align-items: center; gap: 10px; min-height: 42px; max-width: 100%; padding: 0 14px;
+    border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-surface); color: var(--c-ink);
+    font: inherit; font-weight: 650; font-variant-numeric: tabular-nums; cursor: pointer; box-shadow: var(--shadow-card);
+    transition: border-color var(--ease), background-color var(--ease);
+}
+.close-ui .day-pick-btn:hover { border-color: var(--c-ink); }
+.close-ui .day-pick-btn:focus-visible { outline: none; border-color: var(--c-ink); box-shadow: var(--ring-focus); }
+.close-ui .day-pick-btn .ico { color: var(--c-muted); flex: none; }
+.close-ui .day-pick-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.close-ui .day-pick-caret { transition: transform var(--ease); }
+.close-ui .day-pick-btn[aria-expanded="true"] .day-pick-caret { transform: rotate(180deg); }
+/* A past (or future) day stands out so nobody works the wrong day by accident. */
+.close-ui .day-bar.not-today .day-pick-btn { border-color: var(--c-ink); }
+
+.close-ui .day-bar-today {
+    min-height: 42px; padding: 0 10px; border: 0; background: none; color: var(--c-ink); font: inherit; font-weight: 600;
+    text-decoration: underline; text-underline-offset: 3px; cursor: pointer; white-space: nowrap; box-shadow: none;
+}
+.close-ui .day-bar-today[hidden] { display: none; }
+
+/* ---------- Calendar dropdown ---------- */
+.close-ui .day-cal {
+    position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; width: 300px; padding: 12px;
+    border: 1px solid var(--c-line); border-radius: var(--r-lg); background: var(--c-surface); color: var(--c-ink);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+}
+.close-ui .day-cal[hidden] { display: none; }
+.close-ui .day-cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.close-ui .day-cal-title { font-size: 15px; font-weight: 700; }
+.close-ui .day-cal-nav {
+    width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
+    border: 0; border-radius: var(--r-md); background: none; color: var(--c-ink); cursor: pointer;
+}
+.close-ui .day-cal-nav:hover { background: var(--c-sunken); }
+.close-ui .day-cal-week, .close-ui .day-cal-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.close-ui .day-cal-week span { text-align: center; font-size: 12px; font-weight: 600; color: var(--c-muted); padding: 4px 0; }
+.close-ui .day-cal-grid { display: grid; gap: 2px; }
+.close-ui .day-cal-day {
+    height: 38px; border: 0; border-radius: var(--r-md); background: none; color: var(--c-ink);
+    font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.close-ui .day-cal-day:hover { background: var(--c-sunken); }
+.close-ui .day-cal-day:focus-visible { outline: none; box-shadow: var(--ring-focus); }
+.close-ui .day-cal-day.out { color: var(--c-muted); opacity: 0.55; }
+.close-ui .day-cal-day.today { font-weight: 800; box-shadow: inset 0 0 0 1px var(--c-line); }
+.close-ui .day-cal-day.chosen { background: var(--c-ink); color: var(--c-surface); font-weight: 700; }
+.close-ui .day-cal-foot { display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--c-line); }
+
+@media (max-width: 900px) {
+    .close-ui .day-bar { padding: 8px 12px; }
+    .close-ui .day-pick { flex: 1; }
+    .close-ui .day-pick-btn { width: 100%; justify-content: flex-start; }
+    .close-ui .day-pick-caret { margin-left: auto; }
+    .close-ui .day-cal { width: min(320px, calc(100vw - 24px)); }
+    .close-ui .day-cal-day { height: 42px; }
+}

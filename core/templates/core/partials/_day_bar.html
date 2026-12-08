@@ -1,13 +1,26 @@
 {% load close_ui %}
-<!-- Working day: the first control on every screen. One day at a time, per person. -->
+<!-- Working day: the first control on every screen. One day at a time, per person.
+     One button shows the day and opens a small month calendar (D). -->
 <div class="day-bar" id="day-bar" role="group" aria-label="Working day">
-    <button type="button" class="day-bar-btn" id="day-bar-prev" onclick="shiftWorkingDay(-1)" title="Previous day" aria-label="Previous day">{% icon "chevron-left" %}</button>
-    <label class="day-bar-date" title="Pick a day (D)">
-        {% icon "calendar" %}
-        <input type="date" id="day-bar-input" aria-label="Working day" onchange="if (this.value) setWorkingDay(this.value)">
-    </label>
-    <button type="button" class="day-bar-btn" id="day-bar-next" onclick="shiftWorkingDay(1)" title="Next day" aria-label="Next day">{% icon "chevron-right" %}</button>
-    <button type="button" class="day-bar-today" id="day-bar-today" onclick="setWorkingDay('today')">Today</button>
-    <span class="day-bar-label" id="day-bar-label" aria-live="polite"></span>
+    <div class="day-pick" id="day-pick">
+        <button type="button" class="day-pick-btn" id="day-bar-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="day-cal"
+                onclick="toggleDayCalendar()" title="Pick a day (D)">
+            {% icon "calendar" %}<span class="day-pick-text" id="day-bar-text">Today</span>{% icon "chevron-down" "day-pick-caret" %}
+        </button>
+        <div class="day-cal" id="day-cal" role="dialog" aria-label="Pick a working day" hidden>
+            <div class="day-cal-head">
+                <button type="button" class="day-cal-nav" onclick="moveDayCalendarMonth(-1)" aria-label="Previous month">{% icon "chevron-left" %}</button>
+                <strong class="day-cal-title" id="day-cal-title" aria-live="polite"></strong>
+                <button type="button" class="day-cal-nav" onclick="moveDayCalendarMonth(1)" aria-label="Next month">{% icon "chevron-right" %}</button>
+            </div>
+            <div class="day-cal-week" aria-hidden="true"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+            <div class="day-cal-grid" id="day-cal-grid" role="grid" aria-labelledby="day-cal-title"></div>
+            <div class="day-cal-foot">
+                <button type="button" class="c-btn sm" onclick="pickWorkingDay('today')">Today</button>
+            </div>
+        </div>
+    </div>
+    <button type="button" class="day-bar-today" id="day-bar-today" onclick="setWorkingDay('today')" hidden>Back to today</button>
+    <input type="date" id="day-bar-input" hidden tabindex="-1" aria-hidden="true" onchange="if (this.value) setWorkingDay(this.value)">
     <span class="day-bar-activity" id="activity-stream" role="status" aria-live="polite" hidden></span>
 </div>

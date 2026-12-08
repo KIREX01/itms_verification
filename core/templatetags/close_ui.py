@@ -16,3 +16,9 @@ def icon(name, extra_class=""):
         return ""
     cls = f"ico ico-{name}" + (f" {extra_class}" if extra_class else "")
     return format_html('<span class="{}" aria-hidden="true"></span>', cls)
+
+
+@register.filter
+def plain(text):
+    """Strip terminal colour markup ('[bold green]SQLite[/bold green]') from text shared with the TUI."""
+    return re.sub(r"\[/?[a-z ]+\]", "", str(text or "")).strip()

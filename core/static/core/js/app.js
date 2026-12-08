@@ -64,11 +64,7 @@ document.addEventListener("DOMContentLoaded", () => {
         } else if (key === "b") {
             triggerBatchSubmit(typeof currentQueueDateScope !== "undefined" ? currentQueueDateScope : "TODAY");
         } else if (key === "d") {
-            const dayInput = document.getElementById("day-bar-input");
-            if (dayInput) {
-                dayInput.focus();
-                try { if (typeof dayInput.showPicker === "function") dayInput.showPicker(); } catch (err) { /* ignore */ }
-            }
+            if (typeof toggleDayCalendar === "function") toggleDayCalendar(true);
         } else if (key === "r" && activeNavTab === 6) {
             if (typeof fetchReportTotals === "function") {
                 fetchReportTotals();

@@ -43,6 +43,7 @@
     <link rel="stylesheet" href="{% static 'core/css/r_history.css' %}?v=r2">
     <link rel="stylesheet" href="{% static 'core/css/r_settings.css' %}?v=r2">
     <link rel="stylesheet" href="{% static 'core/css/r_dialogs.css' %}?v=r3">
+    <link rel="stylesheet" href="{% static 'core/css/r_daybar.css' %}?v=r1">
     <meta name="theme-color" content="#0E1013">
     <meta name="csrf-token" content="{{ csrf_token }}">
     {% if active_bond.code %}<script>window.activeBond = { code: "{{ active_bond.code|escapejs }}", name: "{{ active_bond.name|default:active_bond.code|escapejs }}" };</script>{% endif %}
@@ -186,7 +187,7 @@
     <script src="{% static 'core/js/vendor/qrcode.min.js' %}?v=r1"></script>
     <script src="{% static 'core/js/state.js' %}?v=r1"></script>
     <script src="{% static 'core/js/utils.js' %}?v=r2"></script>
-    <script src="{% static 'core/js/day_bar.js' %}?v=r1"></script>
+    <script src="{% static 'core/js/day_bar.js' %}?v=r2"></script>
     <script src="{% static 'core/js/navigation.js' %}?v=r3"></script>
     <script src="{% static 'core/js/tab_dashboard.js' %}?v=r1"></script>
     <script src="{% static 'core/js/tab_itms.js' %}?v=r2"></script>
@@ -200,7 +201,7 @@
     <script src="{% static 'core/js/pipeline.js' %}?v=r5"></script>
     <script src="{% static 'core/js/governance.js' %}?v=r1"></script>
     <script src="{% static 'core/js/device_report.js' %}?v=r1"></script>
-    <script src="{% static 'core/js/app.js' %}?v=r4"></script>
+    <script src="{% static 'core/js/app.js' %}?v=r5"></script>
     <script src="{% static 'core/js/shell.js' %}?v=r1"></script>
 
     {% block extra_js %}{% endblock %}

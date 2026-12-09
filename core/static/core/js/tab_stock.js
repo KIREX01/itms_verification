@@ -615,7 +615,9 @@ async function submitDispatch(platesList) {
                 await openNotOnStockModal(data.docket || data);
             } else {
                 const bgSyncNote = data.enriching_in_background ? ' Kit details are being fetched from ITMS.' : '';
-                setStockFeedback(`Dispatched ${newCount} ${newCount === 1 ? 'plate' : 'plates'} to the line.${bgSyncNote}`, 'good');
+                const ds = data.dispatch_summary;
+                const dayNote = ds && Number.isFinite(Number(ds.total)) ? ` ${ds.total} on the line this day (PSV ${ds.psv || 0}, PMO ${ds.pmo || 0}).` : '';
+                setStockFeedback(`Dispatched ${newCount} ${newCount === 1 ? 'plate' : 'plates'} to the line.${dayNote}${bgSyncNote}`, 'good');
                 notify(`Dispatched ${newCount} ${stockCatLabel(category)} ${newCount === 1 ? 'plate' : 'plates'}.`, 'success');
                 if (platesList.length === 1) {
                     await inspectPlate(platesList[0]);

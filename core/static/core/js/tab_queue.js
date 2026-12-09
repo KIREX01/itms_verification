@@ -819,6 +819,40 @@ function onUnifiedPlateInput(val) {
     }, 180);
 }
 
+/* Sibling plate warning (FRONTEND REQUEST 23.1): resolves true when the operator chooses "Link anyway". */
+let siblingCollisionResolver = null;
+
+function confirmSiblingCollision(data) {
+    const modal = document.getElementById("modal-sibling-collision");
+    if (!modal) return Promise.resolve(confirm(`${data.error || "A similar plate is in use."}\n\nLink it anyway?`));
+    const target = data.target_plate || "this plate";
+    setText("sibling-target-plate", target);
+    setText("sibling-target-plate-2", target);
+    setText("sibling-digits", data.numeric_digits || "");
+    const list = document.getElementById("sibling-list");
+    if (list) {
+        const orders = Array.isArray(data.sibling_orders) && data.sibling_orders.length
+            ? data.sibling_orders
+            : (data.sibling_plates || []).map(p => ({ registration_number: p }));
+        list.innerHTML = orders.map(o => `<li><span class="plate">${escapeHtml(o.registration_number || "")}</span>`
+            + (o.order_number ? ` <span class="muted tnum">${escapeHtml(o.order_number)}${o.status ? ", " + escapeHtml(o.status) : ""}</span>` : "")
+            + `</li>`).join("") || `<li class="muted">${escapeHtml(data.error || "Another active plate")}</li>`;
+    }
+    if (siblingCollisionResolver) siblingCollisionResolver(false);
+    openModal("modal-sibling-collision");
+    setTimeout(() => document.getElementById("btn-sibling-cancel")?.focus(), 50);
+    return new Promise(resolve => { siblingCollisionResolver = resolve; });
+}
+
+function resolveSiblingCollision(ok) {
+    closeModal("modal-sibling-collision");
+    const r = siblingCollisionResolver;
+    siblingCollisionResolver = null;
+    if (r) r(!!ok);
+}
+window.confirmSiblingCollision = confirmSiblingCollision;
+window.resolveSiblingCollision = resolveSiblingCollision;
+
 async function submitUnifiedLinkOrder(confirmSibling = false) {
     if (!selectedPairId) return;
     const input = document.getElementById("input-edit-plate");
@@ -865,8 +899,7 @@ async function submitUnifiedLinkOrder(confirmSibling = false) {
                 void fetchBatchesList();
             }
         } else if (data.requires_confirmation) {
-            const warningMsg = data.error || "A sibling collision was detected. Do you want to proceed and link this order anyway?";
-            if (confirm(`${warningMsg}\n\nLink it anyway?`)) {
+            if (await confirmSiblingCollision(data)) {
                 await submitUnifiedLinkOrder(true);
             }
         } else {
@@ -1007,8 +1040,7 @@ async function linkOrderToPair(orderId, confirmSibling = false) {
                 void fetchBatchesList();
             }
         } else if (data.requires_confirmation) {
-            const warningMsg = data.error || "A sibling collision was detected. Do you want to proceed and link this order anyway?";
-            if (confirm(`${warningMsg}\n\nLink it anyway?`)) {
+            if (await confirmSiblingCollision(data)) {
                 await linkOrderToPair(orderId, true);
             }
         } else {

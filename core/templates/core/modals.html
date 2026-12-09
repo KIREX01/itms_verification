@@ -549,6 +549,30 @@
 </div>
 
 <!-- Delete a pair -->
+<!-- Sibling plate warning: the plate shares its digits with another active plate (e.g. UMA496QV / UMA496QW) -->
+<div class="modal-overlay c-dialog" id="modal-sibling-collision">
+    <div class="c-sheet w-sm" role="alertdialog" aria-modal="true" aria-labelledby="modal-sibling-h" aria-describedby="sibling-collision-text">
+        <header class="c-sheet-head sibling-head">
+            <h2 id="modal-sibling-h">{% icon "alert" %} Check the plate: similar plate in use</h2>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="resolveSiblingCollision(false)" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <p id="sibling-collision-text">
+                <span class="plate" id="sibling-target-plate">---</span> shares the digits <strong class="tnum" id="sibling-digits">---</strong> with:
+            </p>
+            <ul class="sibling-list" id="sibling-list"></ul>
+            <p class="muted">Look at the front and rear photos and make sure the plate really reads <strong id="sibling-target-plate-2">---</strong>, not the similar plate, before linking.</p>
+        </div>
+        <footer class="c-sheet-foot">
+            <span class="hint"><kbd class="c-kbd">Esc</kbd> cancels</span>
+            <div class="c-sheet-actions">
+                <button type="button" class="c-btn" id="btn-sibling-cancel" onclick="resolveSiblingCollision(false)">Cancel</button>
+                <button type="button" class="c-btn primary" id="btn-sibling-confirm" onclick="resolveSiblingCollision(true)">Link anyway</button>
+            </div>
+        </footer>
+    </div>
+</div>
+
 <div class="modal-overlay c-dialog" id="modal-delete-pair">
     <div class="c-sheet w-sm" role="alertdialog" aria-modal="true" aria-labelledby="modal-delete-pair-h">
         <header class="c-sheet-head">

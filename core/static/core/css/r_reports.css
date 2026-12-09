@@ -176,3 +176,17 @@
     #pane-reports .rp-wh tbody td[data-label]::before { font-size: 12px; font-weight: 400; white-space: nowrap; }
     #pane-reports .rp-wh tbody td.muted { grid-column: 1 / -1; }
 }
+
+/* Unallocated: why (not on ITMS stock / skipped by MVR) */
+.close-ui .rp-reasons { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--c-line); }
+.close-ui .rp-reasons-h { font-size: 15px; font-weight: 700; margin: 0 0 8px; }
+.close-ui .rp-reason-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.close-ui .rp-reason { border: 1px solid var(--c-line); border-radius: var(--r-md); padding: 12px; min-width: 0; }
+.close-ui .rp-reason.is-bad { border-left: 3px solid var(--c-bad); }
+.close-ui .rp-reason.is-warn { border-left: 3px solid var(--c-plate); }
+.close-ui .rp-reason h4 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; font-size: 14px; }
+.close-ui .rp-reason-n { font-size: 18px; font-weight: 800; }
+.close-ui .rp-reason p { margin: 0 0 6px; font-size: 13px; }
+.close-ui .rp-reason-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+.close-ui .rp-reason-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+@media (max-width: 720px) { .close-ui .rp-reason-grid { grid-template-columns: 1fr; } }

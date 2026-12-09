@@ -105,6 +105,7 @@ function renderReportTotals(t) {
 
     // Where every plate of the day is (PO suffix date check)
     renderDateDrivenSection(t.date_driven || {});
+    void fetchUnallocatedByReason();
 
     const p = t.photos || {};
     const b = t.batches || {};
@@ -333,6 +334,56 @@ const REPORT_UNALLOC_SOURCE = {
     PAIR_LINK_FAILED: "Photo pair not linked to an order",
     DISPATCH_UNALLOCATED: "Taken to the line, no order",
 };
+
+/* Unallocated kits by reason (FRONTEND REQUEST 23.2): GET /api/stock/unallocated/ */
+function reportDaySuffix() {
+    return (typeof workingDaySuffix === "function" && workingDaySuffix()) || "";
+}
+
+function renderUnallocReasonList(listId, countId, bucket) {
+    const items = (bucket && bucket.items) || [];
+    reportSetText(countId, (bucket && bucket.count) || items.length || 0);
+    const ul = document.getElementById(listId);
+    if (!ul) return;
+    if (!items.length) { ul.innerHTML = '<li class="muted">None.</li>'; return; }
+    ul.innerHTML = items.slice(0, 50).map(it => {
+        const who = [it.dispatched_by, it.dispatched_at].filter(Boolean).join(", ");
+        return `<li><span class="plate">${escapeHtml(it.plate || "")}</span>`
+            + (who ? ` <span class="muted small">${escapeHtml(who)}</span>` : "")
+            + (it.has_camera_evidence ? ' <span class="muted small">photo kept</span>' : "") + "</li>";
+    }).join("") + (items.length > 50 ? `<li class="muted">And ${items.length - 50} more: download the CSV.</li>` : "");
+}
+
+async function fetchUnallocatedByReason() {
+    const note = document.getElementById("rp-reasons-note");
+    const suffix = reportDaySuffix();
+    try {
+        const res = await fetch(`/api/stock/unallocated/?date_suffix=${encodeURIComponent(suffix)}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+            if (note) {
+                note.hidden = false;
+                note.textContent = data.code === "ITMS_ACCOUNT_NOT_LINKED"
+                    ? "Connect your ITMS account (ITMS orders) to see why kits are unallocated."
+                    : (data.error || "Could not load the reasons right now.");
+            }
+            renderUnallocReasonList("rp-nos-list", "rp-nos-count", null);
+            renderUnallocReasonList("rp-mvr-list", "rp-mvr-count", null);
+            return;
+        }
+        if (note) note.hidden = true;
+        renderUnallocReasonList("rp-nos-list", "rp-nos-count", data.not_on_stock);
+        renderUnallocReasonList("rp-mvr-list", "rp-mvr-count", data.skipped_by_mvr);
+    } catch (err) {
+        if (note) { note.hidden = false; note.textContent = "Could not reach the server for the reasons."; }
+    }
+}
+
+function downloadUnallocatedByReasonCsv() {
+    window.location.href = `/api/stock/unallocated/?date_suffix=${encodeURIComponent(reportDaySuffix())}&format=csv`;
+}
+window.fetchUnallocatedByReason = fetchUnallocatedByReason;
+window.downloadUnallocatedByReasonCsv = downloadUnallocatedByReasonCsv;
 
 function renderUnallocatedTable(items) {
     const tbody = document.getElementById("report-unallocated-tbody");

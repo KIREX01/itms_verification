@@ -116,6 +116,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 return;
             }
             const activeModal = document.querySelector(".modal-overlay.active, .modal-backdrop.active");
+            if (activeModal && activeModal.id === "modal-sibling-collision" && typeof resolveSiblingCollision === "function") {
+                resolveSiblingCollision(false);  // Esc = Cancel
+                return;
+            }
             if (activeModal) {
                 activeModal.classList.remove("active");
             }

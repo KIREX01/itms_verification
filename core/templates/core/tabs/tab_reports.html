@@ -86,6 +86,7 @@
                         <button type="button" class="c-btn sm" onclick="copyUnallocatedRawPlates()" title="Copy the plate numbers, one per line, for the MVR officers">{% icon "copy" %}<span>Copy plates</span></button>
                         <button type="button" class="c-btn sm" onclick="copyMvrDocket()" title="Copy the MVR docket for these plates">{% icon "copy" %}<span>MVR docket</span></button>
                         <button type="button" class="c-btn sm" onclick="downloadReportCsv('unallocated')" title="Download these plates as a spreadsheet">{% icon "download" %}<span>CSV</span></button>
+                        <button type="button" class="c-btn sm" onclick="downloadUnallocatedByReasonCsv()" title="Download unallocated kits split by reason (not on ITMS stock / skipped by MVR)">{% icon "download" %}<span>By reason (CSV)</span></button>
                     </div>
                 </div>
                 <div class="rp-list-body">
@@ -106,6 +107,26 @@
                         </table>
                     </div>
                     <p class="rp-foot muted" id="report-unallocated-more" hidden></p>
+
+                    <!-- Why kits are unallocated (FRONTEND REQUEST 23.2): two reasons, two different people to ask -->
+                    <div class="rp-reasons" id="rp-unalloc-reasons" aria-labelledby="rp-reasons-h">
+                        <h3 class="rp-reasons-h" id="rp-reasons-h">Why they are unallocated</h3>
+                        <p class="muted rp-reasons-note" id="rp-reasons-note" hidden></p>
+                        <div class="rp-reason-grid">
+                            <div class="rp-reason is-bad">
+                                <h4>Not on ITMS stock <span class="rp-reason-n tnum" id="rp-nos-count">0</span></h4>
+                                <p class="muted">Scanned here but missing from ITMS. The MVR officer cannot allocate it until the central depot books it in.</p>
+                                <p class="rp-reason-do"><strong>Do:</strong> ask the central depot to book these kits in.</p>
+                                <ul class="rp-reason-list" id="rp-nos-list"></ul>
+                            </div>
+                            <div class="rp-reason is-warn">
+                                <h4>Skipped by MVR <span class="rp-reason-n tnum" id="rp-mvr-count">0</span></h4>
+                                <p class="muted">In stock here and on ITMS, but the MVR officer has not made an order for it.</p>
+                                <p class="rp-reason-do"><strong>Do:</strong> ask the MVR officer to allocate an order.</p>
+                                <ul class="rp-reason-list" id="rp-mvr-list"></ul>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </section>
 

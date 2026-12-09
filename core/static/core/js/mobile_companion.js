@@ -182,6 +182,7 @@ const MobileState = {
         scanHistory: [],
         recentScansCooldown: new Map(), // plate -> timestamp
         isSyncing: false,
+        serverDispatchTotal: null, // database-confirmed kits taken to the line this day (all phones)
         isProcessingScan: false, // SAFE LINK: locks scanner until current plate is fully processed & displayed
         idleTimer: null,
         autoSync: localStorage.getItem("itms_mobile_auto_sync") !== "false",
@@ -1234,8 +1235,9 @@ async function handleStockBarcodeDetected(rawCode) {
             updateMobileStockStatusBadge(cleanPlate, { badge: "Checking", desc: "Checking the stock...", code: "CHECKING" }, category, false);
 
             try {
-                const inspectRes = await fetch(`/api/stock/inspect/?plate=${encodeURIComponent(cleanPlate)}&date_suffix=${encodeURIComponent(suffix)}&check_itms_live=true`);
+                const inspectRes = await fetch(`/api/stock/inspect/?plate=${encodeURIComponent(cleanPlate)}&date_suffix=${encodeURIComponent(suffix)}&check_itms_live=true&sub_mode=${encodeURIComponent(MobileState.stock.subMode)}`);
                 const inspectData = await inspectRes.json();
+                noteServerDispatchSummary(inspectData);
 
                 if (inspectData.success) {
                     if (inspectData.date_suffix) {
@@ -1294,6 +1296,7 @@ async function handleStockBarcodeDetected(rawCode) {
                     })
                 });
                 const dispatchData = await dispatchRes.json();
+                noteServerDispatchSummary(dispatchData);
 
                 if (dispatchData.success) {
                     playScanBeep(true);
@@ -1451,18 +1454,30 @@ function submitSingleStockPlate() {
     input.focus();
 }
 
+function noteServerDispatchSummary(data) {
+    const total = data && data.dispatch_summary ? Number(data.dispatch_summary.total) : NaN;
+    if (Number.isFinite(total)) MobileState.stock.serverDispatchTotal = total;
+}
+
 function updateScannerStats() {
     const scannedElem = document.getElementById("stat-scanned-count");
     const dispatchedElem = document.getElementById("stat-dispatched-count");
     const blockedElem = document.getElementById("stat-blocked-count");
     const labelElem = document.getElementById("stat-processed-label");
 
-    const dispatchedCount = MobileState.stock.syncedSessionPlates ? MobileState.stock.syncedSessionPlates.size : 0;
+    const sessionDispatched = MobileState.stock.syncedSessionPlates ? MobileState.stock.syncedSessionPlates.size : 0;
     const blockedCount = MobileState.stock.blockedPlates ? MobileState.stock.blockedPlates.length : 0;
-    const scannedCount = dispatchedCount + blockedCount;
+    const scannedCount = sessionDispatched + blockedCount;
+    // To the line: the server's confirmed total for the day (every phone), once a scan has reported it.
+    const serverTotal = MobileState.stock.serverDispatchTotal;
+    const useServer = MobileState.stock.subMode === "DISPATCH" && Number.isFinite(serverTotal);
+    const dispatchedCount = useServer ? serverTotal : sessionDispatched;
 
     if (scannedElem) scannedElem.textContent = scannedCount;
-    if (dispatchedElem) dispatchedElem.textContent = dispatchedCount;
+    if (dispatchedElem) {
+        dispatchedElem.textContent = dispatchedCount;
+        dispatchedElem.title = useServer ? "Confirmed by the server for this day, all phones" : "Taken to the line on this phone";
+    }
     if (blockedElem) blockedElem.textContent = blockedCount;
     const blockedCard = document.getElementById("stat-blocked-card");
     if (blockedCard) blockedCard.classList.toggle("has-blocked", blockedCount > 0);

@@ -49,11 +49,13 @@ def request_bond_or_default() -> str:
 
 
 def set_request_bond(code: Optional[str]):
-    return _request_bond.set((code or "").strip().upper())
+    """Returns tokens for reset_request_bond(); also clears the cached bond name."""
+    return _request_bond.set((code or "").strip().upper()), _request_bond_name.set(None)
 
 
-def reset_request_bond(token) -> None:
-    _request_bond.reset(token)
+def reset_request_bond(tokens) -> None:
+    _request_bond.reset(tokens[0])
+    _request_bond_name.reset(tokens[1])
 
 
 @contextmanager

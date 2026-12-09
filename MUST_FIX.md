@@ -90,3 +90,25 @@ In `core/services/itms_web_client.py` (`_derive_facility_code()` and `fetch_ware
 - Add `facility_code = models.CharField(max_length=32, db_index=True, default="AGM")` to `StockDispatchScan`, `StockDelivery`, `DailyStockLedger`, `StockReturnScan`, `StockBondTransfer`, and `SafeAuditScan` (with unique constraints on `DailyStockLedger` updated from `(shift_date)` to `(facility_code, shift_date)`).
 - Scope every query in `core/services/stock_monitoring_service.py` and `core/views/bond.py` by `facility_code` from `OperatorRequestEnvelope` so `EAGLE` dispatches/kits never mix with `AGM` (`SPIRO`).
 - During ITMS kit sync, derive `InstallationKit.facility_code` from `kit.warehouse` via `_derive_facility_code()` so `EAGLE` kits always land in `EAGLE` / `EAGLE_STORAGE`.
+
+---
+
+## 7. Stock Ledger Strategy for `itms_redesign` (Zero-Friction Start-of-Day & End-of-Day Reconciliation)
+
+### Problem
+- Operators skip manual `StockDelivery` entry during busy shifts (`StockDelivery` count = `0` in production), causing `DailyStockLedger` (`received`, `opening`, `closing`) to drift from reality.
+
+### Proposed Strategy for `itms_redesign`
+1. **Replace Manual Delivery Entry with ITMS Kit-Diff Auto-Receiving:**
+   - During ITMS kit sync (scoped per `facility_code`), snapshot `InstallationKit` records.
+   - Any kit newly appearing in the bond (or moving from `*_STORAGE` to `INSTALLATION`) since the last sync is **automatically recorded as `received_today`** (`source="ITMS_SYNC"`), eliminating mandatory manual delivery entry while still allowing optional manual adjustments.
+2. **Start-of-Day Checkpoint (Shift Open — 1-Click Confirm):**
+   - Auto-roll yesterday's verified `closing_count` → today's `opening_count` (or initialize from live ITMS `New` kit count on day 1).
+   - Run an automatic ITMS kit sync and display a simple **Start-of-Day** confirmation (`Opening + Auto-Synced New Kits`) so the Team Leader confirms the starting stock in one click.
+3. **End-of-Day Checkpoint (Shift Close — 1-Number Physical Count):**
+   - At shift end, show the live formula:
+     `Expected Closing = Opening + Auto-Received (ITMS) − Installed Today − Returned`
+   - The Team Leader enters **one number**: `Physical Count` (kits physically remaining in the safe room).
+   - The system flags any variance (`Physical − Expected`) and locks the shift, carrying `Physical Count` forward as tomorrow's `Opening` and dispatching the daily reconciliation report.
+4. **Per-Bond Isolation:**
+   - All Start-of-Day, Auto-Receive, and End-of-Day ledgers are keyed by `(facility_code, shift_date)` so `AGM` (`SPIRO`) and `EAGLE` (`HAOJUE`) never mix.

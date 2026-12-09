@@ -2644,6 +2644,7 @@ class ITMSWebClient:
         to_create: List[InstallationKit] = []
         to_update: List[InstallationKit] = []
         wh_codes: Dict[str, str] = {}
+        moved_in: List[InstallationKit] = []
 
         for code, k in code_map.items():
             reg_num = k.get("registration_number", "")
@@ -2692,7 +2693,9 @@ class ITMSWebClient:
                     obj.warehouse = wh
                     changed = True
                 if fac and obj.facility_code != fac:
-                    obj.facility_code = fac
+                    if obj.facility_code == f"{fac}_STORAGE":
+                        moved_in.append(obj)  # left the bond's kit store for installation
+                    obj.facility_code = fac  # other changes are corrections, not deliveries
                     changed = True
                 if st and obj.status != st:
                     obj.status = st
@@ -2730,6 +2733,17 @@ class ITMSWebClient:
                     )
                 )
 
+        # Bonds that already had kits before this sync (their first sync is starting stock, not a delivery).
+        arrivals = [k for k in to_create + moved_in if k.facility_code]
+        known_bonds: List[str] = []
+        if arrivals:
+            physical = {k.facility_code[: -len("_STORAGE")] if k.facility_code.endswith("_STORAGE") else k.facility_code
+                        for k in arrivals}
+            codes = [c for b in physical for c in (b, f"{b}_STORAGE")]
+            known_bonds = list(InstallationKit.objects.filter(facility_code__in=codes)
+                               .exclude(pk__in=[k.pk for k in to_create if k.pk])
+                               .values_list("facility_code", flat=True).distinct())
+
         with transaction.atomic():
             if to_create:
                 InstallationKit.objects.bulk_create(to_create, ignore_conflicts=True, batch_size=200)
@@ -2745,11 +2759,26 @@ class ITMSWebClient:
                     batch_size=200,
                 )
 
+        # New kits in a bond are recorded as received, so nobody has to type deliveries in (MUST_FIX 7).
+        auto_received: Dict[str, int] = {}
+        if arrivals:
+            try:
+                from core.services.stock_monitoring_service import auto_receive_synced_kits
+                auto_received = auto_receive_synced_kits(
+                    [{"plate": k.registration_number or k.kit_code, "facility_code": k.facility_code,
+                      "kit_code": k.kit_code, "status": k.status,
+                      "front_plate_article": getattr(k, "front_plate_article", "")} for k in arrivals],
+                    known_bonds,
+                )
+            except Exception as exc:  # never fail a kit sync over the ledger
+                logger.warning("Auto-receive after kit sync failed: %s", exc)
+
         return {
             "success": True,
             "created": len(to_create),
             "updated": len(to_update),
             "total": len(kits),
+            "auto_received": auto_received,
         }
 
     def fetch_and_sync_all_kits(

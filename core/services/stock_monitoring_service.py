@@ -409,6 +409,87 @@ def record_delivery(
     }
 
 
+ITMS_SYNC_SUPPLIER = "ITMS kit sync"
+
+
+def _physical_bond(code: str) -> str:
+    """"- STORAGE" is the kit store of the same physical bond: AGM_STORAGE -> AGM."""
+    code = (code or "").strip().upper()
+    return code[: -len("_STORAGE")] if code.endswith("_STORAGE") else code
+
+
+def auto_receive_synced_kits(arrivals: Iterable[Dict[str, Any]], known_bonds: Iterable[str],
+                             on_date: Optional[date] = None) -> Dict[str, int]:
+    """Records kits that newly appeared in a bond on ITMS kit sync as received (MUST_FIX 7).
+
+    `arrivals`: dicts with plate, facility_code, kit_code, status and optional front_plate_article.
+    `known_bonds`: physical bonds that already had kits before this sync. A bond's first sync is its
+    starting stock, not a delivery, so it records nothing.
+
+    Each plate is received at most once per bond (a kit entered by hand, or moving from the bond's
+    storage to its installation side, is not counted again). Receipts are ordinary deliveries, one
+    per bond, day and plate type (delivery number ITMS-<bond>-<yyyymmdd>-<PSV|PMO>), so the ledger and
+    the Edit ledger overrides treat them like manual entries. Returns {bond: plates recorded}.
+    """
+    from core.services import config_service
+    if not config_service.get_setting("stock.auto_receive_from_itms", True):
+        return {}
+    known = {_physical_bond(b) for b in known_bonds if b}
+    day = on_date or date_service.today_kampala()
+    suffix = date_service.format_date_suffix(day)
+
+    by_bond: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    for a in arrivals:
+        bond = _physical_bond(a.get("facility_code", ""))
+        plate = normalizer.canonicalize(a.get("plate") or "")
+        if not bond or not plate or bond not in known:
+            continue
+        if not str(a.get("status") or "New").strip().lower().startswith("new"):
+            continue  # arrived already installed/allocated: not stock in the safe room
+        by_bond.setdefault(bond, {})[plate] = a
+
+    recorded: Dict[str, int] = {}
+    for bond, plates in by_bond.items():
+        already = set(
+            normalizer.canonicalize(r) for r in StockDeliveryItem.objects.filter(
+                delivery__facility_code__in=[bond, f"{bond}_STORAGE"],
+                registration_number__in=list(plates),
+            ).values_list("registration_number", flat=True)
+        )
+        fresh = {p: a for p, a in plates.items() if p not in already}
+        if not fresh:
+            continue
+        by_cat: Dict[str, List[Tuple[str, Dict[str, Any]]]] = {}
+        for p, a in fresh.items():
+            pmo = "PMO" in p or "YELLOW" in str(a.get("front_plate_article") or "").upper()                 or "PMO" in str(a.get("front_plate_article") or "").upper()
+            by_cat.setdefault(PlateCategory.PMO if pmo else PlateCategory.PSV, []).append((p, a))
+        with transaction.atomic():
+            for cat, rows in by_cat.items():
+                number = f"ITMS-{bond}-{day.strftime('%Y%m%d')}-{cat}"
+                delivery, _ = StockDelivery.all_bonds.get_or_create(
+                    delivery_number=number,
+                    defaults={
+                        "facility_code": bond,
+                        "supplier": ITMS_SYNC_SUPPLIER,
+                        "plate_category": cat,
+                        "delivery_date": day,
+                        "target_date_suffix": suffix,
+                        "operator_name": "ITMS sync",
+                        "notes": "source=ITMS_SYNC: kits that newly appeared in this bond on ITMS kit sync.",
+                    },
+                )
+                StockDeliveryItem.objects.bulk_create([
+                    StockDeliveryItem(delivery=delivery, registration_number=p, plate_category=cat,
+                                      kit_code=str(a.get("kit_code") or ""))
+                    for p, a in rows
+                ])
+                delivery.total_plates_count = delivery.items.count()
+                delivery.save(update_fields=["total_plates_count", "updated_at"])
+        recorded[bond] = len(fresh)
+        logger.info("ITMS sync: %d new kit(s) received automatically in bond %s.", len(fresh), bond)
+    return recorded
+
+
 def record_bond_transfer(
     transfer_type: str,
     plate_category: str = PlateCategory.PSV,

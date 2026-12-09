@@ -121,12 +121,23 @@ class FacilitySyncMetadataAdmin(admin.ModelAdmin):
 @admin.register(IngestionBatch)
 class IngestionBatchAdmin(admin.ModelAdmin):
     list_display = (
-        "batch_id", "source_type", "source_label", "created_at",
+        "batch_id", "account_email", "operator", "facility_code",
+        "source_type", "source_label", "created_at",
         "total_files", "ingested_count", "duplicate_count", "failed_count",
+        "view_photos_link",
     )
-    list_filter = ("source_type", "created_at")
-    search_fields = ("batch_id", "source_label")
-    readonly_fields = ("id", "created_at")
+    list_filter = ("source_type", "facility_code", "account_email", "created_at")
+    search_fields = ("batch_id", "source_label", "account_email", "operator__username")
+    readonly_fields = ("id", "created_at", "view_photos_link")
+    list_select_related = ("operator",)
+
+    @admin.display(description="Photos")
+    def view_photos_link(self, obj: IngestionBatch) -> str:
+        return format_html(
+            '<a href="/admin/core/evidenceimage/?batch__id__exact={}">View ({})</a>',
+            obj.id,
+            obj.ingested_count,
+        )
 
 
 @admin.register(InstallationOrder)
@@ -146,12 +157,54 @@ class InstallationKitAdmin(admin.ModelAdmin):
 @admin.register(EvidenceImage)
 class EvidenceImageAdmin(admin.ModelAdmin):
     list_display = (
-        "id", "detected_plate", "orientation", "batch", "status",
-        "is_file_pruned", "ocr_confidence", "ingested_at", "submitted_at",
+        "photo_thumbnail", "detected_plate", "orientation", "account_email",
+        "batch", "status", "is_file_pruned", "ocr_confidence", "ingested_at", "submitted_at",
     )
-    list_filter = ("status", "orientation", "is_file_pruned", "batch")
-    search_fields = ("detected_plate", "file_hash", "original_source_path", "batch__batch_id")
-    readonly_fields = ("id", "file_hash", "ingested_at", "submitted_at", "pruned_at")
+    list_display_links = ("photo_thumbnail", "detected_plate")
+    list_filter = (
+        "status", "orientation", "is_file_pruned",
+        "batch__account_email", "batch__facility_code", "ingested_at",
+    )
+    search_fields = (
+        "detected_plate", "order_guided_plate", "file_hash",
+        "original_source_path", "batch__batch_id", "batch__account_email",
+    )
+    readonly_fields = ("id", "photo_preview", "file_hash", "ingested_at", "submitted_at", "pruned_at")
+    list_select_related = ("batch",)
+    list_per_page = 50
+
+    @admin.display(description="Account", ordering="batch__account_email")
+    def account_email(self, obj: EvidenceImage) -> str:
+        return obj.batch.account_email if obj.batch and obj.batch.account_email else "-"
+
+    @admin.display(description="Photo")
+    def photo_thumbnail(self, obj: EvidenceImage) -> str:
+        thumb = obj.thumbnail_file or obj.preview_file or obj.vault_file
+        full = obj.vault_file or obj.preview_file or obj.thumbnail_file
+        if not thumb or (obj.is_file_pruned and not (obj.thumbnail_file or obj.preview_file)):
+            return "Pruned"
+        return format_html(
+            '<a href="/media/{}" target="_blank" title="Open full photo">'
+            '<img src="/media/{}" style="height:48px;width:auto;border-radius:4px;object-fit:cover;" loading="lazy" />'
+            "</a>",
+            full,
+            thumb,
+        )
+
+    @admin.display(description="Photo Preview")
+    def photo_preview(self, obj: EvidenceImage) -> str:
+        preview = obj.preview_file or obj.vault_file or obj.thumbnail_file
+        full = obj.vault_file or preview
+        if not preview:
+            return "No image file available (pruned or missing)"
+        return format_html(
+            '<div><a href="/media/{}" target="_blank">'
+            '<img src="/media/{}" style="max-width:720px;max-height:540px;border-radius:6px;border:1px solid #ccc;" />'
+            '</a><div style="margin-top:6px;font-size:12px;color:#666;">File: /media/{}</div></div>',
+            full,
+            preview,
+            full,
+        )
 
 
 class AuditLogInline(admin.TabularInline):

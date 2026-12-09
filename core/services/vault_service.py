@@ -19,6 +19,7 @@ from typing import Any, BinaryIO, Dict, Optional, Tuple, Union
 
 from django.conf import settings
 from django.db import IntegrityError
+from django.db.models import Q
 from django.utils import timezone
 
 from core.models import EvidenceImage, IngestionBatch
@@ -37,15 +38,19 @@ def _sanitize_log_str(val: str, max_len: int = 100) -> str:
 
 
 def _resolve_batch_email(account_email: str, user: Optional[Any]) -> str:
-    """Resolves active account email for batch attribution."""
+    """Resolves active account email for batch attribution (per-user ITMS session first)."""
     if account_email:
         return account_email
     if user and getattr(user, "is_authenticated", False):
+        try:
+            from core.models import OperatorITMSSession
+            itms_sess = OperatorITMSSession.objects.filter(user=user).first()
+            if itms_sess and getattr(itms_sess, "itms_email", None) and str(itms_sess.itms_email).strip():
+                return str(itms_sess.itms_email).strip()
+        except Exception:
+            pass
         if getattr(user, "email", None) and str(user.email).strip():
             return str(user.email).strip()
-        itms_sess = getattr(user, "itms_session", None)
-        if itms_sess and getattr(itms_sess, "itms_email", None):
-            return str(itms_sess.itms_email)
     try:
         from core.services.itms_web_client import get_current_itms_account
         return get_current_itms_account() or ""
@@ -719,31 +724,31 @@ def get_or_create_mobile_batch(
     bike_client_id: str = "",
     force_new: bool = False,
     max_photos: Optional[int] = None,
+    user: Optional[Any] = None,
 ) -> IngestionBatch:
     """
     Finds or creates today's active MOBILE batch with a 200-photo limit (100 pairs: 100 Front + 100 Rear).
-    
-    Guarantees:
-    1. Pair Affinity: If bike_client_id is provided and an existing partner image (Front or Rear)
-       was already ingested into a batch today, the complementary photo is assigned to that EXACT same batch
-       so pairs are NEVER split across batches.
-    2. Capacity Rollover: When an active batch reaches max_photos (default 200 photos), the system
-       automatically creates a new sequential batch (e.g. '#2', '#3') to keep memory and OCR inference fast.
-    3. Standard Naming & Status: Batches preserve standard BATCH-YYYYMMDD-HHMMSS-xxxxxx IDs and MOBILE source type.
+    Scoped by operator user when authenticated so multi-account uploads never mix.
     """
     import re
     from core.models import VehicleInstallationPair
 
     today = timezone.localdate()
     limit = max_photos or getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)
+    is_auth_user = bool(user and getattr(user, "is_authenticated", False))
 
     # 1. Pair Affinity Guard: If this bike already has an image uploaded today, keep both in the SAME batch!
     clean_bike_id = str(bike_client_id).strip()
     if clean_bike_id and not force_new:
-        existing_pair = VehicleInstallationPair.objects.filter(
+        pair_qs = VehicleInstallationPair.objects.filter(
             operator_note__contains=f"bike_id:{clean_bike_id}",
             created_at__date=today,
-        ).first()
+        )
+        if is_auth_user:
+            pair_qs = pair_qs.filter(
+                Q(front_image__batch__operator=user) | Q(rear_image__batch__operator=user)
+            )
+        existing_pair = pair_qs.first()
         if existing_pair:
             linked_img = existing_pair.front_image or existing_pair.rear_image
             if linked_img and linked_img.batch and linked_img.batch.source_type == IngestionBatch.SourceType.MOBILE:
@@ -753,11 +758,14 @@ def get_or_create_mobile_batch(
                 )
                 return linked_img.batch
 
-    # Query all mobile batches created today, ordered by creation time
+    # Query all mobile batches created today, scoped to this operator when authenticated
     qs = IngestionBatch.objects.filter(
         created_at__date=today,
         source_type=IngestionBatch.SourceType.MOBILE,
-    ).order_by("created_at")
+    )
+    if is_auth_user:
+        qs = qs.filter(operator=user)
+    qs = qs.order_by("created_at")
 
     # If force_new is not requested, look for the latest batch that still has capacity (< limit)
     if not force_new:
@@ -780,6 +788,7 @@ def get_or_create_mobile_batch(
     new_batch = create_ingestion_batch(
         source_type=IngestionBatch.SourceType.MOBILE,
         source_label=label,
+        user=user if is_auth_user else None,
     )
     logger.info("Created sequential mobile batch: %s (%s) [Limit: %d photos / %d pairs]", new_batch.batch_id, label, limit, limit // 2)
     return new_batch
@@ -790,27 +799,31 @@ def get_or_create_uturn_batch(
     batch_index: Optional[int] = None,
     source_label: str = "",
     force_new: bool = False,
+    user: Optional[Any] = None,
 ) -> IngestionBatch:
     """
     Finds or creates a distinct IngestionBatch for an Off-Conveyor (U-Turn walk) session.
-    Unlike the continuous On-Conveyor rolling limit, each U-Turn walk represents
-    a distinct physical yard line with its own daily-scoped batch number (e.g. 'Walk Batch #1 (08.11.2026)').
+    Scoped by operator user when authenticated so multi-account walk batches stay isolated.
     """
     from core.services import date_service
     active_shift_d = date_service.get_active_shift_date()
     shift_suffix = date_service.format_date_suffix(active_shift_d)
     clean_session_id = str(uturn_session_id).strip()
+    is_auth_user = bool(user and getattr(user, "is_authenticated", False))
 
     if clean_session_id and not force_new:
-        existing = IngestionBatch.objects.filter(
+        existing_qs = IngestionBatch.objects.filter(
             source_type=IngestionBatch.SourceType.MOBILE,
             source_label__contains=clean_session_id,
-        ).first()
+        )
+        if is_auth_user:
+            existing_qs = existing_qs.filter(operator=user)
+        existing = existing_qs.first()
         if existing:
             return existing
 
     if not clean_session_id and not force_new:
-        return get_or_create_mobile_batch(source_label=source_label)
+        return get_or_create_mobile_batch(source_label=source_label, user=user)
 
     # Count existing walk batches today to determine daily sequential walk batch index (1, 2, 3...)
     from django.db.models import Q
@@ -818,6 +831,8 @@ def get_or_create_uturn_batch(
         created_at__date=active_shift_d,
         source_type=IngestionBatch.SourceType.MOBILE,
     ).filter(Q(source_label__icontains="Walk Batch") | Q(source_label__icontains="U-Turn"))
+    if is_auth_user:
+        qs = qs.filter(operator=user)
 
     b_idx = batch_index or (qs.count() + 1)
     base_label = f"Walk Batch #{b_idx} ({shift_suffix})"
@@ -834,6 +849,7 @@ def get_or_create_uturn_batch(
     new_batch = create_ingestion_batch(
         source_type=IngestionBatch.SourceType.MOBILE,
         source_label=label,
+        user=user if is_auth_user else None,
     )
     logger.info("Created distinct Off-Conveyor walk batch: %s (%s)", new_batch.batch_id, _sanitize_log_str(label))
     return new_batch

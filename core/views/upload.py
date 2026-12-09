@@ -596,3 +596,144 @@ def api_replace_batch_image(request: HttpRequest, image_id: str) -> JsonResponse
     })
 
 
+def _format_media_url(rel_path: str | None) -> str | None:
+    """Normalizes a vault/preview/thumbnail relative path to a /media/ URL."""
+    cleaned = str(rel_path or "").replace("\\", "/").strip().lstrip("/")
+    if not cleaned:
+        return None
+    return f"/{cleaned}" if cleaned.startswith("media/") else f"/media/{cleaned}"
+
+
+@require_GET
+def api_images_list(request: HttpRequest) -> JsonResponse:
+    """
+    Paginated server-wide EvidenceImage explorer for inspecting all uploaded photos
+    across accounts, facilities, batches, and dates.
+    """
+    if not (request.user and getattr(request.user, "is_authenticated", False)):
+        return JsonResponse(
+            {"success": False, "error": "Authentication required.", "code": "AUTHENTICATION_REQUIRED"},
+            status=401,
+        )
+
+    qs = EvidenceImage.objects.select_related("batch").order_by("-ingested_at")
+    batches = IngestionBatch.objects.all()
+
+    # Bond access: platform admins see every bond; everyone else only the bonds they belong to.
+    from core.services import bond_service
+    allowed_bonds = bond_service.get_user_allowed_bond_codes(request.user)
+    if allowed_bonds is not None:
+        qs = qs.filter(batch__facility_code__in=allowed_bonds)
+        batches = batches.filter(facility_code__in=allowed_bonds)
+
+    q = (request.GET.get("q") or "").strip()
+    if q:
+        qs = qs.filter(
+            Q(detected_plate__icontains=q)
+            | Q(order_guided_plate__icontains=q)
+            | Q(original_source_path__icontains=q)
+            | Q(batch__batch_id__icontains=q)
+            | Q(batch__account_email__icontains=q)
+            | Q(batch__source_label__icontains=q)
+        )
+
+    account_email = (request.GET.get("account_email") or "").strip()
+    if account_email and account_email.upper() != "ALL":
+        qs = qs.filter(batch__account_email__iexact=account_email)
+
+    facility = (request.GET.get("facility") or "").strip()
+    if facility and facility.upper() != "ALL":
+        qs = qs.filter(batch__facility_code__iexact=facility)
+
+    status_filter = (request.GET.get("status") or "").strip().upper()
+    if status_filter and status_filter != "ALL":
+        qs = qs.filter(status=status_filter)
+
+    orientation_filter = (request.GET.get("orientation") or "").strip().upper()
+    if orientation_filter and orientation_filter != "ALL":
+        qs = qs.filter(orientation=orientation_filter)
+
+    batch_id = (request.GET.get("batch_id") or "").strip()
+    if batch_id and batch_id.upper() != "ALL":
+        qs = qs.filter(batch__batch_id=batch_id)
+
+    date_param = (request.GET.get("date") or "").strip()
+    if date_param and date_param.upper() != "ALL":
+        from datetime import date as dt_date
+        try:
+            target_date = dt_date.fromisoformat(date_param)
+            qs = qs.filter(ingested_at__date=target_date)
+        except ValueError:
+            return JsonResponse({"success": False, "error": f"Invalid date '{date_param}'. Use YYYY-MM-DD."}, status=400)
+
+    include_pruned = (request.GET.get("include_pruned") or "1").strip().lower()
+    if include_pruned in ("0", "false", "no"):
+        qs = qs.filter(is_file_pruned=False)
+
+    try:
+        page = max(1, int(request.GET.get("page") or 1))
+    except ValueError:
+        page = 1
+    try:
+        page_size = min(200, max(1, int(request.GET.get("page_size") or 60)))
+    except ValueError:
+        page_size = 60
+
+    total = qs.count()
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    if page > total_pages:
+        page = total_pages
+    offset = (page - 1) * page_size
+
+    rows = list(qs[offset : offset + page_size])
+    images = []
+    for img in rows:
+        b = img.batch
+        ing_local = timezone.localtime(img.ingested_at) if img.ingested_at else None
+        sub_local = timezone.localtime(img.submitted_at) if img.submitted_at else None
+        images.append({
+            "id": str(img.id),
+            "file_name": Path(img.original_source_path or img.vault_file or str(img.id)).name,
+            "url": _format_media_url(img.vault_file),
+            "thumb_url": _format_media_url(img.thumbnail_file),
+            "preview_url": _format_media_url(img.preview_file),
+            "detected_plate": img.detected_plate or "",
+            "order_guided_plate": img.order_guided_plate or "",
+            "orientation": img.orientation,
+            "status": img.status,
+            "is_file_pruned": img.is_file_pruned,
+            "ocr_confidence": round(img.ocr_confidence * 100, 1) if img.ocr_confidence is not None else None,
+            "ingested_at": ing_local.strftime("%Y-%m-%d %H:%M:%S") if ing_local else None,
+            "submitted_at": sub_local.strftime("%Y-%m-%d %H:%M:%S") if sub_local else None,
+            "batch_id": b.batch_id if b else None,
+            "account_email": b.account_email if b else "",
+            "facility_code": b.facility_code if b else "",
+            "source_label": b.source_label if b else "",
+        })
+
+    accounts = list(
+        batches.exclude(account_email="")
+        .values_list("account_email", flat=True)
+        .distinct()
+        .order_by("account_email")
+    )
+    facilities = list(
+        batches.exclude(facility_code="")
+        .values_list("facility_code", flat=True)
+        .distinct()
+        .order_by("facility_code")
+    )
+
+    return JsonResponse({
+        "success": True,
+        "message": f"Loaded {len(images)} of {total} server photos.",
+        "data": {
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "accounts": accounts,
+            "facilities": facilities,
+            "images": images,
+        },
+    })

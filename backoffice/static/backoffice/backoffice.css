@@ -351,3 +351,14 @@ details.bo-confirm summary { cursor: pointer; font-weight: 500; }
     .bo #itms-sync-card .bo-inline { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
     .bo #itms-sync-card .bo-inline .bo-field { flex: 1 1 160px; margin: 0; }
 }
+
+/* Photos (all uploads, every account) */
+.bo-photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.bo-photo { border: 1px solid var(--bo-line, var(--c-line)); border-radius: 10px; overflow: hidden; background: var(--bo-surface, var(--c-surface)); display: flex; flex-direction: column; min-width: 0; }
+.bo-photo img, .bo-photo-none { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--c-sunken, #222); }
+.bo-photo-none { display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--c-muted); }
+.bo-photo-meta { display: grid; gap: 2px; padding: 8px 10px; font-size: 12.5px; overflow-wrap: anywhere; }
+.bo-photo-meta .plate-text { font-size: 14px; letter-spacing: .02em; }
+.bo-pager { justify-content: center; margin-bottom: 16px; }
+@media (max-width: 560px) { .bo-photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }
+.bo-store { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--bo-line, var(--c-line)); display: grid; gap: 4px; }

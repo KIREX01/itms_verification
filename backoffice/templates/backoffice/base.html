@@ -8,7 +8,7 @@
     <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
     <script>(function(){try{var t=localStorage.getItem("close-theme");document.documentElement.dataset.theme=(t==="light"?"light":"dark");}catch(e){document.documentElement.dataset.theme="dark";}})();</script>
     <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r2">
-    <link rel="stylesheet" href="{% static 'backoffice/backoffice.css' %}?v=r9">
+    <link rel="stylesheet" href="{% static 'backoffice/backoffice.css' %}?v=r10">
     <meta name="theme-color" content="#0E1013">
     <script src="{% static 'core/js/theme.js' %}?v=r2" defer></script>
 </head>
@@ -38,6 +38,7 @@
             <p class="bo-nav-group">Operations</p>
             <a href="{% url 'backoffice:bonds' %}" class="{% if a == 'bonds' %}active{% endif %}">{% icon "stock" %}<span>Bonds</span>{% if nav_open_flags %}<span class="bo-count" title="Open quality flags">{{ nav_open_flags }}</span>{% endif %}</a>
             <a href="{% url 'backoffice:reports' %}" class="{% if a == 'reports' %}active{% endif %}">{% icon "reports" %}<span>Reports</span></a>
+            <a href="{% url 'backoffice:photos' %}" class="{% if a == 'photos' %}active{% endif %}">{% icon "image" %}<span>Photos</span></a>
 
             <p class="bo-nav-group">Fleet and system</p>
             <a href="{% url 'backoffice:installs' %}" class="{% if a == 'installs' %}active{% endif %}">{% icon "laptop" %}<span>Installs</span></a>

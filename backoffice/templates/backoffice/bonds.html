@@ -18,6 +18,14 @@
         <div><strong>ITMS access:</strong>
             {% for e in b.itms_emails %}<span class="pill ok">{{ e }}</span>{% empty %}<span class="bo-muted">not synced yet</span>{% endfor %}</div>
     </div>
+    {% for st in b.stores %}
+    <div class="bo-store">
+        <strong>Kit store:</strong> {{ st.name }} <span class="bo-muted">({{ st.code }})</span>
+        {% if st.open_flags %}<span class="pill danger">{% icon "flag" %}{{ st.open_flags }} open flag(s)</span>{% endif %}
+        {% for role, people in st.by_role.items %}<div class="bo-muted"><strong>{{ role }}:</strong> {% for u in people %}<a href="{% url 'backoffice:person_detail' u.pk %}">{{ u.get_full_name|default:u.username }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endfor %}
+        <div>{% for e in st.itms_emails %}<span class="pill ok">{{ e }}</span>{% endfor %}</div>
+    </div>
+    {% endfor %}
 </div>
 {% empty %}<div class="bo-card bo-muted">No bonds yet. Sync warehouses from ITMS, or assign someone to a bond.</div>{% endfor %}
 {% endblock %}

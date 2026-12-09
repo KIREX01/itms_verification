@@ -18,6 +18,7 @@ urlpatterns = [
     path("technical/", views.technical, name="technical"),
     path("api/server/health/", views.api_server_health, name="api_server_health"),
     path("api/server/logs/", views.api_server_logs, name="api_server_logs"),
+    path("photos/", views.photos, name="photos"),
     path("installs/", views.installs, name="installs"),
     path("services/", views.services, name="services"),
     path("signins/", views.signins, name="signins"),

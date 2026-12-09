@@ -82,6 +82,7 @@ urlpatterns = [
     path("api/batches/", views.api_batches_list, name="api_batches_list"),
     path("api/batches/<str:batch_id>/", views.api_batch_detail, name="api_batch_detail"),
     path("api/batches/<str:batch_id>/candidates/", views.api_batch_candidates, name="api_batch_candidates"),
+    path("api/images/", views.api_images_list, name="api_images_list"),
     path("api/images/<str:image_id>/replace/", views.api_replace_batch_image, name="api_replace_batch_image"),
 
     # History & Audit Trail REST API

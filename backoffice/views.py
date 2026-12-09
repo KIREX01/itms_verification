@@ -440,7 +440,16 @@ def bonds(request: HttpRequest) -> HttpResponse:
             "itms_emails": list(ItmsWarehouseAccess.objects.filter(bond_code=code, active=True)
                                 .values_list("company_email", flat=True)),
         })
-    return render(request, "backoffice/bonds.html", _ctx(request, "bonds", rows=rows))
+    # "- STORAGE" is the kit store of the same physical bond: show it inside its parent, not as another bond.
+    by_code = {r["code"]: r for r in rows}
+    grouped = []
+    for r in rows:
+        parent = by_code.get(r["code"][: -len("_STORAGE")]) if r["code"].endswith("_STORAGE") else None
+        if parent is not None:
+            parent.setdefault("stores", []).append(r)
+        else:
+            grouped.append(r)
+    return render(request, "backoffice/bonds.html", _ctx(request, "bonds", rows=grouped))
 
 
 # ---------------------------------------------------------------------------
@@ -799,6 +808,62 @@ def signins(request: HttpRequest) -> HttpResponse:
     return render(request, "backoffice/signins.html", _ctx(
         request, "signins", page=page, show=show, who=who, locked=hot, security_events=events[:60],
         anomalies_7d=anomalies,
+    ))
+
+
+# ---------------------------------------------------------------------------
+# Photos: every uploaded photo, all accounts and bonds (MUST_FIX 3: diagnose cross-account uploads)
+# ---------------------------------------------------------------------------
+def _media_url(rel_path) -> str:
+    cleaned = str(rel_path or "").replace("\\", "/").strip().lstrip("/")
+    if not cleaned:
+        return ""
+    return f"/{cleaned}" if cleaned.startswith("media/") else f"/media/{cleaned}"
+
+
+@admin_required
+@require_http_methods(["GET"])
+def photos(request: HttpRequest) -> HttpResponse:
+    from datetime import date as dt_date
+
+    from core.models import EvidenceImage, IngestionBatch
+
+    f = {k: (request.GET.get(k) or "").strip() for k in ("q", "account_email", "facility", "status", "orientation", "date")}
+    qs = EvidenceImage.objects.select_related("batch", "batch__operator").order_by("-ingested_at")
+    if f["q"]:
+        q = f["q"]
+        qs = qs.filter(Q(detected_plate__icontains=q) | Q(order_guided_plate__icontains=q)
+                       | Q(original_source_path__icontains=q) | Q(batch__batch_id__icontains=q)
+                       | Q(batch__account_email__icontains=q) | Q(batch__source_label__icontains=q))
+    if f["account_email"]:
+        qs = qs.filter(batch__account_email__iexact=f["account_email"])
+    if f["facility"]:
+        qs = qs.filter(batch__facility_code__iexact=f["facility"])
+    if f["status"]:
+        qs = qs.filter(status=f["status"].upper())
+    if f["orientation"]:
+        qs = qs.filter(orientation=f["orientation"].upper())
+    if f["date"]:
+        try:
+            qs = qs.filter(ingested_at__date=dt_date.fromisoformat(f["date"]))
+        except ValueError:
+            messages.error(request, "Date must look like 2026-12-09.")
+            f["date"] = ""
+
+    page = Paginator(qs, 60).get_page(request.GET.get("page"))
+    for img in page.object_list:
+        img.thumb_url = _media_url(img.thumbnail_file or img.preview_file or (img.vault_file if not img.is_file_pruned else ""))
+        img.full_url = _media_url(img.vault_file or img.preview_file or img.thumbnail_file)
+    accounts = (IngestionBatch.objects.exclude(account_email="").values_list("account_email", flat=True)
+                .distinct().order_by("account_email"))
+    facilities = (IngestionBatch.objects.exclude(facility_code="").values_list("facility_code", flat=True)
+                  .distinct().order_by("facility_code"))
+    from urllib.parse import urlencode
+    query = urlencode({k: v for k, v in f.items() if v})
+    return render(request, "backoffice/photos.html", _ctx(
+        request, "photos", page=page, f=f, accounts=list(accounts), facilities=list(facilities),
+        statuses=EvidenceImage.Status.choices if hasattr(EvidenceImage, "Status") else [],
+        orientations=EvidenceImage.Orientation.choices, query=query,
     ))
 
 

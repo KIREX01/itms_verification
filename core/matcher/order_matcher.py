@@ -84,6 +84,7 @@ def find_best_match(
     registry: Optional[List] = None,
     order_map: Optional[Dict[int, InstallationOrder]] = None,
     exclude_pair_id: Optional[int] = None,
+    account_email: Optional[str] = None,
 ) -> MatchOutcome:
     if not detected_plate or detected_plate.startswith("PAIR-") or detected_plate.startswith("MISSING-") or detected_plate == "MANUAL_LINK":
         return MatchOutcome(order=None, score=0.0, match_type=VehicleInstallationPair.MatchType.NONE)
@@ -94,7 +95,13 @@ def find_best_match(
     prior_res = disambiguate_plate_with_orders(detected_plate, detected_plate, active_orders=active_orders)
     if prior_res["order_id"]:
         oid = prior_res["order_id"]
-        order = order_map.get(oid) if order_map is not None else get_pending_orders_queryset(exclude_pair_id=exclude_pair_id).filter(id=oid).first()
+        order = (
+            order_map.get(oid)
+            if order_map is not None
+            else get_pending_orders_queryset(account_email=account_email, exclude_pair_id=exclude_pair_id)
+            .filter(id=oid)
+            .first()
+        )
         if order:
             m_type = (
                 VehicleInstallationPair.MatchType.EXACT
@@ -110,7 +117,7 @@ def find_best_match(
         return MatchOutcome(order=None, score=0.0, match_type=VehicleInstallationPair.MatchType.NONE)
 
     if registry is None:
-        registry = _active_registry(exclude_pair_id=exclude_pair_id)
+        registry = _active_registry(account_email=account_email, exclude_pair_id=exclude_pair_id)
     if not registry:
         return MatchOutcome(order=None, score=0.0, match_type=VehicleInstallationPair.MatchType.NONE)
 
@@ -132,10 +139,36 @@ def find_best_match(
         match_type = VehicleInstallationPair.MatchType.NONE
 
     if match_type != VehicleInstallationPair.MatchType.NONE:
-        order = order_map.get(order_id) if order_map is not None else get_pending_orders_queryset(exclude_pair_id=exclude_pair_id).filter(id=order_id).first()
+        order = (
+            order_map.get(order_id)
+            if order_map is not None
+            else get_pending_orders_queryset(account_email=account_email, exclude_pair_id=exclude_pair_id)
+            .filter(id=order_id)
+            .first()
+        )
     else:
         order = None
     return MatchOutcome(order=order, score=float(score), match_type=match_type)
+
+
+def _resolve_pair_account_email(pair: VehicleInstallationPair) -> str:
+    """Resolves the ITMS account email from the pair or its batch/operator rather than global state."""
+    if pair.account_email and str(pair.account_email).strip():
+        return str(pair.account_email).strip()
+    for img in (pair.front_image, pair.rear_image):
+        batch = getattr(img, "batch", None) if img else None
+        if batch:
+            if batch.account_email and str(batch.account_email).strip():
+                return str(batch.account_email).strip()
+            if batch.operator_id:
+                try:
+                    from core.models import OperatorITMSSession
+                    sess = OperatorITMSSession.objects.filter(user_id=batch.operator_id).first()
+                    if sess and sess.itms_email and str(sess.itms_email).strip():
+                        return str(sess.itms_email).strip()
+                except Exception:
+                    pass
+    return ""
 
 
 def match_pair_to_order(
@@ -163,11 +196,15 @@ def match_pair_to_order(
         pair.save(update_fields=["verification_status", "match_type", "match_score", "order"])
         return pair
 
+    effective_email = _resolve_pair_account_email(pair)
+    if effective_email and not pair.account_email:
+        pair.account_email = effective_email
+
     if registry is None:
-        registry = _active_registry(account_email=pair.account_email, exclude_pair_id=pair.id)
+        registry = _active_registry(account_email=effective_email, exclude_pair_id=pair.id)
     if active_orders is None:
         from core.matcher.prior_guided import get_active_orders_cache
-        active_orders = get_active_orders_cache(account_email=pair.account_email, exclude_pair_id=pair.id)
+        active_orders = get_active_orders_cache(account_email=effective_email, exclude_pair_id=pair.id)
 
     outcome = find_best_match(
         pair.registration_number_detected,
@@ -175,6 +212,7 @@ def match_pair_to_order(
         registry=registry,
         order_map=order_map,
         exclude_pair_id=pair.id,
+        account_email=effective_email,
     )
     pair.match_score = outcome.score
     pair.match_type = outcome.match_type
@@ -266,6 +304,8 @@ def match_all_pending_pairs() -> int:
     """Runs the matcher sequentially over unsubmitted pairs, enforcing 1:1 order assignment."""
     unsubmitted_qs = VehicleInstallationPair.objects.filter(
         is_deleted=False,
+    ).select_related(
+        "front_image__batch", "rear_image__batch"
     ).exclude(
         verification_status__in=[
             VehicleInstallationPair.VerificationStatus.SUBMITTED,

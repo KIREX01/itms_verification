@@ -52,7 +52,7 @@ def mobile_companion_view(request: HttpRequest) -> HttpResponse:
     elif view_override == "mobile":
         request.session["preferred_view"] = "mobile"
 
-    batch = vault_service.get_or_create_mobile_batch()
+    batch = vault_service.get_or_create_mobile_batch(user=request.user)
     is_mobile = device_service.is_mobile_device(request)
     device_type = device_service.get_client_device_type(request)
 
@@ -129,7 +129,8 @@ def api_mobile_ping(request: HttpRequest) -> JsonResponse:
                 "server_time": timezone.now().isoformat(),
             }, status=429)
 
-    batch = vault_service.get_or_create_mobile_batch()
+    ping_user = request.user if (request.user and getattr(request.user, "is_authenticated", False)) else None
+    batch = vault_service.get_or_create_mobile_batch(user=ping_user)
     max_photos = getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)
 
     from core.services import date_service
@@ -225,7 +226,7 @@ def api_mobile_status(request: HttpRequest) -> JsonResponse:
     if not (request.user and getattr(request.user, "is_authenticated", False)):
         return JsonResponse({"success": False, "error": "Authentication required.", "code": "AUTHENTICATION_REQUIRED"}, status=401)
 
-    batch = vault_service.get_or_create_mobile_batch()
+    batch = vault_service.get_or_create_mobile_batch(user=request.user)
     front_count = batch.images.filter(orientation=EvidenceImage.Orientation.FRONT).count()
     rear_count = batch.images.filter(orientation=EvidenceImage.Orientation.REAR).count()
 
@@ -323,11 +324,13 @@ def api_mobile_upload(request: HttpRequest) -> JsonResponse:
             uturn_session_id=uturn_session_id,
             batch_index=int(uturn_batch_index) if uturn_batch_index.isdigit() else None,
             source_label=batch_label or f"Walk Batch #{uturn_batch_index or '1'}",
+            user=request.user,
         )
     else:
         batch = vault_service.get_or_create_mobile_batch(
             source_label=batch_label,
             bike_client_id=bike_client_id,
+            user=request.user,
         )
 
     # Ingest the uploaded photo into the Evidence Vault
@@ -482,7 +485,7 @@ def api_mobile_new_batch(request: HttpRequest) -> JsonResponse:
         return JsonResponse({"success": False, "error": "Authentication required.", "code": "AUTHENTICATION_REQUIRED"}, status=401)
 
     source_label = request.POST.get("source_label", "").strip()
-    new_batch = vault_service.get_or_create_mobile_batch(source_label=source_label, force_new=True)
+    new_batch = vault_service.get_or_create_mobile_batch(source_label=source_label, force_new=True, user=request.user)
     max_photos = getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)
 
     return JsonResponse({

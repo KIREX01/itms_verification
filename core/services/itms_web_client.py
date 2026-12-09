@@ -557,14 +557,27 @@ class _WarehouseHTMLParser(HTMLParser):
             self.current_text.append(data)
 
 
+def _named_bond_code(name_clean: str) -> str:
+    """Fixed codes for known companies, checked BEFORE generic role words (INSTALLATION / STORAGE).
+
+    MUST_FIX 2: "EAGLE GENERAL TRADERS (HAOJUE) - INSTALLATION" was once filed under AGM (SPIRO)
+    because the generic "INSTALLATION" check ran first.
+    """
+    words = set(re.split(r"[^A-Z0-9]+", name_clean.upper()))  # whole words: "EAGLES LTD" is another company
+    storage = "STORAGE" in words
+    if words & {"EAGLE", "HAOJUE"}:
+        return "EAGLE_STORAGE" if storage else "EAGLE"
+    if words & {"SPIRO", "AGM"}:
+        return "AGM_STORAGE" if storage else "AGM"
+    return ""
+
+
 def _derive_facility_code(name_clean: str, existing_codes: Iterable[str]) -> str:
     """Derives a clean, deterministic short facility code from an ITMS warehouse name."""
     upper_name = name_clean.upper()
-    if "AGM" in upper_name and "STORAGE" in upper_name:
-        code = "AGM_STORAGE"
-    elif "AGM" in upper_name:
-        code = "AGM"
-    else:
+    is_storage = "STORAGE" in upper_name
+    code = _named_bond_code(name_clean)
+    if not code:
         noise = {
             "SOLUTIONS", "SOLUTION", "UGANDA", "LIMITED", "LTD", "BONDED",
             "WAREHOUSE", "INSTALLATION", "INSTALLATIONS", "STORAGE", "MAIN",
@@ -581,6 +594,9 @@ def _derive_facility_code(name_clean: str, existing_codes: Iterable[str]) -> str
             code = joined if len(joined) <= 16 else "".join(w[0] for w in tokens)[:8]
         else:
             code = upper_name[:6] or "BOND"
+        # "- STORAGE" is the kit store of the same bond: keep it beside its parent as <CODE>_STORAGE.
+        if is_storage and not code.endswith("_STORAGE"):
+            code = f"{code}_STORAGE"
 
     original_code = code
     suffix = 2
@@ -1956,15 +1972,16 @@ class ITMSWebClient:
             wh_uuid = str(item.get("warehouse_uuid") or "").strip()
             upper_name = raw_name.upper()
 
-            # Assign normalized code (never hijack other bonds that happen to contain "INSTALLATION")
-            if "AGM" in upper_name and "STORAGE" in upper_name:
-                code = "AGM_STORAGE"
-            elif "AGM" in upper_name or ("SPIRO" in upper_name and "EAGLE" not in upper_name):
-                code = "AGM"
+            # Codes: named companies always get their fixed code; any other warehouse keeps the code it
+            # already has (bond memberships point at it), unless that code is taken in this sync.
+            # Two warehouses in one sync never share a code.
+            stored_code = ""
+            if wh_uuid and not _named_bond_code(raw_name):
+                stored_code = (Warehouse.objects.filter(warehouse_uuid=wh_uuid)
+                               .values_list("code", flat=True).first() or "").strip().upper()
+            if stored_code and stored_code not in existing_codes:
+                code = stored_code
             else:
-                code = _derive_facility_code(raw_name, existing_codes)
-
-            if code in existing_codes and code != "AGM":
                 code = _derive_facility_code(raw_name, existing_codes)
             existing_codes.append(code)
 

@@ -70,6 +70,7 @@ VIEW_CAPABILITIES: Dict[str, Dict[str, Spec]] = {
     "api_run_pipeline": {"POST": C.PIPELINE_RUN},
     "api_pipeline_status": {"GET": (C.QUEUE_VIEW, C.CAPTURE_UPLOAD)},
     "api_batches_list": {"GET": (C.QUEUE_VIEW, C.CAPTURE_UPLOAD)},
+    "api_images_list": {"GET": (C.QUEUE_VIEW,)},  # uploaded photos, limited to the caller's bonds in the view
     "api_batch_detail": {"GET": (C.QUEUE_VIEW, C.CAPTURE_UPLOAD), "POST": C.QUEUE_EDIT},
     "api_batch_candidates": {"GET": C.QUEUE_VIEW},
     "api_replace_batch_image": {"POST": C.QUEUE_EDIT},

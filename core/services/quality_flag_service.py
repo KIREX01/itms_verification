@@ -187,12 +187,16 @@ def _apply_plate_to_pair(pair: VehicleInstallationPair, plate: str, user, flag: 
 
 
 def blocking_flags_for_pair(pair: VehicleInstallationPair) -> QuerySet:
-    q = Q(pair=pair)
+    """OPEN flags on the pair, its order, or the order's kit (all three block submission)."""
+    # An unsaved pair cannot go into Q(pair=...) (Django raises ValueError), but its order/kit still count.
+    q = Q(pair=pair) if pair.pk is not None else Q()
     if pair.order_id:
         q |= Q(order_id=pair.order_id)
         kit_ids = list(_kits_for_registration(pair.order.registration_number).values_list("pk", flat=True))
         if kit_ids:
             q |= Q(kit_id__in=kit_ids)
+    if not q:
+        return QualityFlag.objects.none()
     return QualityFlag.objects.filter(q, status=QualityFlag.Status.OPEN)
 
 

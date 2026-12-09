@@ -65,3 +65,28 @@ In `core/services/itms_web_client.py` (`_derive_facility_code()` and `fetch_ware
 ### `itms_redesign` Rule
 - Preserve the 3-target `QualityFlag` gate (`PAIR`, `ORDER`, `KIT`) in `submission_worker`.
 - In `blocking_flags_for_pair(pair)`, guard against unsaved `pair` instances (`pair.pk is None`) before passing `pair` into Django ORM `Q(pair=pair)` filters so `ValueError: Model instances passed to related filters must be saved` cannot occur.
+
+---
+
+## 5. Reports Tab Global Aggregation Across Accounts & Bonds
+
+### Symptom
+- `GET /api/reports/totals/` (`core/views/dashboard.py` → `report_service.get_system_totals()` and `get_date_driven_plate_totals()`) aggregated `InstallationOrder.objects.all()`, `EvidenceImage.objects.all()`, `IngestionBatch.objects.all()`, `VehicleInstallationPair.objects.all()`, and `InstallationKit.objects.all()` without filtering by the logged-in operator's ITMS account or facility.
+- Operators on one account/bond saw combined totals from all accounts (`e.akena@itms-ug.com` + `a.gerrad@itms-ug.com`).
+
+### Fix Applied & `itms_redesign` Rules
+- **Always pass `account_email` and `facility_code`** from `OperatorRequestEnvelope` (or `OperatorITMSSession` / `OperatorProfile`) into `report_service.get_system_totals()` and `get_date_driven_plate_totals()`.
+- **Scope every report queryset** (`orders_qs`, `images_qs`, `batches_qs`, `pairs_qs`, `kits_qs`) to the caller's `account_email` / `facility_code` unless an explicit platform-admin cross-bond view is requested.
+
+---
+
+## 6. Stock & Dispatched Kits Mixing Across Bonds (`EAGLE` vs `AGM` / `SPIRO`)
+
+### Symptom
+- `561` `InstallationKit` rows belonging to `EAGLE GENERAL TRADERS (HAOJUE)` (`532` installation + `29` storage) had `facility_code = "AGM"`.
+- `StockDispatchScan` (`1,950` rows), `DailyStockLedger` (`26` rows), `StockDelivery`, `StockReturnScan`, `StockBondTransfer`, and `SafeAuditScan` have **no `facility_code` field**, making all dispatched plates and daily stock ledgers global across every bond/account.
+
+### `itms_redesign` Rules
+- Add `facility_code = models.CharField(max_length=32, db_index=True, default="AGM")` to `StockDispatchScan`, `StockDelivery`, `DailyStockLedger`, `StockReturnScan`, `StockBondTransfer`, and `SafeAuditScan` (with unique constraints on `DailyStockLedger` updated from `(shift_date)` to `(facility_code, shift_date)`).
+- Scope every query in `core/services/stock_monitoring_service.py` and `core/views/bond.py` by `facility_code` from `OperatorRequestEnvelope` so `EAGLE` dispatches/kits never mix with `AGM` (`SPIRO`).
+- During ITMS kit sync, derive `InstallationKit.facility_code` from `kit.warehouse` via `_derive_facility_code()` so `EAGLE` kits always land in `EAGLE` / `EAGLE_STORAGE`.

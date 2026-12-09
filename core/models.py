@@ -26,6 +26,8 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 
+from core.services.bond_scope import BondScopedManager, request_bond_or_default
+
 class InstallationOrder(models.Model):
     """A single expected plate installation, as loaded from the ITMS registry."""
 
@@ -807,6 +809,12 @@ class StockDelivery(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # Bond this row belongs to; stamped from the request's bond (MUST_FIX 6: EAGLE and AGM stock never mix).
+    facility_code = models.CharField(max_length=32, db_index=True, default=request_bond_or_default)
+
+    objects = BondScopedManager()  # rows of the request's bond only (all bonds outside a request)
+    all_bonds = models.Manager()  # explicit cross-bond queries
+
     class Meta:
         ordering = ["-delivery_date", "-created_at"]
         verbose_name_plural = "Stock deliveries"
@@ -893,6 +901,12 @@ class StockBondTransfer(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # Bond this row belongs to; stamped from the request's bond (MUST_FIX 6: EAGLE and AGM stock never mix).
+    facility_code = models.CharField(max_length=32, db_index=True, default=request_bond_or_default)
+
+    objects = BondScopedManager()  # rows of the request's bond only (all bonds outside a request)
+    all_bonds = models.Manager()  # explicit cross-bond queries
+
     class Meta:
         ordering = ["-transfer_date", "-created_at"]
         verbose_name_plural = "Stock bond transfers"
@@ -946,6 +960,12 @@ class StockDispatchScan(models.Model):
     notes = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
+    # Bond this row belongs to; stamped from the request's bond (MUST_FIX 6: EAGLE and AGM stock never mix).
+    facility_code = models.CharField(max_length=32, db_index=True, default=request_bond_or_default)
+
+    objects = BondScopedManager()  # rows of the request's bond only (all bonds outside a request)
+    all_bonds = models.Manager()  # explicit cross-bond queries
+
     class Meta:
         ordering = ["-dispatched_at"]
         verbose_name_plural = "Stock dispatch scans"
@@ -995,6 +1015,12 @@ class StockReturnScan(models.Model):
     notes = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
+    # Bond this row belongs to; stamped from the request's bond (MUST_FIX 6: EAGLE and AGM stock never mix).
+    facility_code = models.CharField(max_length=32, db_index=True, default=request_bond_or_default)
+
+    objects = BondScopedManager()  # rows of the request's bond only (all bonds outside a request)
+    all_bonds = models.Manager()  # explicit cross-bond queries
+
     class Meta:
         ordering = ["-returned_at"]
         verbose_name_plural = "Stock return scans"
@@ -1037,6 +1063,12 @@ class SafeAuditScan(models.Model):
     operator_name = models.CharField(max_length=150, blank=True, default="Operator")
     notes = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
+
+    # Bond this row belongs to; stamped from the request's bond (MUST_FIX 6: EAGLE and AGM stock never mix).
+    facility_code = models.CharField(max_length=32, db_index=True, default=request_bond_or_default)
+
+    objects = BondScopedManager()  # rows of the request's bond only (all bonds outside a request)
+    all_bonds = models.Manager()  # explicit cross-bond queries
 
     class Meta:
         ordering = ["-scanned_at"]
@@ -1107,7 +1139,7 @@ class DailyStockLedger(models.Model):
     Differentiates between Public White (PSV) and Private Yellow (PMO):
     Opening Balance + Kits Received + Bond Transfer In - Bond Transfer Out - Kits Installed = Closing Balance
     """
-    work_date = models.DateField(unique=True, db_index=True)
+    work_date = models.DateField(db_index=True)  # one ledger per bond per day (see Meta)
     work_date_suffix = models.CharField(max_length=16, db_index=True)
     warehouse_name = models.CharField(max_length=128, blank=True, default="Warehouse Stock / Bond")
 
@@ -1176,9 +1208,18 @@ class DailyStockLedger(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # Bond this row belongs to; stamped from the request's bond (MUST_FIX 6: EAGLE and AGM stock never mix).
+    facility_code = models.CharField(max_length=32, db_index=True, default=request_bond_or_default)
+
+    objects = BondScopedManager()  # rows of the request's bond only (all bonds outside a request)
+    all_bonds = models.Manager()  # explicit cross-bond queries
+
     class Meta:
         ordering = ["-work_date"]
         verbose_name_plural = "Daily stock ledgers"
+        constraints = [
+            models.UniqueConstraint(fields=["facility_code", "work_date"], name="uniq_ledger_bond_day"),
+        ]
 
     def __str__(self):
         return (

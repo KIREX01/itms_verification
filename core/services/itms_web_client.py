@@ -607,6 +607,31 @@ def _derive_facility_code(name_clean: str, existing_codes: Iterable[str]) -> str
 
 
 
+def facility_code_for_warehouse_name(name: str, _cache: Optional[Dict[str, str]] = None) -> str:
+    """Bond code for a kit's ITMS warehouse name (MUST_FIX 6: EAGLE kits land in EAGLE / EAGLE_STORAGE).
+
+    The synced Warehouse row's code wins (it is what bond memberships use); otherwise the same
+    derivation as warehouse sync. "" when the name is empty.
+    """
+    clean = html_lib.unescape(str(name or "")).strip()
+    if not clean:
+        return ""
+    key = clean.upper()
+    if _cache is not None and key in _cache:
+        return _cache[key]
+    code = ""
+    try:
+        from core.models import Warehouse
+        code = (Warehouse.objects.filter(name__iexact=clean).values_list("code", flat=True).first() or "").strip().upper()
+    except Exception:
+        code = ""
+    if not code:
+        code = _derive_facility_code(clean, [])
+    if _cache is not None:
+        _cache[key] = code
+    return code
+
+
 def _parse_kits_query_parameters(page: int, search_params: Optional[Any]) -> tuple[dict, int]:
     query_params = {}
     resolved_page = page
@@ -2618,6 +2643,7 @@ class ITMSWebClient:
 
         to_create: List[InstallationKit] = []
         to_update: List[InstallationKit] = []
+        wh_codes: Dict[str, str] = {}
 
         for code, k in code_map.items():
             reg_num = k.get("registration_number", "")
@@ -2631,6 +2657,7 @@ class ITMSWebClient:
             c_date = k.get("created_date", "")
             k_uuid = k.get("kit_uuid", "")
             d_url = k.get("detail_url", "")
+            fac = facility_code_for_warehouse_name(wh, wh_codes)
 
             obj = (
                 existing_kits_by_code.get(code)
@@ -2664,6 +2691,9 @@ class ITMSWebClient:
                 if wh and obj.warehouse != wh:
                     obj.warehouse = wh
                     changed = True
+                if fac and obj.facility_code != fac:
+                    obj.facility_code = fac
+                    changed = True
                 if st and obj.status != st:
                     obj.status = st
                     changed = True
@@ -2696,6 +2726,7 @@ class ITMSWebClient:
                         kit_uuid=k_uuid,
                         detail_url=d_url,
                         last_synced_at=now,
+                        **({"facility_code": fac} if fac else {}),
                     )
                 )
 
@@ -2709,7 +2740,7 @@ class ITMSWebClient:
                         "kit_code", "registration_number", "front_plate", "rear_plate",
                         "front_tracker", "rear_tracker", "gps_tracker",
                         "warehouse", "status", "created_date", "kit_uuid",
-                        "detail_url", "last_synced_at",
+                        "detail_url", "last_synced_at", "facility_code",
                     ],
                     batch_size=200,
                 )

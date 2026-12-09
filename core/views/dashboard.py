@@ -166,8 +166,16 @@ def api_reports_totals(request: HttpRequest) -> JsonResponse:
 
     target_date = request.GET.get("date") or request.GET.get("date_suffix") or request.GET.get("suffix") or None
 
+    # Only this person's ITMS account / bond, never every account on the server (MUST_FIX 5).
+    account_email, facility_code = report_service.report_scope_for_user(request.user)
+
     try:
-        totals = report_service.get_system_totals(scope=scope, target_date=target_date)
+        totals = report_service.get_system_totals(
+            scope=scope,
+            target_date=target_date,
+            account_email=account_email,
+            facility_code=facility_code,
+        )
         return JsonResponse({"success": True, "totals": totals})
     except Exception as exc:
         logger.error("api_reports_totals error: %s", exc)

@@ -7,7 +7,7 @@ and Web Dashboard Reports Hub.
 """
 import logging
 from datetime import date
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import re
 from datetime import date
@@ -54,7 +54,54 @@ from core.services.date_service import (
 get_available_order_dates = get_available_shift_dates
 
 
-def get_date_driven_plate_totals(target_date: Optional[str] = None) -> Dict[str, Any]:
+_PAIR_ACCOUNT_FIELDS = ("account_email", "order__account_email", "front_image__batch__account_email")
+
+
+def _scope_to_caller(qs, account_email, facility_code, account_fields, facility_field):
+    """Rows of the caller's ITMS account (MUST_FIX 5). Rows with no account recorded (older rows,
+    synced before accounts were stamped) still count when they are in the caller's bond."""
+    if account_email:
+        q = Q()
+        for f in account_fields:
+            q |= Q(**{f"{f}__iexact": account_email})
+        if facility_code:
+            q |= Q(**{account_fields[0]: ""}) & Q(**{f"{facility_field}__iexact": facility_code})
+        return qs.filter(q).distinct() if len(account_fields) > 1 else qs.filter(q)
+    if facility_code:
+        return qs.filter(**{f"{facility_field}__iexact": facility_code})
+    return qs
+
+
+def report_scope_for_user(user) -> Tuple[Optional[str], Optional[str]]:
+    """(account_email, facility_code) a person's report totals are limited to (MUST_FIX 5).
+
+    Account: their own ITMS login. Bond: support-session/membership scope first, then the ITMS
+    session's active bond, then their profile. Never the shared global ITMS session.
+    """
+    if not (user and getattr(user, "is_authenticated", False)):
+        return None, None
+    from core.models import OperatorITMSSession, OperatorProfile
+    from core.services import bond_service
+
+    account_email = facility_code = None
+    sess = OperatorITMSSession.objects.filter(user=user).first()
+    if sess and (sess.itms_email or "").strip():
+        account_email = sess.itms_email.strip()
+    facility_code = bond_service.get_user_scoped_bond_code(user) or None
+    if not facility_code and sess and account_email and (sess.active_bond_code or "").strip():
+        facility_code = sess.active_bond_code.strip().upper()
+    if not facility_code:
+        prof = OperatorProfile.objects.filter(user=user).first()
+        if prof and (prof.active_facility or "").strip():
+            facility_code = prof.active_facility.strip().upper()
+    return account_email, facility_code
+
+
+def get_date_driven_plate_totals(
+    target_date: Optional[str] = None,
+    account_email: Optional[str] = None,
+    facility_code: Optional[str] = None,
+) -> Dict[str, Any]:
     """
     Computes date-driven plate and order verification totals for a specific work date:
     
@@ -87,6 +134,8 @@ def get_date_driven_plate_totals(target_date: Optional[str] = None) -> Dict[str,
         selected_suffix = active_info["suffix"]
         formatted_date = active_info["formatted_date"]
         orders_qs = InstallationOrder.objects.filter(order_number__endswith=selected_suffix)
+
+    orders_qs = _scope_to_caller(orders_qs, account_email, facility_code, ("account_email",), "facility_code")
 
     # 1. Category 1: Installed / In Archive
     installed_qs = orders_qs.filter(Q(is_archived=True) | Q(order_status__iexact="Installed"))
@@ -280,6 +329,7 @@ def get_date_driven_plate_totals(target_date: Optional[str] = None) -> Dict[str,
             Q(front_image__ingested_at__date=work_d) |
             Q(rear_image__ingested_at__date=work_d)
         )
+        pairs_scope_qs = _scope_to_caller(pairs_scope_qs, account_email, facility_code, _PAIR_ACCOUNT_FIELDS, "facility_code")
         dispatch_scope_qs = StockDispatchScan.objects.filter(
             Q(work_date_suffix=selected_suffix) | Q(work_date=work_d)
         )
@@ -414,7 +464,12 @@ def get_date_driven_plate_totals(target_date: Optional[str] = None) -> Dict[str,
     }
 
 
-def get_system_totals(scope: str = "ALL", target_date: Optional[str] = None) -> Dict[str, Any]:
+def get_system_totals(
+    scope: str = "ALL",
+    target_date: Optional[str] = None,
+    account_email: Optional[str] = None,
+    facility_code: Optional[str] = None,
+) -> Dict[str, Any]:
     """
     Computes system-wide totals across photos, batches, pairs, orders,
     and installation kits, plus date-driven verification category breakdowns.
@@ -434,6 +489,7 @@ def get_system_totals(scope: str = "ALL", target_date: Optional[str] = None) -> 
     # 1. Evidence Photos Totals
     # ──────────────────────────────────────────────────────────────────────────
     images_qs = EvidenceImage.objects.all()
+    images_qs = _scope_to_caller(images_qs, account_email, facility_code, ("batch__account_email",), "batch__facility_code")
     today_images_qs = images_qs.filter(ingested_at__date=today)
 
     total_photos = images_qs.count()
@@ -446,6 +502,7 @@ def get_system_totals(scope: str = "ALL", target_date: Optional[str] = None) -> 
     # 2. Ingestion Batches Totals
     # ──────────────────────────────────────────────────────────────────────────
     batches_qs = IngestionBatch.objects.all()
+    batches_qs = _scope_to_caller(batches_qs, account_email, facility_code, ("account_email",), "facility_code")
     today_batches_qs = batches_qs.filter(created_at__date=today)
 
     total_batches = batches_qs.count()
@@ -454,7 +511,8 @@ def get_system_totals(scope: str = "ALL", target_date: Optional[str] = None) -> 
     # ──────────────────────────────────────────────────────────────────────────
     # 3. Vehicle Pairs & Verification Breakdown
     # ──────────────────────────────────────────────────────────────────────────
-    pairs_qs = VehicleInstallationPair.objects.all()
+    pairs_qs = VehicleInstallationPair.objects.filter(is_deleted=False)
+    pairs_qs = _scope_to_caller(pairs_qs, account_email, facility_code, _PAIR_ACCOUNT_FIELDS, "facility_code")
     today_pairs_qs = pairs_qs.filter(
         Q(created_at__date=today) |
         Q(front_image__ingested_at__date=today) |
@@ -505,6 +563,7 @@ def get_system_totals(scope: str = "ALL", target_date: Optional[str] = None) -> 
     # 4. ITMS Orders Totals (Active vs Archive)
     # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     orders_qs = InstallationOrder.objects.all()
+    orders_qs = _scope_to_caller(orders_qs, account_email, facility_code, ("account_email",), "facility_code")
     total_orders = orders_qs.count()
     active_orders = orders_qs.filter(is_archived=False).count()
     archive_orders = orders_qs.filter(is_archived=True).count()
@@ -514,6 +573,8 @@ def get_system_totals(scope: str = "ALL", target_date: Optional[str] = None) -> 
     # 5. ITMS Installation Kits & Plate Lifecycle Totals
     # â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     kits_qs = InstallationKit.objects.all()
+    if facility_code:
+        kits_qs = kits_qs.filter(facility_code__iexact=facility_code)
     total_kits = kits_qs.count()
     new_kits = kits_qs.filter(status__iexact="New").count()
     allocated_kits = kits_qs.filter(status__icontains="Allocat").count()
@@ -625,6 +686,10 @@ def get_system_totals(scope: str = "ALL", target_date: Optional[str] = None) -> 
             "pmo_private": pmo_count,
             "color_conflicts": color_conflicts,
         },
-        "date_driven": get_date_driven_plate_totals(target_date),
+        "date_driven": get_date_driven_plate_totals(
+            target_date,
+            account_email=account_email,
+            facility_code=facility_code,
+        ),
     }
 

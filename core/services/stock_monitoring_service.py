@@ -48,7 +48,7 @@ from core.models import (
     SubmissionAuditLog,
     VehicleInstallationPair,
 )
-from core.services import bond_service
+from core.services import bond_scope, bond_service
 from core.services.plate_lifecycle_service import format_display_plate
 from core.services import date_service
 from core.services.date_service import (
@@ -389,7 +389,7 @@ def record_delivery(
                 connection.close()
 
         import threading
-        threading.Thread(target=_bg_enrich_delivery, daemon=True).start()
+        threading.Thread(target=bond_scope.carry(_bg_enrich_delivery), daemon=True).start()
 
     return {
         "success": True,
@@ -685,7 +685,7 @@ def record_dispatch_scans(
                     pass
 
         import threading
-        threading.Thread(target=_bg_enrich_dispatch, daemon=True).start()
+        threading.Thread(target=bond_scope.carry(_bg_enrich_dispatch), daemon=True).start()
 
     newly_dispatched_total = len(new_scans) + promoted_count
     total_dispatched_shift = StockDispatchScan.objects.filter(work_date_suffix=suffix).count()
@@ -1221,7 +1221,7 @@ def record_stock_taking_audit(
 
         import threading
         threading.Thread(
-            target=_bg_enrich,
+            target=bond_scope.carry(_bg_enrich),  # keep the request's bond
             daemon=True,
         ).start()
 

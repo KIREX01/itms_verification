@@ -268,7 +268,9 @@ def api_export_report(request: HttpRequest) -> HttpResponse:
         )
         backup_file_path = exports_dir / filename
 
-        date_totals = report_service.get_date_driven_plate_totals(selected_suffix)
+        acc_email, fac_code = report_service.report_scope_for_user(request.user)
+        date_totals = report_service.get_date_driven_plate_totals(
+            selected_suffix, account_email=acc_email, facility_code=fac_code)
         scanned_vs_skipped_data = date_totals.get("scanned_vs_skipped", {})
         skipped_items = scanned_vs_skipped_data.get("items", [])
 

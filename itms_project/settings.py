@@ -187,6 +187,8 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "core.middleware.envelope_middleware.EnvelopeTracingMiddleware",
     "core.middleware.api_auth_middleware.ApiAuthMiddleware",
+    # The bond this request works in (after support sessions, which may switch it): stock rows never mix bonds.
+    "core.middleware.bond_scope_middleware.BondScopeMiddleware",
     # Role/capability enforcement (after authentication + device checks).
     "governance.middleware.GovernanceMiddleware",
 ]

@@ -15,13 +15,32 @@ logger = logging.getLogger(__name__)
 
 
 def get_active_bond() -> Dict[str, str]:
-    """Returns currently selected operating bond facility code and name."""
+    """The bond being worked in: in a web request, the person's own bond (BondScopeMiddleware);
+    elsewhere (terminal app, background jobs) the configured bond. Never another person's bond."""
+    from core.services import bond_scope
+    code = bond_scope.current_bond()
+    if code:
+        return {"code": code, "name": bond_scope.current_bond_name(_bond_display_name)}
     return config_service.get_active_bond()
 
 
 def get_active_bond_code() -> str:
-    """Returns active operating bond code (e.g. 'AGM')."""
-    return config_service.get_active_bond().get("code", "AGM")
+    """Returns active operating bond code (e.g. 'AGM'); see get_active_bond()."""
+    return get_active_bond().get("code", "AGM")
+
+
+def _bond_display_name(code: str) -> str:
+    configured = config_service.get_active_bond()
+    if (configured.get("code") or "").upper() == code and configured.get("name"):
+        return configured["name"]
+    try:
+        from core.models import Warehouse
+        name = Warehouse.objects.filter(code__iexact=code).values_list("name", flat=True).first()
+        if name:
+            return name
+    except Exception:
+        pass
+    return code
 
 
 def get_active_bond_name() -> str:

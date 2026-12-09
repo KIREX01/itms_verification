@@ -12,7 +12,7 @@ from core.models import (
     StockDelivery,
     SubmissionAuditLog,
 )
-from core.services import bond_service
+from core.services import bond_scope, bond_service
 from core.services.security_envelope import require_itms_envelope
 
 logger = logging.getLogger(__name__)
@@ -816,7 +816,7 @@ def api_stock_blocked_plates(request: HttpRequest) -> JsonResponse:
                         except Exception:
                             pass
 
-                threading.Thread(target=_bg_resolve_blocked, daemon=True).start()
+                threading.Thread(target=bond_scope.carry(_bg_resolve_blocked), daemon=True).start()
                 live_sync_in_progress = True
             check_itms_live = False
 
@@ -1549,7 +1549,7 @@ def api_stock_inspect(request: HttpRequest) -> JsonResponse:
                     connection.close()
 
             import threading
-            threading.Thread(target=_bg_inspect_enrich, daemon=True).start()
+            threading.Thread(target=bond_scope.carry(_bg_inspect_enrich), daemon=True).start()
 
     kit_profile = {
         "kit_code": getattr(kit, "kit_code", "") or f"IK-{display_p}",

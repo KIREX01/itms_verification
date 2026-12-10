@@ -43,10 +43,11 @@ def _resolve_batch_email(account_email: str, user: Optional[Any]) -> str:
         return account_email
     if user and getattr(user, "is_authenticated", False):
         try:
-            from core.models import OperatorITMSSession
-            itms_sess = OperatorITMSSession.objects.filter(user=user).first()
-            if itms_sess and getattr(itms_sess, "itms_email", None) and str(itms_sess.itms_email).strip():
-                return str(itms_sess.itms_email).strip()
+            # Their own connected ITMS account, or (Helper) the assigned Team Leader's.
+            from core.services import account_scope, bond_scope
+            acc = account_scope.capture_account_for(user, bond_scope.current_bond() or "")
+            if acc:
+                return acc
         except Exception:
             pass
         if getattr(user, "email", None) and str(user.email).strip():
@@ -1019,3 +1020,15 @@ def process_single_image_vision(image: EvidenceImage, save_crops: bool = False) 
         image.error_message = f"Vision error: {exc}"
         image.save(update_fields=["status", "error_message"])
         return {"success": False, "error": str(exc)}
+
+
+def _writers_see_every_account() -> None:
+    """Ingestion and pairing write records with globally unique keys (file hash, batch id, one pair per
+    photo): they must see every account's rows even when an upload request starts them."""
+    from core.services.account_scope import system_task
+    for _name in ("create_ingestion_batch", "ingest_from_disk", "ingest_uploaded_file", "get_or_create_mobile_batch",
+                  "get_or_create_uturn_batch", "link_or_create_conveyor_pair", "process_single_image_vision"):
+        globals()[_name] = system_task(globals()[_name])
+
+
+_writers_see_every_account()

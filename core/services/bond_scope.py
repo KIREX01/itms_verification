@@ -73,7 +73,12 @@ def carry(fn: Callable) -> Callable:
 
     @functools.wraps(fn)
     def run(*args, **kwargs):
-        return ctx.run(fn, *args, **kwargs)
+        def _target():
+            # Background work maintains data for everyone: keep the bond, drop the person's account view.
+            from core.services import account_scope
+            with account_scope.unscoped():
+                return fn(*args, **kwargs)
+        return ctx.run(_target)
     return run
 
 

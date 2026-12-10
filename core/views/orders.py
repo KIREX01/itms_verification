@@ -37,6 +37,23 @@ logger = logging.getLogger(__name__)
 
 
 @require_GET
+
+def _upsert_order_for(request, order_num: str, defaults: dict, update: bool = False):
+    """Creates / refreshes an order this person looked up in their own ITMS account, records that
+    their account sees it (core.services.account_scope), and returns it."""
+    from core.services import account_scope
+    account = account_scope.itms_account_of(getattr(request, "user", None))
+    with account_scope.unscoped():
+        create_defaults = {**defaults, **({"account_email": account} if account else {})}
+        if update:
+            order, _ = InstallationOrder.objects.update_or_create(
+                order_number=order_num, defaults=defaults, create_defaults=create_defaults)
+        else:
+            order, _ = InstallationOrder.objects.get_or_create(order_number=order_num, defaults=create_defaults)
+    if account:
+        account_scope.grant_orders([order_num], account)
+    return order
+
 def api_orders_list(request: HttpRequest) -> JsonResponse:
     """Returns list of installation orders for search / manual linking dropdowns."""
     search = request.GET.get("search", "").strip()
@@ -59,7 +76,11 @@ def _api_orders_list_inner(request: HttpRequest) -> JsonResponse:
             "id", "order_number", "registration_number", "vin", "warehouse_name", "status", "facility_code"
         )
     else:
-        qs = InstallationOrder.objects.filter(is_archived=False)
+        qs = InstallationOrder.objects.filter(is_archived=False)   # account-scoped by its manager
+        from core.services import bond_service
+        allowed = bond_service.get_user_allowed_bond_codes(request.user)
+        if allowed is not None:   # never other bonds' orders (plates, VINs)
+            qs = qs.filter(facility_code__in=list(allowed))
         if search:
             s = search.strip()
             s_clean = s.replace(" ", "").upper()
@@ -766,10 +787,7 @@ def api_itms_order_detail(request: HttpRequest, order_ident: str) -> JsonRespons
                     "is_archived": order.is_archived if order else False,
                     "info_fetched_at": timezone.now(),
                 }
-                order, _ = InstallationOrder.objects.update_or_create(
-                    order_number=order_num,
-                    defaults=defaults,
-                )
+                order = _upsert_order_for(request, order_num, defaults, update=True)
         except Exception as exc:
             logger.warning("Error fetching live order info for %s: %s", order_ident, exc)
 
@@ -1234,9 +1252,9 @@ def api_itms_order_install(request: HttpRequest, order_ident: str) -> JsonRespon
                 front_plate = live_info.get("front_plate", {})
                 rear_plate = live_info.get("rear_plate", {})
                 gps = live_info.get("gps_tracker", {})
-                order, _ = InstallationOrder.objects.get_or_create(
-                    order_number=order_num,
-                    defaults={
+                order = _upsert_order_for(
+                    request, order_num,
+                    {
                         "registration_number": normalizer.canonicalize(reg_num) or reg_num,
                         "vin": live_info.get("vin") or "",
                         "warehouse_name": live_info.get("warehouse") or "",
@@ -1244,7 +1262,7 @@ def api_itms_order_install(request: HttpRequest, order_ident: str) -> JsonRespon
                         "front_plate_serial": front_plate.get("serial", ""),
                         "rear_plate_serial": rear_plate.get("serial", ""),
                         "gps_tracker_id": gps.get("device_id", ""),
-                    }
+                    },
                 )
         except Exception as exc:
             logger.warning("Error fetching live order info for '%s': %s", order_ident, exc)
@@ -1262,15 +1280,15 @@ def api_itms_order_install(request: HttpRequest, order_ident: str) -> JsonRespon
             if kit:
                 sfx = date_service.format_date_suffix(date_service.today_kampala())
                 order_num = f"PO-{kit.registration_number}-{sfx}"
-                order, _ = InstallationOrder.objects.get_or_create(
-                    order_number=order_num,
-                    defaults={
+                order = _upsert_order_for(
+                    request, order_num,
+                    {
                         "registration_number": kit.registration_number,
                         "front_plate_serial": kit.front_plate or "",
                         "rear_plate_serial": kit.rear_plate or "",
                         "gps_tracker_id": kit.gps_tracker or kit.front_tracker or kit.rear_tracker or "",
                         "warehouse_name": "AGM / SPIRO",
-                    }
+                    },
                 )
         except Exception as kit_err:
             logger.debug("Could not resolve kit for quick order: %s", kit_err)

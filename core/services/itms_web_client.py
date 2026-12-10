@@ -311,6 +311,14 @@ class ITMSWebSessionData:
         return cls(**filtered)
 
 
+def _is_central_server() -> bool:
+    return getattr(settings, "DEPLOYMENT_ROLE", "edge") == "central"
+
+
+class _SkipDbSave(Exception):
+    pass
+
+
 class ITMSWebSessionStore:
     """Manages database (OperatorITMSSession) and disk persistence/loading of ITMS WebApp cookies."""
 
@@ -327,7 +335,11 @@ class ITMSWebSessionStore:
             if sess:
                 return sess
             return None
-        # Unauthenticated CLI, system daemon, or fallback to active session:
+        # The central server never lends one operator's ITMS sign-in to work that isn't theirs:
+        # background work uses background_sync_clients() (each operator's own session).
+        if _is_central_server():
+            return None
+        # Laptop (one operator): CLI / background use the machine's session.
         return (
             OperatorITMSSession.objects.filter(is_authenticated=True).order_by("-saved_at").first()
             or OperatorITMSSession.objects.order_by("-saved_at").first()
@@ -382,6 +394,12 @@ class ITMSWebSessionStore:
             self._session = ITMSWebSessionData()
             return self._session
 
+        # Central server: no operator, no ITMS sign-in (not even the server's session file, which an
+        # earlier operator may have left). Background work uses background_sync_clients().
+        if _is_central_server() and self.storage_path == get_default_session_file():
+            self._session = ITMSWebSessionData()
+            return self._session
+
         # For unauthenticated CLI or system daemon mode or fallback:
         loaded = self._load_from_db() or self._load_from_disk()
         self._session = loaded if loaded is not None else ITMSWebSessionData()
@@ -399,6 +417,8 @@ class ITMSWebSessionStore:
             ver_dt = datetime.fromtimestamp(session_data.last_verified_at, tz=dt_tz.utc) if session_data.last_verified_at > 0 else None
 
             target_user = self.user if (self.user and getattr(self.user, "is_authenticated", False)) else None
+            if not target_user and _is_central_server():
+                raise _SkipDbSave()   # never write a userless session into an operator's row
             if not target_user and not getattr(settings, "TESTING", False):
                 existing_sess = OperatorITMSSession.objects.select_related("user").order_by("-saved_at").first()
                 if existing_sess and existing_sess.user:
@@ -448,6 +468,8 @@ class ITMSWebSessionStore:
                     existing.last_verified_at = ver_dt
                     existing.last_status_message = session_data.last_status_message
                     existing.save()
+        except _SkipDbSave:
+            pass
         except Exception as exc:
             logger.debug("Database save note for ITMS session: %s", exc)
 
@@ -474,7 +496,9 @@ class ITMSWebSessionStore:
                     csrf_token="",
                     last_status_message="Logged out",
                 )
-            else:
+            elif not _is_central_server():
+                # Laptop: one operator, so signing out the machine signs out its session. The central
+                # server never signs every operator out of ITMS because a userless client signed out.
                 OperatorITMSSession.objects.all().update(
                     is_authenticated=False,
                     cookies={},
@@ -659,6 +683,40 @@ def _parse_kits_query_parameters(page: int, search_params: Optional[Any]) -> tup
 
     return query_params, resolved_page
 
+
+
+def _records_for_session(kind: str):
+    """Sync writers: run with every record visible (unique keys must never miss a hidden row), then
+    record that this session's ITMS account saw the orders / kits it wrote (core.services.account_scope)."""
+    def deco(fn):
+        import functools
+
+        @functools.wraps(fn)
+        def run(self, *args, **kwargs):
+            from core.services import account_scope
+            with account_scope.unscoped():
+                result = fn(self, *args, **kwargs)
+                try:
+                    account = account_scope.norm(getattr(getattr(self.session_store, "session", None), "user_email", ""))
+                    payload = args[0] if args else (kwargs.get("orders") or kwargs.get("kits") or kwargs.get("order_info")
+                                                    or kwargs.get("step1_data") or kwargs.get("step3_data"))
+                    rows = payload if isinstance(payload, list) else [payload or {}]
+                    if account and kind == "kits":
+                        account_scope.grant_kits(
+                            [(k.get("kit_code") or k.get("number") or "") for k in rows if isinstance(k, dict)], account)
+                    elif account:
+                        numbers = [(o.get("order_number") or "").strip() for o in rows if isinstance(o, dict)]
+                        uuid = kwargs.get("order_uuid") or (args[1] if len(args) > 1 else "")
+                        if uuid:
+                            from core.models import InstallationOrder
+                            numbers += list(InstallationOrder.all_accounts.filter(itms_order_uuid=uuid)
+                                            .values_list("order_number", flat=True))
+                        account_scope.grant_orders(numbers, account)
+                except Exception as exc:  # access bookkeeping must never fail a sync
+                    logger.warning("Could not record ITMS account access (%s): %s", kind, exc)
+            return result
+        return run
+    return deco
 
 class ITMSWebClient:
     """
@@ -1648,6 +1706,7 @@ class ITMSWebClient:
         with transaction.atomic():
             return self._sync_orders_to_local_db_atomic(orders)
 
+    @_records_for_session("orders")
     def _sync_orders_to_local_db_atomic(self, orders: List[Dict[str, Any]]) -> Dict[str, Any]:
         from django.utils import timezone
         from django.db import models
@@ -1725,15 +1784,22 @@ class ITMSWebClient:
             uuid_val = getattr(session_obj, "user_uuid", "")
             curr_email = email_val.strip().lower() if isinstance(email_val, str) else ""
             curr_uuid = str(uuid_val) if isinstance(uuid_val, str) else ""
+            # The first account that synced an order stays its owner; later accounts are recorded in
+            # OrderAccess (by the decorator), so ownership never flips between accounts.
+            create_defaults = dict(defaults)
             if curr_email:
-                defaults["account_email"] = curr_email
+                create_defaults["account_email"] = curr_email
             if curr_uuid:
-                defaults["account_uuid"] = curr_uuid
+                create_defaults["account_uuid"] = curr_uuid
 
             obj, was_created = InstallationOrder.objects.update_or_create(
                 order_number=order_num,
                 defaults=defaults,
+                create_defaults=create_defaults,
             )
+            if not was_created and curr_email and not obj.account_email:
+                InstallationOrder.all_accounts.filter(pk=obj.pk).update(account_email=curr_email,
+                                                                         account_uuid=curr_uuid or obj.account_uuid)
             if was_created:
                 created_count += 1
             else:
@@ -2613,6 +2679,7 @@ class ITMSWebClient:
             "url": url,
         }
 
+    @_records_for_session("kits")
     def sync_kits_to_local_db(self, kits: List[Dict[str, Any]]) -> Dict[str, Any]:
         """
         Saves or updates fetched ITMS installation kits into the local Django database.
@@ -3527,6 +3594,7 @@ class ITMSWebClient:
         except requests.exceptions.RequestException as exc:
             return {"success": False, "error": f"Failed downloading photo: {exc}"}
 
+    @_records_for_session("orders")
     def sync_order_info_to_local_db(
         self,
         order_info: Dict[str, Any],
@@ -3592,15 +3660,19 @@ class ITMSWebClient:
         uuid_val = getattr(session_obj, "user_uuid", "")
         curr_email = email_val.strip().lower() if isinstance(email_val, str) else ""
         curr_uuid = str(uuid_val) if isinstance(uuid_val, str) else ""
+        create_defaults = dict(defaults)   # first account to sync an order stays its owner
         if curr_email:
-            defaults["account_email"] = curr_email
+            create_defaults["account_email"] = curr_email
         if curr_uuid:
-            defaults["account_uuid"] = curr_uuid
+            create_defaults["account_uuid"] = curr_uuid
 
         order_obj, created = InstallationOrder.objects.update_or_create(
             order_number=order_num,
             defaults=defaults,
+            create_defaults=create_defaults,
         )
+        if not created and curr_email and not order_obj.account_email:
+            InstallationOrder.all_accounts.filter(pk=order_obj.pk).update(account_email=curr_email)
 
         # Cross-reference with VehicleInstallationPair if available
         pairs = VehicleInstallationPair.objects.filter(
@@ -4236,6 +4308,7 @@ class ITMSWebClient:
                 "order_uuid": order_uuid,
             }
 
+    @_records_for_session("orders")
     def sync_installation_step1_to_local_db(
         self,
         step1_data: Dict[str, Any],
@@ -5197,6 +5270,7 @@ class ITMSWebClient:
                 "order_uuid": order_uuid,
             }
 
+    @_records_for_session("orders")
     def sync_confirmation_step3_to_local_db(
         self,
         step3_data: Dict[str, Any],
@@ -5962,6 +6036,54 @@ def get_web_client(user: Optional[Any] = None) -> ITMSWebClient:
 
 # Module-level default web client alias
 default_web_client = get_web_client()
+
+
+def background_sync_clients(bond_code: str = "") -> List["ITMSWebClient"]:
+    """ITMS clients for background work. A laptop has one operator: its own session. The central
+    server never shares one session between operators: one client per connected ITMS account, each
+    with that operator's own session (optionally only accounts that can see `bond_code`)."""
+    if getattr(settings, "DEPLOYMENT_ROLE", "edge") != "central":
+        return [get_web_client()]
+    from core.models import OperatorITMSSession
+    clients, seen = [], set()
+    for sess in (OperatorITMSSession.objects.filter(is_authenticated=True).exclude(itms_email="")
+                 .select_related("user").order_by("-saved_at")):
+        email = (sess.itms_email or "").strip().lower()
+        if email in seen or sess.user is None or not sess.user.is_active:
+            continue
+        if bond_code:
+            try:
+                from core.services import bond_service
+                allowed = bond_service.get_user_allowed_bond_codes(sess.user)
+                if allowed is not None and bond_code.upper() not in {b.upper() for b in allowed}:
+                    continue
+            except Exception:
+                pass
+        seen.add(email)
+        clients.append(get_web_client(user=sess.user))
+    return clients
+
+
+def client_for_bond(bond_code: str = "") -> Optional["ITMSWebClient"]:
+    """One ITMS client that can see this bond (for plate / kit look-ups), or None."""
+    clients = background_sync_clients(bond_code)
+    return clients[0] if clients else None
+
+
+def background_client(factory=None, bond_code: str = "") -> "ITMSWebClient":
+    """The client background look-ups use. Laptop: the machine's session (`factory`, default
+    get_web_client). Central: the session of one operator who can see this bond (default: the request's
+    bond); a signed-out client if there is none."""
+    factory = factory or get_web_client
+    if not _is_central_server():
+        return factory()
+    if not bond_code:
+        try:
+            from core.services import bond_scope
+            bond_code = bond_scope.current_bond() or ""
+        except Exception:
+            bond_code = ""
+    return client_for_bond(bond_code) or factory()
 
 
 def fallback_itms_account() -> str:

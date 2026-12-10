@@ -25,7 +25,7 @@ from core.models import (
     StockReturnScan,
 )
 from core.services import bond_service
-from core.services.itms_web_client import get_web_client
+from core.services.itms_web_client import background_client, get_web_client
 from core.services.plate_lifecycle_service import format_display_plate
 from core.vision import normalizer
 
@@ -110,7 +110,7 @@ def sync_and_provision_warehouse_kits(
 
     if sync_itms:
         try:
-            client = get_web_client()
+            client = background_client(get_web_client)
             session = client.session_store.session
             if session and session.is_cookie_valid():
                 # A. Multi-page crawling first across all 100+ pages on ITMS
@@ -245,6 +245,8 @@ def sync_and_provision_warehouse_kits(
     with transaction.atomic():
         if kits_to_create:
             InstallationKit.objects.bulk_create(kits_to_create, ignore_conflicts=True, batch_size=200)
+            from core.services import account_scope
+            account_scope.grant_kits_from_orders([k.kit_code for k in kits_to_create])
         if kits_to_update:
             InstallationKit.objects.bulk_update(kits_to_update, ["status", "warehouse"], batch_size=200)
 
@@ -392,7 +394,7 @@ def verify_scanned_kits_stock(
     # Step 2: Live ITMS Check for Plates Missing Locally
     if missing_locally and check_itms_live and len(missing_locally) <= max_live_itms_queries:
         try:
-            client = get_web_client(user=user) if user is not None else get_web_client()
+            client = get_web_client(user=user) if user is not None else background_client(get_web_client)
 
             def _lookup_plate_on_itms(p: str) -> Optional[Dict[str, Any]]:
                 display_p = format_display_plate(p)
@@ -631,6 +633,8 @@ def validate_morning_dispatch_readiness(
             for p in missing_plates
         ]
         InstallationKit.objects.bulk_create(kits_to_create, ignore_conflicts=True)
+        from core.services import account_scope
+        account_scope.grant_kits_from_orders([k.kit_code for k in kits_to_create])
         auto_enrolled_count = len(kits_to_create)
         missing_plates = []
 
@@ -806,3 +810,17 @@ class MorningKitSyncDaemon:
                     connection.close()
                 except Exception:
                     pass
+
+
+def _stock_sees_every_account() -> None:
+    """Stock is physical and shared by the bond (bond scoping applies), so stock calculations count
+    every ITMS account's kits and orders, whoever is looking (core.services.account_scope)."""
+    import inspect
+
+    from core.services.account_scope import system_task
+    for _name, _fn in list(globals().items()):
+        if (inspect.isfunction(_fn) and _fn.__module__ == __name__ and not _name.startswith("_")):
+            globals()[_name] = system_task(_fn)
+
+
+_stock_sees_every_account()

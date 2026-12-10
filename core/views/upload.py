@@ -536,7 +536,8 @@ def api_replace_batch_image(request: HttpRequest, image_id: str) -> JsonResponse
         return JsonResponse({"success": False, "error": "Authentication required.", "code": "AUTHENTICATION_REQUIRED"}, status=401)
 
     image = EvidenceImage.objects.filter(id=image_id).select_related("batch").first()
-    if not image:
+    from core.services import account_scope
+    if not image or not account_scope.image_visible(image, request.user):
         return JsonResponse({"success": False, "error": f"Image '{image_id}' not found."}, status=404)
 
     photo_file = request.FILES.get("photo")
@@ -625,6 +626,9 @@ def api_images_list(request: HttpRequest) -> JsonResponse:
     if allowed_bonds is not None:
         qs = qs.filter(batch__facility_code__in=allowed_bonds)
         batches = batches.filter(facility_code__in=allowed_bonds)
+    from core.services import account_scope
+    if account_scope.current() is not None:   # only photos of batches this person's account may see
+        qs = qs.filter(batch_id__in=batches.values("id"))
 
     q = (request.GET.get("q") or "").strip()
     if q:

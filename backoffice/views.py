@@ -271,6 +271,14 @@ def _role_panel(person) -> dict:
         row["roles"].append(m.get_role_display())
         row["manual"] |= m.source == "MANUAL"
         row["itms"] |= m.source == "ITMS"
+        if m.role == Role.HELPER:
+            # A Helper's captures belong to one Team Leader's ITMS account at this bond.
+            row["helper_id"], row["team_leader_id"] = m.pk, m.team_leader_id
+            row["team_leaders"] = [
+                {"id": tl.user_id, "name": tl.user.get_full_name() or tl.user.username}
+                for tl in BondMembership.objects.filter(bond_code=m.bond_code, role=Role.TEAM_LEADER,
+                                                        status=BondMembership.Status.ACTIVE)
+                .exclude(user=person).select_related("user")]
     return {
         "roles": [{"value": r.value, "label": r.label, "on": r.value in assigned} for r in Role],
         "has_roles": bool(assigned),
@@ -370,6 +378,22 @@ def person_detail(request: HttpRequest, pk: int) -> HttpResponse:
                         ([f"removed {', '.join(labels[r] for r in removed)}"] if removed else [])
                 messages.success(request, f"{request.POST.get('bond_code', '').upper()}: "
                                           f"{'; '.join(parts) if parts else 'no change'}.")
+            elif action == "set_helper_team_leader":
+                m = get_object_or_404(BondMembership, pk=request.POST.get("membership_id"), user=person,
+                                      role=Role.HELPER)
+                tl_id = request.POST.get("team_leader_id") or None
+                if tl_id and not BondMembership.objects.filter(
+                        user_id=tl_id, bond_code=m.bond_code, role=Role.TEAM_LEADER,
+                        status=BondMembership.Status.ACTIVE).exists():
+                    raise ValueError("Choose a Team Leader at this bond.")
+                before = {"team_leader": m.team_leader_id}
+                m.team_leader_id = int(tl_id) if tl_id else None
+                m.save(update_fields=["team_leader", "updated_at"])
+                audit.record(request.user, "membership.helper_team_leader", target_type="user",
+                             target_id=person.pk, target_label=person.username, bond_code=m.bond_code,
+                             before=before, after={"team_leader": m.team_leader_id}, reason=reason, request=request)
+                messages.success(request, f"{m.bond_code}: Helper's captures now go to "
+                                          f"{User.objects.get(pk=m.team_leader_id).get_full_name() or 'that Team Leader' if m.team_leader_id else 'nobody (no Team Leader)'}.")
             elif action == "remove_role":
                 m = get_object_or_404(BondMembership, pk=request.POST.get("membership_id"), user=person)
                 memberships.remove_role(m, actor=request.user, reason=reason, request=request)

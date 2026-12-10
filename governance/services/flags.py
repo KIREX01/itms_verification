@@ -35,6 +35,12 @@ FEATURES: Dict[str, Dict[str, Any]] = {
         "help": "Stock screens show only the bond the person works in. Off = every bond's stock (emergency only).",
         "default": True, "safe": True, "owner": "stock", "added": "2026-12-09", "per_bond": False,
     },
+    "feature.account_scoping": {
+        "label": "Each person sees only their ITMS account",
+        "help": "Team Leaders see their own ITMS account's orders, kits and photos; Helpers their Team Leader's; "
+                "Supervisors and QIs their bond. Off = everyone in a bond sees every account (emergency only).",
+        "default": True, "safe": True, "owner": "governance", "added": "2026-12-10", "per_bond": False,
+    },
     "feature.backoffice_photos": {
         "label": "Backoffice photo browser",
         "help": "The Photos page in Backoffice for checking uploaded photos across accounts.",

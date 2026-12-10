@@ -189,6 +189,7 @@ MIDDLEWARE = [
     "core.middleware.api_auth_middleware.ApiAuthMiddleware",
     # The bond this request works in (after support sessions, which may switch it): stock rows never mix bonds.
     "core.middleware.bond_scope_middleware.BondScopeMiddleware",
+    "core.middleware.account_scope_middleware.AccountScopeMiddleware",
     # Role/capability enforcement (after authentication + device checks).
     "governance.middleware.GovernanceMiddleware",
 ]

@@ -154,3 +154,40 @@ class TwoFactorSetupOverHttpsTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "2-step sign-in is on")
         self.assertTrue(totp.is_enrolled(admin))
+
+
+@override_settings(GOVERNANCE_ENFORCE=True, DEPLOYMENT_ROLE="central")
+class HelperTeamLeaderTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.admin = User.objects.create_superuser("owner2", "owner2@example.com", "Owner-pass-1")
+        self.c = admin_client_with_2fa(self.admin)
+        self.tl = User.objects.create_user("tl_h", "tl.h@gmail.com", "Tl-pass-123!", first_name="Tina")
+        BondMembership.objects.create(user=self.tl, bond_code="AGM", role=Role.TEAM_LEADER)
+        self.other_tl = User.objects.create_user("tl_x", "tl.x@gmail.com", "Tl-pass-123!", first_name="Xavier")
+        BondMembership.objects.create(user=self.other_tl, bond_code="EAGLE", role=Role.TEAM_LEADER)
+        self.helper = User.objects.create_user("helper_h", "h@gmail.com", "He-pass-123!")
+        self.m = BondMembership.objects.create(user=self.helper, bond_code="AGM", role=Role.HELPER)
+        self.url = f"/backoffice/people/{self.helper.pk}/"
+
+    def test_page_offers_team_leaders_of_that_bond(self):
+        r = self.c.get(self.url)
+        self.assertContains(r, "set_helper_team_leader")
+        self.assertContains(r, "Tina")
+        self.assertNotContains(r, "Xavier")
+
+    def test_assign_and_clear_team_leader(self):
+        self.c.post(self.url, {"action": "set_helper_team_leader", "membership_id": self.m.pk,
+                               "team_leader_id": self.tl.pk, "confirm_password": "Owner-pass-1"})
+        self.m.refresh_from_db()
+        self.assertEqual(self.m.team_leader_id, self.tl.pk)
+        self.assertTrue(AdminAuditLog.objects.filter(action="membership.helper_team_leader").exists())
+        # A Team Leader from another bond is refused.
+        self.c.post(self.url, {"action": "set_helper_team_leader", "membership_id": self.m.pk,
+                               "team_leader_id": self.other_tl.pk, "confirm_password": "Owner-pass-1"})
+        self.m.refresh_from_db()
+        self.assertEqual(self.m.team_leader_id, self.tl.pk)
+        self.c.post(self.url, {"action": "set_helper_team_leader", "membership_id": self.m.pk,
+                               "team_leader_id": "", "confirm_password": "Owner-pass-1"})
+        self.m.refresh_from_db()
+        self.assertIsNone(self.m.team_leader_id)

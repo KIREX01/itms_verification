@@ -26,6 +26,9 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 
+from core.services.account_scope import (
+    BatchScopedManager, KitScopedManager, OrderScopedManager, PairScopedManager,
+)
 from core.services.bond_scope import BondScopedManager, request_bond_or_default
 
 class InstallationOrder(models.Model):
@@ -106,6 +109,10 @@ class InstallationOrder(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # Each person sees only their ITMS account's rows (core.services.account_scope); all_accounts = every row.
+    objects = OrderScopedManager()
+    all_accounts = models.Manager()
+
     class Meta:
         ordering = ["-created_at"]
         indexes = [
@@ -172,6 +179,10 @@ class IngestionBatch(models.Model):
     ingested_count = models.PositiveIntegerField(default=0)
     duplicate_count = models.PositiveIntegerField(default=0)
     failed_count = models.PositiveIntegerField(default=0)
+
+    # Each person sees only their ITMS account's rows (core.services.account_scope); all_accounts = every row.
+    objects = BatchScopedManager()
+    all_accounts = models.Manager()
 
     class Meta:
         ordering = ["-created_at"]
@@ -420,6 +431,10 @@ class VehicleInstallationPair(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True, db_index=True)
 
+    # Each person sees only their ITMS account's rows (core.services.account_scope); all_accounts = every row.
+    objects = PairScopedManager()
+    all_accounts = models.Manager()
+
     class Meta:
         ordering = ["-updated_at"]
         indexes = [
@@ -474,7 +489,7 @@ class VehicleInstallationPair(models.Model):
             from core.services import vault_service
             for img in [self.front_image, self.rear_image]:
                 if img:
-                    other_refs = VehicleInstallationPair.objects.filter(
+                    other_refs = VehicleInstallationPair.all_accounts.filter(
                         is_deleted=False
                     ).exclude(id=self.id).filter(
                         Q(front_image=img) | Q(rear_image=img)
@@ -533,7 +548,7 @@ class VehicleInstallationPair(models.Model):
 
         if purge_old and old_image and old_image.id != new_image.id:
             from core.services import vault_service
-            other_refs = VehicleInstallationPair.objects.filter(
+            other_refs = VehicleInstallationPair.all_accounts.filter(
                 is_deleted=False
             ).exclude(id=self.id).filter(
                 Q(front_image=old_image) | Q(rear_image=old_image)
@@ -699,6 +714,10 @@ class InstallationKit(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    # Each person sees only their ITMS account's rows (core.services.account_scope); all_accounts = every row.
+    objects = KitScopedManager()
+    all_accounts = models.Manager()
 
     class Meta:
         ordering = ["-created_at"]
@@ -1666,3 +1685,33 @@ class EmailOutbox(models.Model):
 
     def __str__(self) -> str:
         return f"Email #{self.pk} {self.kind} [{self.status}]"
+
+
+class OrderAccess(models.Model):
+    """An ITMS account that ITMS showed this order to (active list, archive or order page)."""
+
+    order = models.ForeignKey(InstallationOrder, on_delete=models.CASCADE, related_name="access")
+    account_email = models.CharField(max_length=254, db_index=True)
+    first_seen_at = models.DateTimeField()
+    last_seen_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["order", "account_email"], name="uniq_order_account")]
+
+    def __str__(self) -> str:
+        return f"{self.order_id} <- {self.account_email}"
+
+
+class KitAccess(models.Model):
+    """An ITMS account that ITMS showed this installation kit to."""
+
+    kit = models.ForeignKey(InstallationKit, on_delete=models.CASCADE, related_name="access")
+    account_email = models.CharField(max_length=254, db_index=True)
+    first_seen_at = models.DateTimeField()
+    last_seen_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["kit", "account_email"], name="uniq_kit_account")]
+
+    def __str__(self) -> str:
+        return f"{self.kit_id} <- {self.account_email}"

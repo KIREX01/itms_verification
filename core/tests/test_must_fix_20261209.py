@@ -106,6 +106,8 @@ class PhotoVisibilityTests(TestCase):
         BondMembership.objects.create(user=user, bond_code="AGM", role=Role.TEAM_LEADER)
         from governance.models import CompanyEmailLink
         CompanyEmailLink.objects.create(user=user, email="tl.ph@itms-ug.com", status="VERIFIED")
+        from core.models import OperatorITMSSession   # their connected ITMS account sees the AGM batch
+        OperatorITMSSession.objects.create(user=user, itms_email="e.akena@itms-ug.com")
         c = Client()
         c.force_login(user)
         with patch("core.services.bond_service.get_user_allowed_bond_codes", return_value={"AGM"}):

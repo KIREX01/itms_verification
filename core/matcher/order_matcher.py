@@ -45,7 +45,8 @@ def get_pending_orders_queryset(account_email: Optional[str] = None, exclude_pai
 
     # 1 Order = Exactly 1 Active Pair (One-to-One Invariant)
     # Exclude orders already assigned to another active, non-deleted pair
-    claimed_orders_qs = VehicleInstallationPair.objects.filter(
+    # One order = one active pair across EVERY account (an order can be visible to two accounts).
+    claimed_orders_qs = VehicleInstallationPair.all_accounts.filter(
         is_deleted=False,
         order__isnull=False,
     )

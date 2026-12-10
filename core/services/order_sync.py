@@ -26,7 +26,7 @@ from datetime import date, datetime
 from typing import Any, Dict, Iterable, List, Optional, Set, Union
 from django.utils import timezone
 from django.conf import settings
-from django.db import transaction
+from django.db import models, transaction
 
 from core.models import EvidenceImage, InstallationOrder, SubmissionAuditLog, VehicleInstallationPair
 from core.services.itms_web_client import ITMSWebClient, get_web_client
@@ -38,8 +38,13 @@ logger = logging.getLogger(__name__)
 SYNC_COOLDOWN_SECONDS = getattr(settings, "ITMS_SYNC_COOLDOWN_SECONDS", 60)
 
 # Global in-memory cache tracking last sync time and summary
-_LAST_SYNC_TIMESTAMP: float = 0.0
-_LAST_SYNC_RESULT: Optional[Dict[str, Any]] = None
+# Cooldown and last result per ITMS account: one account's sync never blocks another's or shows
+# another account's result.
+_LAST_SYNC_BY_ACCOUNT: Dict[str, tuple] = {}
+
+
+def _last_sync(account: str) -> tuple:
+    return _LAST_SYNC_BY_ACCOUNT.get(account or "", (0.0, None))
 _LAST_ARCHIVE_SYNC_TIMESTAMP: float = 0.0
 _LAST_KIT_SYNC_TIMESTAMP: float = 0.0
 
@@ -151,9 +156,14 @@ class OrderSyncService:
     def __init__(self, client: Optional[ITMSWebClient] = None):
         self.client = client or get_web_client()
 
+    @property
+    def account(self) -> str:
+        email = getattr(getattr(self.client.session_store, "session", None), "user_email", "")
+        return email.strip().lower() if isinstance(email, str) else ""
+
     def get_sync_status(self) -> Dict[str, Any]:
         """Returns metadata on when the last sync took place and active orders count."""
-        global _LAST_SYNC_TIMESTAMP, _LAST_SYNC_RESULT
+        _LAST_SYNC_TIMESTAMP, _LAST_SYNC_RESULT = _last_sync(self.account)
         elapsed = time.time() - _LAST_SYNC_TIMESTAMP if _LAST_SYNC_TIMESTAMP > 0 else None
         cooldown_remaining = max(0, int(SYNC_COOLDOWN_SECONDS - elapsed)) if (elapsed is not None and elapsed < SYNC_COOLDOWN_SECONDS) else 0
         session_obj = getattr(getattr(self.client, "session_store", None), "session", None)
@@ -188,7 +198,7 @@ class OrderSyncService:
         Detects orders that have disappeared from the active index (e.g. photos uploaded & finalized)
         and marks them as inactive on ITMS with external officer attribution.
         """
-        global _LAST_SYNC_TIMESTAMP, _LAST_SYNC_RESULT
+        _LAST_SYNC_TIMESTAMP, _LAST_SYNC_RESULT = _last_sync(self.account)
 
         now = time.time()
         elapsed = now - _LAST_SYNC_TIMESTAMP
@@ -343,6 +353,8 @@ class OrderSyncService:
             if order_num in existing_orders:
                 ord_obj = existing_orders[order_num]
                 for k, v in defaults.items():
+                    if k in ("account_email", "account_uuid") and getattr(ord_obj, k):
+                        continue   # the first account that synced it stays the owner
                     setattr(ord_obj, k, v)
                 orders_to_update.append(ord_obj)
             else:
@@ -356,6 +368,9 @@ class OrderSyncService:
 
         created_count = len(orders_to_create)
         updated_count = len(orders_to_update)
+        if curr_email:
+            from core.services import account_scope
+            account_scope.grant_orders(parsed_orders.keys(), curr_email)
 
         # 4. Detect Orders that Disappeared from Active Index (Completed / Uploaded)
         # Only run if we actually fetched ALL pages of the active index without early pagination termination
@@ -368,8 +383,14 @@ class OrderSyncService:
                 is_active_on_itms=True,
                 is_archived=False,
             )
-            if curr_email:
-                disappeared_qs = disappeared_qs.filter(account_email=curr_email)
+            if not curr_email:
+                # Unknown account: a laptop has one operator, so its whole list is theirs; the central
+                # server never sweeps other accounts' orders on an unknown account's list.
+                if getattr(settings, "DEPLOYMENT_ROLE", "edge") == "central":
+                    disappeared_qs = disappeared_qs.none()
+            else:
+                disappeared_qs = disappeared_qs.filter(
+                    models.Q(account_email=curr_email) | models.Q(access__account_email=curr_email)).distinct()
             disappeared_qs = disappeared_qs.exclude(
                 order_number__in=seen_order_numbers
             )
@@ -497,6 +518,7 @@ class OrderSyncService:
             "pages_fetched": max(1, page - 1) if page > max_pages else page,
             "duration_ms": duration_ms,
         }
+        _LAST_SYNC_BY_ACCOUNT[self.account] = (_LAST_SYNC_TIMESTAMP, _LAST_SYNC_RESULT)
 
         return {
             "success": True,
@@ -931,6 +953,19 @@ class OrderSyncService:
 
 
 
+def _run_unscoped_methods() -> None:
+    """Sync keeps data for every account (unique order numbers / kit codes), so even when a page starts
+    it, it must see every row: the person's account view applies to what is shown, not to the sync."""
+    from core.services.account_scope import system_task
+    for name in ("sync_active_orders", "sync_archive_today", "sync_archive_orders_scoped",
+                 "sync_installation_kits_scoped", "sync_kits_for_plates", "sync_shift_scoped",
+                 "verify_order_in_archive"):
+        setattr(OrderSyncService, name, system_task(getattr(OrderSyncService, name)))
+
+
+_run_unscoped_methods()
+
+
 def _setting_pages(key: str, default: int) -> int:
     """Pages to crawl per sync pass, from the central setting (Backoffice > Services), kept within 1..1000."""
     try:
@@ -1136,7 +1171,10 @@ class ShiftOrderSyncDaemon:
                 "message": "No scheduled sync tasks due on this heartbeat tick.",
             }
 
-        sync_svc = OrderSyncService()
+        from core.services.itms_web_client import background_sync_clients
+        services = [OrderSyncService(client=c) for c in background_sync_clients()]
+        if not services:
+            return {"success": False, "message": "No connected ITMS account to sync with."}
         active_sfx = date_service.get_active_shift_suffix()
         today_sfx = date_service.format_date_suffix(timezone.localdate())
         target_suffixes: Set[str] = {s for s in (active_sfx, today_sfx) if s}
@@ -1157,7 +1195,16 @@ class ShiftOrderSyncDaemon:
         # 1. Active Orders Sync (10-min cadence)
         active_res: Dict[str, Any] = {}
         if orders_due:
-            active_res = sync_svc.sync_active_orders(force=True, max_pages=_setting_pages("crawl.max_active_pages", 25))
+            # One pass per connected ITMS account (each with that operator's own session).
+            per_account = {}
+            for svc in services:
+                per_account[svc.account or "local"] = svc.sync_active_orders(
+                    force=True, max_pages=_setting_pages("crawl.max_active_pages", 25))
+            active_res = {
+                "created": sum(int(r.get("created", 0) or 0) for r in per_account.values()),
+                "disappeared_to_archive": sum(int(r.get("disappeared_from_active") or r.get("disappeared_to_archive") or 0) for r in per_account.values()),
+                "accounts": per_account,
+            }
             self._last_orders_sync_ts = time.time()
             cycle_summary["active"] = active_res
             cycle_summary["tasks_executed"].append("active_orders")
@@ -1195,12 +1242,13 @@ class ShiftOrderSyncDaemon:
         # 2. Archive Sync (20-min cadence or triggered)
         archive_res: Dict[str, Any] = {}
         if archive_due:
-            for sfx in sorted(target_suffixes):
-                archive_res = sync_svc.sync_archive_today(
-                    target_date=sfx,
-                    force=True,
-                    max_pages=_setting_pages("crawl.max_archive_pages", 50),
-                )
+            for svc in services:
+                for sfx in sorted(target_suffixes):
+                    archive_res = svc.sync_archive_today(
+                        target_date=sfx,
+                        force=True,
+                        max_pages=_setting_pages("crawl.max_archive_pages", 50),
+                    )
             self._last_archive_sync_ts = time.time()
             cycle_summary["archive"] = archive_res
             cycle_summary["tasks_executed"].append("archive_orders")
@@ -1208,7 +1256,9 @@ class ShiftOrderSyncDaemon:
         # 3. Installation Kits & Blocked Plates Resolution (3-hour cadence or triggered by new day's orders)
         kits_res: Dict[str, Any] = {}
         if kits_due:
-            kits_res = sync_svc.sync_installation_kits_scoped(max_pages=None, force=True)
+            kits_res = {}
+            for svc in services:
+                kits_res = svc.sync_installation_kits_scoped(max_pages=None, force=True)
             for sfx in sorted(target_suffixes):
                 try:
                     prov_res = kit_provisioning_service.sync_and_provision_warehouse_kits(
@@ -1283,8 +1333,10 @@ class ShiftOrderSyncDaemon:
             res["cooldown_remaining_seconds"] = rem
             return res
 
-        sync_svc = OrderSyncService()
-        res = sync_svc.sync_shift_scoped(target_date=target_date, force=force)
+        from core.services.itms_web_client import background_sync_clients
+        res = {}
+        for client in background_sync_clients():
+            res = OrderSyncService(client=client).sync_shift_scoped(target_date=target_date, force=force)
         now_done = time.time()
         self._last_run_time = timezone.now()
         self._last_sync_timestamp = now_done

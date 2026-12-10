@@ -33,7 +33,7 @@ from django.db import models
 from django.utils import timezone
 
 from core.models import InstallationKit, InstallationOrder
-from core.services.itms_web_client import get_web_client
+from core.services.itms_web_client import background_client, get_web_client
 from core.vision import normalizer
 
 logger = logging.getLogger(__name__)
@@ -166,7 +166,7 @@ def resolve_plate_lifecycle(
 
     if not archived_order and query_live_if_missing:
         try:
-            client = get_web_client()
+            client = background_client(get_web_client)
             res = client.fetch_archive_orders(page=1, search_params=display)
             orders = res.get("orders", [])
             for o in orders:
@@ -226,7 +226,7 @@ def resolve_plate_lifecycle(
 
     if not active_order and query_live_if_missing:
         try:
-            client = get_web_client()
+            client = background_client(get_web_client)
             res = client.fetch_installation_orders(page=1, search_params=display, archive=False)
             orders = res.get("orders", [])
             for o in orders:
@@ -281,7 +281,7 @@ def resolve_plate_lifecycle(
 
     if not kit_record and query_live_if_missing:
         try:
-            client = get_web_client()
+            client = background_client(get_web_client)
             search_param = raw if raw.upper().startswith("IK-") else display
             res = client.fetch_installation_kits(page=1, search_params=search_param)
             kits = res.get("kits", [])

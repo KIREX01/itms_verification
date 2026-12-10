@@ -52,7 +52,15 @@
                 <li>
                     <div><strong>{{ b.name }}</strong> <span class="bo-muted">{{ b.bond }}</span>
                         {% if b.itms %}<span class="pill ok">ITMS</span>{% endif %}{% if b.manual %}<span class="pill">Added by you</span>{% endif %}
-                        <div class="bo-muted">{{ b.roles|join:", " }}</div></div>
+                        <div class="bo-muted">{{ b.roles|join:", " }}</div>
+                        {% if b.helper_id and state.status != 'BURNED' %}
+                        <form method="post" class="bo-inline" style="margin-top:6px;">{% csrf_token %}
+                            <input type="hidden" name="action" value="set_helper_team_leader"><input type="hidden" name="membership_id" value="{{ b.helper_id }}">
+                            <label class="bo-muted">Helps <select name="team_leader_id" aria-label="Team Leader this Helper works for at {{ b.bond }}">
+                                <option value="">No Team Leader (captures stay theirs)</option>
+                                {% for tl in b.team_leaders %}<option value="{{ tl.id }}" {% if tl.id == b.team_leader_id %}selected{% endif %}>{{ tl.name }}</option>{% endfor %}</select></label>
+                            {% include "backoffice/_confirm.html" %}<button class="bo-btn small">Save</button></form>
+                        {% endif %}</div>
                     {% if b.manual and state.status != 'BURNED' %}
                     <details class="bo-confirm"><summary>Remove</summary>
                         <form method="post" class="bo-inline">{% csrf_token %}<input type="hidden" name="action" value="remove_manual_bond"><input type="hidden" name="bond_code" value="{{ b.bond }}">

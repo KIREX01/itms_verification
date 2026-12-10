@@ -1037,8 +1037,9 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
             if not image_id:
                 return JsonResponse({"success": False, "error": "image_id is required when source is 'batch'."}, status=400)
 
-            new_image = EvidenceImage.objects.filter(id=image_id).first()
-            if not new_image:
+            new_image = EvidenceImage.objects.filter(id=image_id).select_related("batch").first()
+            from core.services import account_scope
+            if not new_image or not account_scope.image_visible(new_image, request.user):
                 return JsonResponse({"success": False, "error": f"Candidate image #{image_id} not found."}, status=404)
         else:
             return JsonResponse({"success": False, "error": f"Invalid source '{source}'. Must be 'upload' or 'batch'."}, status=400)
@@ -1212,11 +1213,12 @@ def api_pair_create(request: HttpRequest) -> JsonResponse:
         return JsonResponse({"success": False, "error": "image_id is required."}, status=400)
 
     image = EvidenceImage.objects.filter(id=image_id).select_related("batch").first()
-    if not image:
+    from core.services import account_scope
+    if not image or not account_scope.image_visible(image, request.user):
         return JsonResponse({"success": False, "error": f"Image #{image_id} not found."}, status=404)
 
-    # Check if already belongs to an active pair
-    existing_pair = VehicleInstallationPair.objects.filter(
+    # Check if already belongs to an active pair (any account: a photo is in at most one pair)
+    existing_pair = VehicleInstallationPair.all_accounts.filter(
         is_deleted=False
     ).filter(
         Q(front_image=image) | Q(rear_image=image)
@@ -1245,7 +1247,8 @@ def api_pair_create(request: HttpRequest) -> JsonResponse:
         verification_status=VehicleInstallationPair.VerificationStatus.CONFLICT,
         facility_code=facility,
         operator=request.user,
-        account_email=request.user.email if getattr(request.user, "email", None) else "",
+        account_email=(getattr(image.batch, "account_email", "") or account_scope.capture_account_for(request.user)
+                       or (getattr(request.user, "email", "") or "")).strip().lower(),
         operator_note="Pair created manually from unassigned photo in batch.",
         matched_via=VehicleInstallationPair.MatchedVia.MANUAL,
     )

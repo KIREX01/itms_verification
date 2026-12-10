@@ -1119,7 +1119,7 @@ def enrich_physical_plates_with_itms(
     with their hardware specs (Kit Code, GPS Tracker, Front BLE, Rear BLE, Order Link) from ITMS.
     Never downloads unrelated cloud kits; only queries ITMS specifically for physical plates.
     """
-    from core.services.itms_web_client import get_web_client
+    from core.services.itms_web_client import background_client, get_web_client
     clean_plates, _, _ = parse_plate_input_with_stats(plates)
     if not clean_plates:
         return {"success": True, "enriched": 0}
@@ -1146,7 +1146,7 @@ def enrich_physical_plates_with_itms(
             }
 
         try:
-            client = get_web_client()
+            client = background_client(get_web_client)
             session = client.session_store.session
             if session and session.is_cookie_valid():
                 if log_callback:
@@ -3745,6 +3745,8 @@ def reconcile_and_update_shift(
 
             if kits_to_create:
                 InstallationKit.objects.bulk_create(kits_to_create, ignore_conflicts=True, batch_size=200)
+                from core.services import account_scope
+                account_scope.grant_kits_from_orders([k.kit_code for k in kits_to_create])
                 kits_created_count = len(kits_to_create)
             if kits_to_update:
                 InstallationKit.objects.bulk_update(
@@ -3823,3 +3825,17 @@ def record_inbound_delivery(
 
 
 
+
+
+def _stock_sees_every_account() -> None:
+    """Stock is physical and shared by the bond (bond scoping applies), so stock calculations count
+    every ITMS account's kits and orders, whoever is looking (core.services.account_scope)."""
+    import inspect
+
+    from core.services.account_scope import system_task
+    for _name, _fn in list(globals().items()):
+        if (inspect.isfunction(_fn) and _fn.__module__ == __name__ and not _name.startswith("_")):
+            globals()[_name] = system_task(_fn)
+
+
+_stock_sees_every_account()

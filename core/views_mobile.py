@@ -434,7 +434,8 @@ def api_mobile_upload(request: HttpRequest) -> JsonResponse:
         if is_paired:
             try:
                 from core.services.pipeline_runner import runner as pipeline_runner
-                pipeline_runner.start_pipeline("vision", batch_id=batch.batch_id)
+                # Read now, or right after the current job: a busy reader never drops a bike.
+                pipeline_runner.request_batch(batch.batch_id, "vision", light=True)
             except Exception as pipeline_err:
                 logger.debug("Automatic background vision trigger notice: %s", pipeline_err)
 
@@ -751,7 +752,7 @@ def api_mobile_uturn_finish(request: HttpRequest) -> JsonResponse:
 
     try:
         from core.services.pipeline_runner import runner as pipeline_runner
-        pipeline_runner.start_pipeline("vision", batch_id=batch.batch_id)
+        pipeline_runner.request_batch(batch.batch_id, "vision", light=True)
     except Exception:
         pass
 

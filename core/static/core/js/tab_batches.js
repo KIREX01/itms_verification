@@ -1004,10 +1004,14 @@ async function startIngestionPipelineTracking(batchId, batchData) {
 
     activeIngestPollInterval = setInterval(() => {
         pollCount++;
-        fetch("/api/pipeline/status/")
+        fetch(`/api/pipeline/status/?batch_id=${encodeURIComponent(batchId)}`)
             .then(res => res.json())
             .then(st => {
-                if (st.running) {
+                if (st.running && st.batch_waiting && st.batch_id !== batchId) {
+                    // Our batch is queued behind another one: it will be read next, nothing to do.
+                    setIngestProgress(45, "Waiting: the plate reader is finishing another batch");
+                    setText("ingest-step-3-desc", "Waiting for the plate reader to finish another batch...");
+                } else if (st.running && st.batch_waiting !== false) {
                     // Stage names come from core/services/pipeline_runner.py.
                     const READING = ["INITIALIZING", "PRE_PAIRING", "JOINT_VISION", "SINGLE_VISION"];
                     const pct = Number(st.progress_pct) || 0;

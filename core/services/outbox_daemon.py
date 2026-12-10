@@ -23,6 +23,42 @@ DEFAULT_INTERVAL_SECONDS = 15
 MIN_INTERVAL_SECONDS = 10
 
 
+
+# batch_id -> when the sweep last queued it (a batch that keeps failing is retried every 10 minutes,
+# not every tick).
+_SWEPT: Dict[str, float] = {}
+UNREAD_AFTER_SECONDS = 120
+RESWEEP_SECONDS = 600
+
+
+def sweep_unread_photos() -> list:
+    """Queues every batch with photos still unread 2 minutes after upload (last 24 hours)."""
+    import time
+    from datetime import timedelta
+
+    from core.models import EvidenceImage
+    from core.services.account_scope import unscoped
+    from core.services.pipeline_runner import runner
+
+    now = timezone.now()
+    with unscoped():
+        batch_ids = list(
+            EvidenceImage.objects.filter(
+                status=EvidenceImage.Status.NEW,
+                ingested_at__lt=now - timedelta(seconds=UNREAD_AFTER_SECONDS),
+                ingested_at__gte=now - timedelta(hours=24),
+                batch__isnull=False,
+            ).values_list("batch__batch_id", flat=True).distinct()[:20]
+        )
+    queued, mono = [], time.monotonic()
+    for batch_id in batch_ids:
+        if runner.is_waiting(batch_id) or mono - _SWEPT.get(batch_id, -1e9) < RESWEEP_SECONDS:
+            continue
+        _SWEPT[batch_id] = mono
+        runner.request_batch(batch_id, "full_pipeline", light=True)
+        queued.append(batch_id)
+    return queued
+
 class OfflineOutboxDaemon:
     _instance: Optional["OfflineOutboxDaemon"] = None
     _instance_lock = threading.Lock()
@@ -79,6 +115,13 @@ class OfflineOutboxDaemon:
                 logger.info("Email queue: sent %d, gave up %d.", emailed["sent"], emailed["gave_up"])
         except Exception as exc:
             logger.warning("Email queue flush failed: %s", exc)
+
+        try:  # photos nobody read (server restarted mid-queue, a trigger lost): read them now
+            queued = sweep_unread_photos()
+            if queued:
+                logger.info("Plate reader: queued %d batch(es) with unread photos.", len(queued))
+        except Exception as exc:
+            logger.warning("Unread-photo sweep failed: %s", exc)
 
         if not config_service.get_setting("outbox.enabled", True):
             return "off"

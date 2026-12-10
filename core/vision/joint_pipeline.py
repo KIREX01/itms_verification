@@ -330,6 +330,11 @@ class DualStreamVisionEngine:
         self.save_crops = save_crops
 
     def process_pair(self, pair: VehicleInstallationPair) -> DualStreamResult:
+        from core.vision import INFERENCE_LOCK
+        with INFERENCE_LOCK:
+            return self._process_pair(pair)
+
+    def _process_pair(self, pair: VehicleInstallationPair) -> DualStreamResult:
         """Processes an existing VehicleInstallationPair record jointly."""
         images = [pair.front_image, pair.rear_image]
         images = [img for img in images if img is not None]

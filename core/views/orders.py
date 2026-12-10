@@ -163,7 +163,7 @@ def _api_orders_list_inner(request: HttpRequest) -> JsonResponse:
 @require_itms_envelope
 def api_sync_orders(request: HttpRequest) -> JsonResponse:
     """Triggers background order sync from ITMS WebApp or seeds mock orders."""
-    started = pipeline_runner.start_pipeline("sync_orders")
+    started = pipeline_runner.start_pipeline("sync_orders", user_id=request.user.pk)
     if not started:
         return JsonResponse({
             "success": False,

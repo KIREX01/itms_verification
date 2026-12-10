@@ -108,9 +108,14 @@ class PipelineRunner:
     def __init__(self):
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
+        # Batches asked for while the reader was busy: read next, in order, never dropped.
+        # (task_type, batch_id, light) -> None; dict keeps order and drops duplicates.
+        self._pending: Dict[tuple, None] = {}
         self._status: Dict[str, Any] = {
             "running": False,
             "task_type": "",
+            "batch_id": None,
+            "queued": 0,
             "stage": "IDLE",
             "progress_pct": 0,
             "message": "System ready.",
@@ -136,35 +141,70 @@ class PipelineRunner:
             if len(self._status["logs"]) > 150:
                 self._status["logs"] = self._status["logs"][-150:]
 
-    def start_pipeline(self, task_type: str = "full_pipeline", batch_id: Optional[str] = None) -> bool:
+    def start_pipeline(self, task_type: str = "full_pipeline", batch_id: Optional[str] = None,
+                       user_id: Optional[int] = None) -> bool:
         """Starts a background pipeline task if not already running."""
         with self._lock:
             if self._status["running"]:
                 return False
-
-            self._status = {
-                "running": True,
-                "task_type": task_type,
-                "stage": "INITIALIZING",
-                "progress_pct": 5,
-                "message": f"Starting {task_type}...",
-                "started_at": datetime.now().isoformat(),
-                "completed_at": None,
-                "success": True,
-                "logs": [],
-            }
-
-        self._append_log(f"Initiated {task_type} in background...", "START")
-
-        self._thread = threading.Thread(
-            target=self._run_worker,
-            args=(task_type, batch_id),
-            daemon=True,
-        )
-        self._thread.start()
+            self._begin(task_type, batch_id)
+            self._status["user_id"] = user_id
+        self._launch(task_type, batch_id, light=False)
         return True
 
-    def _run_worker(self, task_type: str, batch_id: Optional[str] = None):
+    def request_batch(self, batch_id: str, task_type: str = "vision", light: bool = True) -> str:
+        """Reads this batch now, or right after the current job if the reader is busy.
+        Returns "started" or "queued". `light` skips re-reading photos already marked for review."""
+        key = (task_type, batch_id, light)
+        with self._lock:
+            if self._status["running"]:
+                self._pending[key] = None
+                self._status["queued"] = len(self._pending)
+                return "queued"
+            self._begin(task_type, batch_id)
+        self._launch(task_type, batch_id, light=light)
+        return "started"
+
+    def is_waiting(self, batch_id: str) -> bool:
+        with self._lock:
+            running_it = self._status["running"] and self._status.get("batch_id") == batch_id
+            return running_it or any(k[1] == batch_id for k in self._pending)
+
+    def _begin(self, task_type: str, batch_id: Optional[str]) -> None:
+        """Marks a job as running (caller holds the lock)."""
+        self._status = {
+            "running": True,
+            "task_type": task_type,
+            "batch_id": batch_id,
+            "queued": len(self._pending),
+            "stage": "INITIALIZING",
+            "progress_pct": 5,
+            "message": f"Starting {task_type}...",
+            "started_at": datetime.now().isoformat(),
+            "completed_at": None,
+            "success": True,
+            "logs": [],
+        }
+
+    def _launch(self, task_type: str, batch_id: Optional[str], light: bool) -> None:
+        self._append_log(f"Initiated {task_type} in background...", "START")
+        self._thread = threading.Thread(target=self._run_jobs, args=(task_type, batch_id, light), daemon=True)
+        self._thread.start()
+
+    def _run_jobs(self, task_type: str, batch_id: Optional[str], light: bool) -> None:
+        """Runs this job, then every job queued meanwhile, without letting `running` drop in between."""
+        while True:
+            self._run_worker(task_type, batch_id, light=light)
+            with self._lock:
+                if not self._pending:
+                    self._status["queued"] = 0
+                    return
+                (task_type, batch_id, light) = next(iter(self._pending))
+                del self._pending[(task_type, batch_id, light)]
+                self._begin(task_type, batch_id)
+            self._append_log(f"Reading queued batch {batch_id}...", "START")
+
+    def _run_worker(self, task_type: str, batch_id: Optional[str] = None, light: bool = False):
         """Worker thread executing management commands."""
         def _handle_log_line(msg: str, level: str = "INFO"):
             self._append_log(msg, level)
@@ -192,7 +232,9 @@ class PipelineRunner:
                     self._status["message"] = "Starting Vision Pipeline..."
 
                 self._append_log("Executing vision detection & OCR pipeline...", "VISION")
-                vision_args = ["process_vision", "--save-crops", "--include-needs-review", "--reprocess-failed"]
+                vision_args = ["process_vision", "--save-crops", "--reprocess-failed"]
+                if not light:
+                    vision_args.append("--include-needs-review")
                 if batch_id:
                     vision_args.append(f"--batch={batch_id}")
 
@@ -216,14 +258,24 @@ class PipelineRunner:
                 self._append_log("Starting unified shift synchronization (active queue + shift archive)...", "SYNC")
                 try:
                     from core.services.order_sync import OrderSyncService
-                    sync_svc = OrderSyncService()
-                    res = sync_svc.sync_shift_scoped(force=True)
+                    from core.services.itms_web_client import background_sync_clients, get_web_client
+                    with self._lock:
+                        uid = self._status.get("user_id")
+                    user = None
+                    if uid:
+                        from django.contrib.auth.models import User
+                        user = User.objects.filter(pk=uid).first()
+                    # The person who pressed sync uses their own ITMS session; otherwise every account.
+                    clients = [get_web_client(user=user)] if user is not None else background_sync_clients()
+                    res = {"message": "No connected ITMS account to sync with."}
+                    for client in clients:
+                        res = OrderSyncService(client=client).sync_shift_scoped(force=True)
                     self._append_log(res.get("message", "Shift synchronization complete."), "SUCCESS")
                 except Exception as sync_err:
                     self._append_log(f"Live sync note ({sync_err}), checking local orders...", "WARNING")
 
             with self._lock:
-                self._status["running"] = False
+                self._status["running"] = bool(self._pending)   # a queued job follows at once
                 self._status["stage"] = "COMPLETED"
                 self._status["progress_pct"] = 100
                 self._status["message"] = f"{task_type.replace('_', ' ').title()} finished successfully."
@@ -235,7 +287,7 @@ class PipelineRunner:
         except Exception as exc:
             logger.error("Pipeline runner error: %s", exc, exc_info=True)
             with self._lock:
-                self._status["running"] = False
+                self._status["running"] = bool(self._pending)   # a queued job follows at once
                 self._status["stage"] = "FAILED"
                 self._status["progress_pct"] = 100
                 self._status["message"] = f"Error: {exc}"

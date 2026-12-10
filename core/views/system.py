@@ -91,6 +91,14 @@ def api_run_pipeline(request: HttpRequest) -> JsonResponse:
     if task_type not in ("full_pipeline", "vision", "matcher"):
         task_type = "full_pipeline"
 
+    if batch_id:
+        # A batch is read now or right after the current job (never refused because the reader is busy).
+        outcome = pipeline_runner.request_batch(batch_id, task_type, light=False)
+        return JsonResponse({
+            "success": True, "queued": outcome == "queued",
+            "message": (f"Started {task_type.replace('_', ' ')} in background." if outcome == "started"
+                        else "Queued: the plate reader will read this batch right after the current one."),
+        })
     started = pipeline_runner.start_pipeline(task_type, batch_id=batch_id)
     if not started:
         return JsonResponse({
@@ -104,14 +112,42 @@ def api_run_pipeline(request: HttpRequest) -> JsonResponse:
     })
 
 
+def _pipeline_status_for(request: HttpRequest) -> dict:
+    """The reader's status as this person may see it: logs, messages and batch IDs only for a batch
+    they can see (their account and bond); otherwise just that the reader is busy with another batch."""
+    status = pipeline_runner.get_status()
+    user = request.user
+    job_batch = status.get("batch_id")
+    visible = bool(getattr(user, "is_superuser", False))
+    if not visible and job_batch:
+        try:
+            from core.models import IngestionBatch
+            from core.services import bond_service
+            qs = IngestionBatch.objects.filter(batch_id=job_batch)   # account-scoped manager
+            allowed = bond_service.get_user_allowed_bond_codes(user)
+            if allowed is not None:
+                qs = qs.filter(facility_code__in=list(allowed))
+            visible = qs.exists()
+        except Exception:
+            visible = False
+    if not visible and status.get("running"):
+        status.update({"batch_id": None, "logs": [], "message": "Reading another batch...", "other_batch": True})
+    elif not visible:
+        status.update({"batch_id": None, "logs": []})
+    status.pop("user_id", None)
+    wanted = (request.GET.get("batch_id") or "").strip()
+    if wanted:
+        status["batch_waiting"] = pipeline_runner.is_waiting(wanted)
+    return status
+
+
 @require_GET
 def api_pipeline_status(request: HttpRequest) -> JsonResponse:
     """Returns current execution progress, stage, and recent logs from background runner."""
     if not (request.user and getattr(request.user, "is_authenticated", False)):
         return JsonResponse({"success": False, "error": "Authentication required.", "code": "AUTHENTICATION_REQUIRED"}, status=401)
 
-    status = pipeline_runner.get_status()
-    return JsonResponse(status)
+    return JsonResponse(_pipeline_status_for(request))
 
 
 @require_GET
@@ -127,7 +163,7 @@ def api_stream_events(request: HttpRequest) -> HttpResponse:
         # after 15 s at most. The browser reconnects (retry) or falls back to polling.
         yield "retry: 3000\n\n"
         for _ in range(15):
-            status_data = pipeline_runner.get_status()
+            status_data = _pipeline_status_for(request)
             payload = {
                 "timestamp": timezone.now().isoformat(),
                 "pipeline": status_data,

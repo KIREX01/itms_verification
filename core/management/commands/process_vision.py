@@ -30,7 +30,7 @@ import cv2
 from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 
 from core.models import EvidenceImage, IngestionBatch
@@ -200,7 +200,10 @@ class Command(BaseCommand):
 
         # If user passed --reprocess-failed, reset retry_count on all FAILED images
         if options["reprocess_failed"]:
-            failed_reset = EvidenceImage.objects.filter(status=EvidenceImage.Status.FAILED).update(retry_count=0)
+            failed_qs = EvidenceImage.objects.filter(status=EvidenceImage.Status.FAILED)
+            if batch_obj:
+                failed_qs = failed_qs.filter(batch=batch_obj)   # only the batch being read
+            failed_reset = failed_qs.update(retry_count=0)
             if failed_reset:
                 self.stdout.write(f"Reset retry budget for {failed_reset} FAILED image(s).")
 
@@ -294,10 +297,16 @@ class Command(BaseCommand):
                     skipped += 1
                     continue
 
+                # Claim the photo in one step: if another reader (a photo replacement, another run)
+                # took it meanwhile, leave it to them instead of reading it twice.
+                claimed = EvidenceImage.objects.filter(pk=image.pk, status=image.status).update(
+                    status=EvidenceImage.Status.PROCESSING, retry_count=F("retry_count") + 1, error_message="")
+                if not claimed:
+                    skipped += 1
+                    continue
                 image.status = EvidenceImage.Status.PROCESSING
                 image.retry_count += 1
                 image.error_message = ""
-                image.save(update_fields=["status", "retry_count", "error_message"])
 
                 abs_path = str(vault_service.resolve_vault_path(image.vault_file))
                 try:

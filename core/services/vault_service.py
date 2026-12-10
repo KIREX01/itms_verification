@@ -72,6 +72,19 @@ def _resolve_batch_label(source_label: str, user: Optional[Any], fallback_id: st
     return label or fallback_id
 
 
+
+def _bump_batch(batch: "IngestionBatch", field: str, save: bool) -> None:
+    """Counts one more file (and one more `field`) on a batch. Saved counts are incremented in the
+    database itself, so photos arriving at the same moment never overwrite each other's count."""
+    if not save:
+        batch.total_files += 1
+        setattr(batch, field, getattr(batch, field) + 1)
+        return
+    from django.db.models import F
+    IngestionBatch.all_accounts.filter(pk=batch.pk).update(total_files=F("total_files") + 1,
+                                                           **{field: F(field) + 1})
+    batch.refresh_from_db(fields=["total_files", field])
+
 def create_ingestion_batch(
     source_type: str = IngestionBatch.SourceType.CLI,
     source_label: str = "",
@@ -444,30 +457,21 @@ def ingest_from_disk(
     suffix = path.suffix.lower()
     if suffix not in VALID_EXTENSIONS:
         if batch:
-            batch.total_files += 1
-            batch.failed_count += 1
-            if update_batch:
-                batch.save(update_fields=["total_files", "failed_count"])
+            _bump_batch(batch, "failed_count", update_batch)
         return None, "INVALID_EXT"
 
     try:
         file_hash = hash_file_path(path)
     except OSError:
         if batch:
-            batch.total_files += 1
-            batch.failed_count += 1
-            if update_batch:
-                batch.save(update_fields=["total_files", "failed_count"])
+            _bump_batch(batch, "failed_count", update_batch)
         return None, "READ_ERROR"
 
     # Deduplication check
     existing = EvidenceImage.objects.filter(file_hash=file_hash).first()
     if existing:
         if batch:
-            batch.total_files += 1
-            batch.duplicate_count += 1
-            if update_batch:
-                batch.save(update_fields=["total_files", "duplicate_count"])
+            _bump_batch(batch, "duplicate_count", update_batch)
         if orientation_override and existing.orientation == EvidenceImage.Orientation.UNKNOWN:
             clean_orient = orientation_override.upper()
             if clean_orient in (EvidenceImage.Orientation.FRONT, EvidenceImage.Orientation.REAR):
@@ -498,10 +502,7 @@ def ingest_from_disk(
     if existing_final:
         vault_abs_path.unlink(missing_ok=True)
         if batch:
-            batch.total_files += 1
-            batch.duplicate_count += 1
-            if update_batch:
-                batch.save(update_fields=["total_files", "duplicate_count"])
+            _bump_batch(batch, "duplicate_count", update_batch)
         if orientation_override and existing_final.orientation == EvidenceImage.Orientation.UNKNOWN:
             clean_orient = orientation_override.upper()
             if clean_orient in (EvidenceImage.Orientation.FRONT, EvidenceImage.Orientation.REAR):
@@ -558,17 +559,11 @@ def ingest_from_disk(
                 pass
         existing_dup = EvidenceImage.objects.filter(file_hash=final_file_hash).first()
         if batch:
-            batch.total_files += 1
-            batch.duplicate_count += 1
-            if update_batch:
-                batch.save(update_fields=["total_files", "duplicate_count"])
+            _bump_batch(batch, "duplicate_count", update_batch)
         return existing_dup, "DUPLICATE_SKIPPED"
 
     if batch:
-        batch.total_files += 1
-        batch.ingested_count += 1
-        if update_batch:
-            batch.save(update_fields=["total_files", "ingested_count"])
+        _bump_batch(batch, "ingested_count", update_batch)
 
     return image, "INGESTED"
 
@@ -588,29 +583,20 @@ def ingest_uploaded_file(
     suffix = Path(name).suffix.lower()
     if suffix not in VALID_EXTENSIONS:
         if batch:
-            batch.total_files += 1
-            batch.failed_count += 1
-            if update_batch:
-                batch.save(update_fields=["total_files", "failed_count"])
+            _bump_batch(batch, "failed_count", update_batch)
         return None, "INVALID_EXT"
 
     try:
         file_hash = hash_stream(uploaded_file)
     except Exception:
         if batch:
-            batch.total_files += 1
-            batch.failed_count += 1
-            if update_batch:
-                batch.save(update_fields=["total_files", "failed_count"])
+            _bump_batch(batch, "failed_count", update_batch)
         return None, "READ_ERROR"
 
     existing = EvidenceImage.objects.filter(file_hash=file_hash).first()
     if existing:
         if batch:
-            batch.total_files += 1
-            batch.duplicate_count += 1
-            if update_batch:
-                batch.save(update_fields=["total_files", "duplicate_count"])
+            _bump_batch(batch, "duplicate_count", update_batch)
         if orientation_override and existing.orientation == EvidenceImage.Orientation.UNKNOWN:
             clean_orient = orientation_override.upper()
             if clean_orient in (EvidenceImage.Orientation.FRONT, EvidenceImage.Orientation.REAR):
@@ -644,10 +630,7 @@ def ingest_uploaded_file(
     if existing_final:
         vault_abs_path.unlink(missing_ok=True)
         if batch:
-            batch.total_files += 1
-            batch.duplicate_count += 1
-            if update_batch:
-                batch.save(update_fields=["total_files", "duplicate_count"])
+            _bump_batch(batch, "duplicate_count", update_batch)
         if orientation_override and existing_final.orientation == EvidenceImage.Orientation.UNKNOWN:
             clean_orient = orientation_override.upper()
             if clean_orient in (EvidenceImage.Orientation.FRONT, EvidenceImage.Orientation.REAR):
@@ -705,17 +688,11 @@ def ingest_uploaded_file(
                 pass
         existing_dup = EvidenceImage.objects.filter(file_hash=final_file_hash).first()
         if batch:
-            batch.total_files += 1
-            batch.duplicate_count += 1
-            if update_batch:
-                batch.save(update_fields=["total_files", "duplicate_count"])
+            _bump_batch(batch, "duplicate_count", update_batch)
         return existing_dup, "DUPLICATE_SKIPPED"
 
     if batch:
-        batch.total_files += 1
-        batch.ingested_count += 1
-        if update_batch:
-            batch.save(update_fields=["total_files", "ingested_count"])
+        _bump_batch(batch, "ingested_count", update_batch)
 
     return image, "INGESTED"
 
@@ -895,6 +872,9 @@ def link_or_create_conveyor_pair(
             verification_status=VehicleInstallationPair.VerificationStatus.INCOMPLETE,
             matched_via=VehicleInstallationPair.MatchedVia.MOBILE_CONVEYOR,
             account_email=curr_acc,
+            # The person who captured it always sees it (even before their ITMS account is known).
+            operator_id=getattr(batch, "operator_id", None),
+            **({"facility_code": batch.facility_code} if getattr(batch, "facility_code", "") else {}),
             operator_note=f"Mobile On-Conveyor (Bike #{sequence_num} | bike_id:{clean_id})",
         )
 
@@ -972,10 +952,11 @@ def process_single_image_vision(image: EvidenceImage, save_crops: bool = False) 
         raw_img = preprocess.load_image(str(abs_path))
         pre = preprocess.preprocess_pipeline(raw_img)
 
-        det = detector.detect_plate(pre)
-        crop = detector.crop_raw_detection(raw_img, pre, det) if det else None
-
-        ocr_res = ocr_engine.read_plate_text(crop) if crop is not None else None
+        from core.vision import INFERENCE_LOCK
+        with INFERENCE_LOCK:
+            det = detector.detect_plate(pre)
+            crop = detector.crop_raw_detection(raw_img, pre, det) if det else None
+            ocr_res = ocr_engine.read_plate_text(crop) if crop is not None else None
         raw_plate = ocr_res.text if ocr_res else ""
         conf = ocr_res.confidence if ocr_res else 0.0
 
@@ -1022,6 +1003,25 @@ def process_single_image_vision(image: EvidenceImage, save_crops: bool = False) 
         return {"success": False, "error": str(exc)}
 
 
+import threading as _threading
+
+# Photos from one phone (or two tabs) can arrive at the same moment. Finding-or-creating a batch and
+# a conveyor pair are check-then-create steps, so they run one at a time in this process (the web
+# server is one process) to never make two "#1" batches or two half-pairs for the same bike.
+_BATCH_LOCK = _threading.RLock()
+_PAIR_LOCK = _threading.RLock()
+
+
+def _one_at_a_time(fn, lock):
+    import functools
+
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        with lock:
+            return fn(*args, **kwargs)
+    return run
+
+
 def _writers_see_every_account() -> None:
     """Ingestion and pairing write records with globally unique keys (file hash, batch id, one pair per
     photo): they must see every account's rows even when an upload request starts them."""
@@ -1029,6 +1029,9 @@ def _writers_see_every_account() -> None:
     for _name in ("create_ingestion_batch", "ingest_from_disk", "ingest_uploaded_file", "get_or_create_mobile_batch",
                   "get_or_create_uturn_batch", "link_or_create_conveyor_pair", "process_single_image_vision"):
         globals()[_name] = system_task(globals()[_name])
+    for _name in ("get_or_create_mobile_batch", "get_or_create_uturn_batch"):
+        globals()[_name] = _one_at_a_time(globals()[_name], _BATCH_LOCK)
+    globals()["link_or_create_conveyor_pair"] = _one_at_a_time(globals()["link_or_create_conveyor_pair"], _PAIR_LOCK)
 
 
 _writers_see_every_account()

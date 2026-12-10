@@ -31,8 +31,9 @@ class WebUploadAndSettingsTestCase(TestCase):
         file_obj.seek(0)
         return SimpleUploadedFile(name, file_obj.read(), content_type="image/jpeg")
 
+    @patch("core.services.pipeline_runner.runner.request_batch", return_value="started")
     @patch("core.services.vault_service.process_single_image_vision")
-    def test_upload_photos_view_runs_vision_and_pairs_complete(self, mock_vision):
+    def test_upload_photos_view_runs_vision_and_pairs_complete(self, mock_vision, mock_queue):
         # Create a pending order awaiting fitment
         order = InstallationOrder.objects.create(
             order_number="ORD-UPLOAD-01",
@@ -73,8 +74,17 @@ class WebUploadAndSettingsTestCase(TestCase):
         self.assertEqual(data.get("rear_count"), 1)
         self.assertTrue(data.get("is_symmetric"))
 
-        # Verify vision processing was invoked for both photos
-        self.assertEqual(mock_vision.call_count, 2)
+        # Plates are no longer read while the browser waits: the batch is queued for the reader.
+        self.assertEqual(mock_vision.call_count, 0)
+        batch_id = mock_queue.call_args.args[0]
+        mock_queue.assert_called_once_with(batch_id, "full_pipeline", light=False)
+
+        # What the queued reader then does: read both photos, pair them, match the order.
+        from core.matcher import association, order_matcher
+        for img in EvidenceImage.objects.filter(batch__batch_id=batch_id):
+            mock_vision_impl(img)
+        association.run_association(batch_id=batch_id)
+        order_matcher.match_all_pending_pairs()
 
         # Verify pair was created and is complete
         pair = VehicleInstallationPair.objects.filter(registration_number_detected="UMA 888X").first()

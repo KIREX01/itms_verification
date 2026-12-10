@@ -90,12 +90,14 @@ def upload_photos_view(request: HttpRequest) -> HttpResponse:
                 "vault_file": img.vault_file if img else None,
             })
 
-        # Run vision pipeline on each newly ingested photo for ALPR plate detection
-        for new_img in new_images:
+        # Plates are read by the background reader (this request no longer holds a server thread
+        # for minutes while it reads each photo).
+        if new_images:
             try:
-                vault_service.process_single_image_vision(new_img)
+                from core.services.pipeline_runner import runner as pipeline_runner
+                pipeline_runner.request_batch(batch.batch_id, "full_pipeline", light=False)
             except Exception as ve:
-                logger.warning("Vision processing warning for uploaded image %s: %s", new_img.id, ve)
+                logger.warning("Could not queue plate reading for batch %s: %s", batch.batch_id, ve)
 
         # Aggregate batch counts in a single update instead of per-image saves
         batch.total_files = len(results)

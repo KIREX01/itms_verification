@@ -371,14 +371,23 @@ function rvShowPhoto(side, img) {
     const box = el ? el.closest(".rv-photo-view") : null;
     if (!el) return;
     if (img && (img.preview_url || img.thumb_url || img.url)) {
-        el.style.opacity = "1";
-        el.src = img.preview_url || img.thumb_url || img.url;
+        const src = img.preview_url || img.thumb_url || img.url;
         el.dataset.fullUrl = img.url || "";
+        delete el.dataset.triedFull;
+        if (el.getAttribute("src") !== src) {
+            // Hide the last pair's photo until this one arrives: on a slow connection the old car
+            // must not sit under the new plate.
+            el.style.visibility = "hidden";
+            el.onload = () => { el.style.visibility = ""; };
+            el.src = src;
+        }
+        el.style.opacity = "1";
         el.style.display = "block";
         if (ph) ph.style.display = "none";
         if (box) { box.classList.remove("is-missing"); box.closest(".rv-photo").classList.remove("is-missing"); }
     } else {
         el.src = "";
+        el.style.visibility = "";
         el.dataset.fullUrl = "";
         el.style.opacity = "1";
         el.style.display = "none";
@@ -561,9 +570,16 @@ async function selectPair(pairId, opts = {}) {
 function handlePhotoError(type) {
     const img = document.getElementById(`qimg-${type}`);
     const ph = document.getElementById(`q${type}-placeholder`);
+    // The preview failed (not made yet, or archived): try the original once before giving up.
+    if (img && img.dataset.fullUrl && !img.dataset.triedFull && img.getAttribute("src") !== img.dataset.fullUrl) {
+        img.dataset.triedFull = "1";
+        img.src = img.dataset.fullUrl;
+        return;
+    }
     if (img) {
         img.style.display = "none";
         img.style.opacity = "1";
+        img.style.visibility = "";
     }
     if (ph) ph.style.display = "flex";
 }

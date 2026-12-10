@@ -366,6 +366,19 @@ function previewUnavailableFallback(img) {
         '<span class="sub">Use the link below</span></div>';
 }
 
+/** A small preview failed to load (not made yet, or archived): try the original once, then "missing". */
+function photoPreviewFallback(img) {
+    if (!img) return;
+    const full = img.dataset ? img.dataset.fullUrl : "";
+    if (full && !img.dataset.triedFull) {
+        img.dataset.triedFull = "1";
+        img.src = full;
+        return;
+    }
+    photoMissingFallback(img);
+}
+
 window.photoMissingFallback = photoMissingFallback;
+window.photoPreviewFallback = photoPreviewFallback;
 window.previewUnavailableFallback = previewUnavailableFallback;
 

@@ -490,6 +490,8 @@ def api_batch_candidates(request: HttpRequest, batch_id: str) -> JsonResponse:
             pair_map[p.rear_image_id] = p.id
 
     candidates = []
+    made_here = 0   # previews made inside this request (each takes a moment): a few, the rest in the background
+    late = []
     for img in qs:
         is_assigned = (img.id in pair_map)
         if unassigned_only and is_assigned:
@@ -500,10 +502,14 @@ def api_batch_candidates(request: HttpRequest, batch_id: str) -> JsonResponse:
 
         # Ensure high-fidelity preview and thumbnail exist
         if not img.preview_file or not img.thumbnail_file:
-            try:
-                vault_service.ensure_image_thumbnails(img)
-            except Exception:
-                pass
+            if made_here < 6:
+                made_here += 1
+                try:
+                    vault_service.ensure_image_thumbnails(img)
+                except Exception:
+                    pass
+            else:
+                late.append(img.pk)
 
         thumb_p = str(img.thumbnail_file or "").replace("\\", "/").strip().lstrip("/")
         thumb_url = (f"/{thumb_p}" if thumb_p.startswith("media/") else f"/media/{thumb_p}") if thumb_p else img_url
@@ -523,12 +529,34 @@ def api_batch_candidates(request: HttpRequest, batch_id: str) -> JsonResponse:
             "current_pair_id": pair_map.get(img.id),
         })
 
+    if late:
+        _make_previews_later(late)
+
     return JsonResponse({
         "success": True,
         "batch_id": batch.batch_id,
         "candidates": candidates,
         "count": len(candidates),
     })
+
+
+def _make_previews_later(image_ids) -> None:
+    """Makes missing previews off the request thread; the next look at the list gets the small files."""
+    import threading
+
+    from core.services import bond_scope
+
+    def run():
+        from django.db import close_old_connections
+        try:
+            for img in EvidenceImage.objects.filter(pk__in=list(image_ids)):
+                try:
+                    vault_service.ensure_image_thumbnails(img)
+                except Exception as exc:
+                    logger.debug("Preview not made for %s: %s", img.pk, exc)
+        finally:
+            close_old_connections()
+    threading.Thread(target=bond_scope.carry(run), daemon=True, name="CLOSE-Previews").start()
 
 
 @require_POST

@@ -212,6 +212,12 @@ function toggleInCardZoom(imageId, event) {
     const wrap = document.getElementById(`photo-wrap-${imageId}`);
     if (!wrap) return;
     const isMagnified = wrap.classList.toggle("is-magnified");
+    // The grid shows the small preview; zooming in loads the original for the detail.
+    const photo = wrap.querySelector("img.bt-img");
+    if (isMagnified && photo && photo.dataset.fullUrl && !photo.dataset.triedFull) {
+        photo.dataset.triedFull = "1";
+        photo.src = photo.dataset.fullUrl;
+    }
     const btn = document.getElementById(`photo-zoom-btn-${imageId}`);
     if (btn) {
         btn.innerHTML = `${icon("zoom")}<span>${isMagnified ? "Zoom out" : "Zoom in"}</span>`;
@@ -423,7 +429,7 @@ function renderFullScaleBatchPhotos(batchId, images) {
                 return `
                     <figure class="bt-photo" id="photo-card-${imgId}">
                         <div class="bt-frame" id="photo-wrap-${imgId}">
-                            <div class="bt-scroll"><img class="bt-img" src="${escapeHtml(img.url)}" alt="${escapeHtml(side)} photo ${escapeHtml(img.file_name)}" loading="lazy" onerror="photoMissingFallback(this)"></div>
+                            <div class="bt-scroll"><img class="bt-img" src="${escapeHtml(img.preview_url || img.url)}" data-full-url="${escapeHtml(img.url || "")}" alt="${escapeHtml(side)} photo ${escapeHtml(img.file_name)}" loading="lazy" decoding="async" onerror="photoPreviewFallback(this)"></div>
                             <span class="bt-side">${escapeHtml(side)}</span>
                             <div class="bt-tools">
                                 <button type="button" class="bt-tool" id="photo-zoom-btn-${imgId}" onclick="toggleInCardZoom('${imgId}', event)" aria-pressed="false" title="Zoom in on this photo">

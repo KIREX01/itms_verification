@@ -701,7 +701,9 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
 
             if not target_order:
                 try:
-                    outcome = order_matcher.find_best_match(clean_val)
+                    from core.services.vault_service import _resolve_batch_email
+                    outcome = order_matcher.find_best_match(
+                        clean_val, account_email=_resolve_batch_email("", request.user) or None)
                     if outcome and outcome.order and outcome.score >= 85:
                         target_order = outcome.order
                 except Exception as match_err:
@@ -919,9 +921,9 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
             match_pair_to_order(pair)
             if not pair.order:
                 clean_reg = "".join(c for c in pair.registration_number_detected.upper() if c.isalnum())
-                from core.matcher.order_matcher import get_pending_orders_queryset
+                from core.matcher.order_matcher import _resolve_pair_account_email, get_pending_orders_queryset
                 found_order = (
-                    get_pending_orders_queryset()
+                    get_pending_orders_queryset(account_email=_resolve_pair_account_email(pair) or None)
                     .filter(registration_number__iexact=clean_reg)
                     .first()
                 )

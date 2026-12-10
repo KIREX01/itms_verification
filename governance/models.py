@@ -189,6 +189,23 @@ class FeatureFlag(models.Model):
         return f"{self.key} [{scope}] = {self.value!r}"
 
 
+class FeatureUsageDay(models.Model):
+    """How often a feature flag was checked on one day (counted in memory, written about once a minute).
+    Lets Backoffice show flags nobody has checked for 90 days, so they can be removed."""
+
+    key = models.CharField(max_length=100)
+    day = models.DateField()
+    checks = models.PositiveIntegerField(default=0)
+    last_checked_at = models.DateTimeField()
+
+    class Meta:
+        unique_together = ("key", "day")
+        ordering = ["-day", "key"]
+
+    def __str__(self) -> str:
+        return f"{self.key} {self.day}: {self.checks}"
+
+
 class AdminAuditLog(models.Model):
     """Append-only record of every administrative / governance change."""
 

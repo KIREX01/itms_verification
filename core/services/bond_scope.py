@@ -87,7 +87,10 @@ class BondScopedManager(models.Manager.from_queryset(BondScopedQuerySet)):
     def get_queryset(self):
         qs = super().get_queryset()
         code = current_bond()
-        return qs.filter(facility_code=code) if code else qs
+        if not code:
+            return qs
+        from governance.services.flags import feature_on
+        return qs.filter(facility_code=code) if feature_on("feature.bond_stock_scoping") else qs
 
 
 UNSCOPED_PATH_PREFIXES = ("/admin/", "/backoffice/", "/static/", "/media/")

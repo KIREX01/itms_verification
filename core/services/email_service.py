@@ -14,7 +14,7 @@ import logging
 import os
 import re
 import secrets
-from typing import Tuple
+from typing import Any, Dict, Tuple
 
 import requests
 from django.conf import settings
@@ -63,6 +63,88 @@ def get_resend_from_email() -> str:
 # -----------------------------------------------------------------------------
 # Modular Clean White Email Components
 # -----------------------------------------------------------------------------
+
+RESEND_URL = "https://api.resend.com/emails"
+_RETRY_DELAYS_MINUTES = (1, 5, 15, 30, 60, 120, 240, 480)   # then give up (about 16 hours)
+
+
+def _send_via_resend(payload: Dict[str, Any], timeout: float = 10, retry: bool = False,
+                     kind: str = "") -> Tuple[bool, str]:
+    """Sends one email through Resend behind the "email" circuit breaker.
+
+    Returns (sent, detail). If Resend is down (network error, 429/5xx, or breaker open) and
+    `retry` is set, the email is queued in EmailOutbox and sent later by the background sender."""
+    from core.services import circuit_breaker
+
+    breaker = circuit_breaker.get("email")
+    if not breaker.allow():
+        return _queue_or_fail(payload, retry, kind, breaker.message())
+    try:
+        resp = requests.post(
+            RESEND_URL, json=payload, timeout=timeout,
+            headers={"Authorization": f"Bearer {get_resend_api_key()}", "Content-Type": "application/json"},
+        )
+    except requests.RequestException as exc:
+        breaker.record_failure(exc)
+        logger.warning("Resend unreachable (%s): %s", kind or "email", exc)
+        return _queue_or_fail(payload, retry, kind, f"Network error sending email: {exc}")
+    if resp.status_code in circuit_breaker.OUTAGE_STATUS_CODES:
+        breaker.record_failure(f"HTTP {resp.status_code}")
+        return _queue_or_fail(payload, retry, kind, f"Email service busy (HTTP {resp.status_code}).")
+    breaker.record_success()   # Resend answered, even if it refused this email
+    if resp.status_code in (200, 201):
+        try:
+            return True, str((resp.json() or {}).get("id", ""))
+        except ValueError:
+            return True, ""
+    logger.error("Resend refused %s (%s): %s", kind or "email", resp.status_code, resp.text[:300])
+    return False, f"Could not send email: {resp.text[:300]}"
+
+
+def _queue_or_fail(payload: Dict[str, Any], retry: bool, kind: str, error: str) -> Tuple[bool, str]:
+    if not retry:
+        return False, error
+    try:
+        from core.models import EmailOutbox
+        EmailOutbox.objects.create(kind=kind[:40], payload=payload, last_error=error[:300])
+        return False, f"{error} The email is queued and will be sent automatically."
+    except Exception as exc:  # never break the caller's flow over the queue
+        logger.warning("Could not queue %s email: %s", kind or "an", exc)
+        return False, error
+
+
+def flush_email_outbox(limit: int = 20) -> Dict[str, int]:
+    """Sends queued emails that are due. Called by the background sender; safe to call any time."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from core.models import EmailOutbox
+    from core.services import circuit_breaker
+
+    out = {"sent": 0, "waiting": 0, "gave_up": 0}
+    if not get_resend_api_key() or circuit_breaker.get("email").is_open():
+        return out
+    now = timezone.now()
+    for row in EmailOutbox.objects.filter(status=EmailOutbox.Status.PENDING, next_attempt_at__lte=now)[:limit]:
+        ok, detail = _send_via_resend(row.payload, retry=False, kind=row.kind)
+        row.attempts += 1
+        if ok:
+            row.status, row.sent_at, row.last_error = EmailOutbox.Status.SENT, timezone.now(), ""
+            out["sent"] += 1
+        elif row.attempts >= len(_RETRY_DELAYS_MINUTES):
+            row.status, row.last_error = EmailOutbox.Status.FAILED, detail[:300]
+            out["gave_up"] += 1
+            logger.error("Gave up on queued %s email #%s after %d tries: %s", row.kind, row.pk, row.attempts, detail)
+        else:
+            row.last_error = detail[:300]
+            row.next_attempt_at = now + timedelta(minutes=_RETRY_DELAYS_MINUTES[row.attempts - 1])
+            out["waiting"] += 1
+        row.save(update_fields=["attempts", "status", "sent_at", "last_error", "next_attempt_at"])
+        if circuit_breaker.get("email").is_open():
+            break   # Resend went down again: stop here, the rest wait
+    return out
+
 
 def _render_accent_line(height: int = 3, color: str = "#0f172a") -> str:
     """Renders a clean, subtle top accent bar."""
@@ -273,31 +355,11 @@ def send_2fa_verification_code(
         "text": text_content,
     }
 
-    try:
-        response = requests.post(
-            "https://api.resend.com/emails",
-            json=payload,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            timeout=10,
-        )
-        if response.status_code in (200, 201):
-            res_data = response.json()
-            email_id = res_data.get("id", "")
-            safe_to = _sanitize_log_str(to_email)
-            safe_id = _sanitize_log_str(email_id)
-            logger.info("2FA code sent via Resend to %s (id: %s)", safe_to, safe_id)
-            return True, "Verification code sent to your email."
-        else:
-            err_detail = response.text
-            safe_status = _sanitize_log_str(str(response.status_code))
-            logger.error("Resend API error (%s): %s", safe_status, err_detail)
-            return False, f"Could not send email: {err_detail}"
-    except Exception as exc:
-        logger.exception("Failed to connect to Resend API")
-        return False, f"Network error sending verification email: {exc}"
+    ok, detail = _send_via_resend(payload, timeout=10, kind="2fa_code")
+    if ok:
+        logger.info("2FA code sent via Resend to %s (id: %s)", _sanitize_log_str(to_email), _sanitize_log_str(detail))
+        return True, "Verification code sent to your email."
+    return False, detail
 
 
 # -----------------------------------------------------------------------------
@@ -584,26 +646,11 @@ def send_stock_reconciliation_report_email(
         "text": text_content,
     }
 
-    try:
-        response = requests.post(
-            "https://api.resend.com/emails",
-            json=payload,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            timeout=15,
-        )
-        if response.status_code in (200, 201):
-            logger.info("Stock reconciliation report emailed to %s", clean_recipients)
-            return True, f"Report sent to {len(clean_recipients)} recipient(s).", clean_recipients
-        else:
-            err = response.text
-            logger.error("Resend email error (%s): %s", response.status_code, err)
-            return False, f"Resend API error: {err}", clean_recipients
-    except Exception as exc:
-        logger.exception("Failed to dispatch stock report email")
-        return False, f"Network error sending report: {exc}", clean_recipients
+    ok, detail = _send_via_resend(payload, timeout=15, retry=True, kind="stock_report")
+    if ok:
+        logger.info("Stock reconciliation report emailed to %s", clean_recipients)
+        return True, f"Report sent to {len(clean_recipients)} recipient(s).", clean_recipients
+    return False, detail, clean_recipients
 
 
 # -----------------------------------------------------------------------------
@@ -757,23 +804,14 @@ def send_access_request_admin_alert(
 </body>
 </html>"""
 
-    try:
-        resp = requests.post(
-            "https://api.resend.com/emails",
-            json={
-                "from": from_email,
-                "to": clean_admins,
-                "subject": f"Copilot: Access Request from {requester_email}",
-                "html": html_content,
-                "text": text_content,
-            },
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            timeout=10,
-        )
-        return resp.status_code in (200, 201), "Admin alert sent."
-    except Exception as exc:
-        logger.warning("Failed sending admin access alert: %s", exc)
-        return False, str(exc)
+    ok, detail = _send_via_resend({
+        "from": from_email,
+        "to": clean_admins,
+        "subject": f"Copilot: Access Request from {requester_email}",
+        "html": html_content,
+        "text": text_content,
+    }, retry=True, kind="access_request_alert")
+    return ok, ("Admin alert sent." if ok else detail)
 
 
 # -----------------------------------------------------------------------------
@@ -907,27 +945,19 @@ def send_access_activated_email(
 </body>
 </html>"""
 
-    try:
-        resp = requests.post(
-            "https://api.resend.com/emails",
-            json={
-                "from": from_email,
-                "to": [to_email],
-                "subject": f"Copilot: {heading}",
-                "html": html_content,
-                "text": text_content,
-            },
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            timeout=10,
-        )
-        return resp.status_code in (200, 201), "Email sent."
-    except Exception as exc:
-        logger.warning("Failed sending activation/invitation email: %s", exc)
-        return False, str(exc)
+    ok, detail = _send_via_resend({
+        "from": from_email,
+        "to": [to_email],
+        "subject": f"Copilot: {heading}",
+        "html": html_content,
+        "text": text_content,
+    }, retry=True, kind="invitation")
+    return ok, ("Email sent." if ok else detail)
 
 
 def _simple_email(to_email: str, subject: str, heading: str, lines_html: str, text: str,
-                  code: str = "", button_url: str = "", button_label: str = "Open CLOSE Copilot") -> Tuple[bool, str]:
+                  code: str = "", button_url: str = "", button_label: str = "Open CLOSE Copilot",
+                  kind: str = "notice") -> Tuple[bool, str]:
     """A short branded email (logo, heading, a few lines, optional code box and button)."""
     from html import escape
 
@@ -955,18 +985,14 @@ def _simple_email(to_email: str, subject: str, heading: str, lines_html: str, te
 {lines_html}{code_html}{button_html}
 <p style="font-size:11px; color:#94a3b8; text-align:center; margin:18px 0 0;">CLOSE Copilot · If you didn't ask for this, ignore this email.</p>
 </td></tr></table></td></tr></table></body></html>"""
-    try:
-        resp = requests.post(
-            "https://api.resend.com/emails",
-            json={"from": get_resend_from_email(), "to": [to_email], "subject": subject,
-                  "html": html_content, "text": text},
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            timeout=10,
-        )
-        return resp.status_code in (200, 201), "Email sent."
-    except Exception as exc:
-        logger.warning("Email to %s failed: %s", _sanitize_log_str(to_email), exc)
-        return False, str(exc)
+    ok, detail = _send_via_resend(
+        {"from": get_resend_from_email(), "to": [to_email], "subject": subject, "html": html_content, "text": text},
+        retry=not code,   # a code expires in minutes: never send it late
+        kind=kind,
+    )
+    if not ok:
+        logger.warning("Email to %s failed: %s", _sanitize_log_str(to_email), detail)
+    return ok, ("Email sent." if ok else detail)
 
 
 def send_device_code_email(to_email: str, code: str, name: str = "", device_label: str = "",
@@ -979,7 +1005,8 @@ def send_device_code_email(to_email: str, code: str, name: str = "", device_labe
              f'It works for {minutes} minutes.</p>')
     text = (f"Hi {name or 'there'},\n\nYour CLOSE Copilot device code: {code}\n"
             f"Enter it on the device to unlock it. It works for {minutes} minutes.\n")
-    return _simple_email(to_email, f"CLOSE Copilot device code: {code}", "Your device code", lines, text, code=code)
+    return _simple_email(to_email, f"CLOSE Copilot device code: {code}", "Your device code", lines, text, code=code,
+                         kind="device_code")
 
 
 def send_device_approved_email(to_email: str, name: str = "", device_label: str = "") -> Tuple[bool, str]:

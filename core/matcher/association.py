@@ -67,9 +67,13 @@ def _resolve_group(
     fronts = [img for img in images if img.orientation == EvidenceImage.Orientation.FRONT]
     rears = [img for img in images if img.orientation == EvidenceImage.Orientation.REAR]
 
-    from core.services.itms_web_client import get_current_itms_account
+    from core.services.itms_web_client import fallback_itms_account
     from core.matcher.order_matcher import match_pair_to_order
-    curr_acc = get_current_itms_account()
+    # Whose work this is: the photos' batch account (the operator who uploaded), never another
+    # operator's shared server session.
+    curr_acc = next((str(img.batch.account_email).strip() for img in images
+                     if getattr(img, "batch", None) and (img.batch.account_email or "").strip()), "")
+    curr_acc = curr_acc or fallback_itms_account()
 
     # Strictly never reuse or overwrite historical SUBMITTED pairs with new unsubmitted evidence
     pair = VehicleInstallationPair.objects.filter(

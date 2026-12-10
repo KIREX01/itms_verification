@@ -16,7 +16,7 @@ from governance.services import policy_sync
 
 def _client_transport(client: Client):
     """Routes the edge's HTTP POSTs to the central views through the Django test client."""
-    def _post(url, body, headers, timeout=15.0):
+    def _post(url, body, headers, timeout=15.0, **_kwargs):
         path = url.split("://", 1)[-1]
         path = path[path.index("/"):]
         extra = {f"HTTP_{k.upper().replace('-', '_')}": v for k, v in headers.items() if k != "Content-Type"}

@@ -1640,3 +1640,29 @@ class QualityFlag(models.Model):
     def __str__(self) -> str:
         return f"Flag #{self.pk} {self.target_type} {self.get_reason_code_display()} [{self.status}]"
 
+
+
+class EmailOutbox(models.Model):
+    """An email that couldn't be sent (Resend down or its circuit breaker open), retried later.
+    Only emails still useful later are queued (alerts, invitations, reports); sign-in and device
+    codes expire in minutes and are never queued."""
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Waiting to send"
+        SENT = "SENT", "Sent"
+        FAILED = "FAILED", "Gave up"
+
+    kind = models.CharField(max_length=40, blank=True)
+    payload = SealedJSONField(default=dict, help_text="Resend payload (recipients and content), encrypted at rest.")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_error = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    next_attempt_at = models.DateTimeField(default=timezone.now, db_index=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"Email #{self.pk} {self.kind} [{self.status}]"

@@ -72,6 +72,14 @@ class OfflineOutboxDaemon:
         from core.services import config_service
         from core.services.submission_lock import is_submission_active
 
+        try:  # queued emails (Resend was down): independent of the ITMS outbox below
+            from core.services.email_service import flush_email_outbox
+            emailed = flush_email_outbox()
+            if emailed["sent"] or emailed["gave_up"]:
+                logger.info("Email queue: sent %d, gave up %d.", emailed["sent"], emailed["gave_up"])
+        except Exception as exc:
+            logger.warning("Email queue flush failed: %s", exc)
+
         if not config_service.get_setting("outbox.enabled", True):
             return "off"
         if not config_service.is_itms_enabled():

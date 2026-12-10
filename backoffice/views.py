@@ -88,7 +88,12 @@ def _ctx(request, active, **extra):
     except Exception:
         open_flags = 0
     from governance.services.policy_sync import load_enrollment
+    try:
+        feature_photos = flags.feature_on("feature.backoffice_photos")
+    except Exception:
+        feature_photos = True
     base = {
+        "feature_photos": feature_photos,
         "managed_edge": _is_managed_edge(),
         "enrollment": load_enrollment() if _is_managed_edge() else {},
         "active": active,
@@ -476,6 +481,24 @@ def controls(request: HttpRequest) -> HttpResponse:
                          "title": request.POST.get("maintenance_title", "")}
                 switches.set_switch(key, value, actor=request.user, reason=reason, request=request, extra=extra)
                 messages.success(request, f"{switches.SWITCHES[key]['label']} is now {'ON' if value else 'OFF'}.")
+            elif action == "feature":
+                key = request.POST.get("key", "")
+                meta = flags.FEATURES.get(key)
+                if meta is None:
+                    raise ValueError("Unknown feature.")
+                bond = request.POST.get("bond", "").strip().upper()
+                if bond and not meta.get("per_bond"):
+                    raise ValueError("This feature can't be set per bond.")
+                if request.POST.get("value") == "clear":
+                    if not bond:
+                        raise ValueError("Choose the bond whose override to remove.")
+                    flags.clear_flag(key, bond, actor=request.user, reason=reason, request=request)
+                    messages.success(request, f"{meta['label']}: {bond} follows the global setting again.")
+                else:
+                    value = request.POST.get("value") == "on"
+                    flags.set_flag(key, value, actor=request.user, bond_code=bond, reason=reason, request=request)
+                    messages.success(request, f"{meta['label']} is now {'ON' if value else 'OFF'}"
+                                              f"{' for ' + bond if bond else ''}.")
             elif action == "policy":
                 key = request.POST.get("key", "")
                 if key not in EDITABLE_POLICY_FLAGS:
@@ -501,6 +524,7 @@ def controls(request: HttpRequest) -> HttpResponse:
     from core.services import config_service
     return render(request, "backoffice/controls.html", _ctx(
         request, "controls", switches=switches.all_switches(), policy=policy,
+        features=flags.feature_rows(), bond_codes=sorted(c for c in _bond_names() if c and not c.endswith("_STORAGE")),
         maintenance=config_service.get_maintenance_config(),
         flag_rows=FeatureFlag.objects.select_related("updated_by")[:100],
     ))
@@ -826,6 +850,10 @@ def _media_url(rel_path) -> str:
 def photos(request: HttpRequest) -> HttpResponse:
     from datetime import date as dt_date
 
+    if not flags.feature_on("feature.backoffice_photos"):
+        messages.error(request, "The photo browser is turned off (Controls > Features).")
+        return redirect("backoffice:controls")
+
     from core.models import EvidenceImage, IngestionBatch
 
     f = {k: (request.GET.get(k) or "").strip() for k in ("q", "account_email", "facility", "status", "orientation", "date")}
@@ -926,7 +954,27 @@ def services(request: HttpRequest) -> HttpResponse:
             return redirect("backoffice:services")
         kind = request.POST.get("kind")
         try:
-            if kind == "setting":
+            if kind == "breaker":
+                from core.services import circuit_breaker
+                name = request.POST.get("name", "")
+                if name not in circuit_breaker.REGISTRY:
+                    raise ValueError("Unknown connection.")
+                br, reason = circuit_breaker.get(name), request.POST.get("reason", "")
+                if request.POST.get("action") == "force_open":
+                    try:
+                        minutes = max(1, min(240, int(request.POST.get("minutes") or 30)))
+                    except ValueError:
+                        raise ValueError("Minutes must be a number.")
+                    br.force_open(minutes, reason)
+                    messages.success(request, f"{br.label}: calls are held for {minutes} minutes.")
+                else:
+                    br.reset()
+                    minutes = None
+                    messages.success(request, f"{br.label}: reset. The next call goes through.")
+                audit.record(request.user, "service.breaker", target_type="breaker", target_label=name,
+                             after={"action": request.POST.get("action") or "reset", "minutes": minutes},
+                             reason=reason, request=request)
+            elif kind == "setting":
                 key = request.POST.get("key", "")
                 spec = sc.CENTRAL_SETTINGS.get(key, {})
                 raw = request.POST.get("value") if spec.get("type") != "bool" else request.POST.get("value") == "on"
@@ -977,8 +1025,15 @@ def services(request: HttpRequest) -> HttpResponse:
             m["rows"].append({"key": k, "label": lbl, "st": st,
                               "when": st.get("last_run") or st.get("last_sync") or "—"})
     actions = [{"key": k, "label": v["label"], "service": v["service"]} for k, v in sc.ACTIONS.items()]
+    from core.models import EmailOutbox
+    from core.services import circuit_breaker
+    breakers = circuit_breaker.all_status()
+    for b in breakers:
+        if b["name"] == "email":
+            b["queued"] = EmailOutbox.objects.filter(status=EmailOutbox.Status.PENDING).count()
+            b["gave_up"] = EmailOutbox.objects.filter(status=EmailOutbox.Status.FAILED).count()
     return render(request, "backoffice/services.html", _ctx(
-        request, "services", machines=machines, actions=actions,
+        request, "services", machines=machines, actions=actions, breakers=breakers,
         settings_rows=sc.central_setting_values(), model_choices=sc.model_choices(),
         runs=ServiceRun.objects.select_related("install")[:30],
         commands=InstallCommand.objects.select_related("install", "created_by")[:30],

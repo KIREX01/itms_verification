@@ -466,10 +466,27 @@ def is_policy_stale() -> bool:
     return timezone.now() - last_dt > timedelta(hours=hours)
 
 
-def _http_post(url: str, body: bytes, headers: Dict[str, str], timeout: float = 15.0) -> Tuple[int, bytes, Dict[str, str]]:
+def _http_post(url: str, body: bytes, headers: Dict[str, str], timeout: float = 15.0,
+               use_breaker: bool = True) -> Tuple[int, bytes, Dict[str, str]]:
+    """POST to the central server behind the "central" circuit breaker: when the server is down,
+    check-ins fail at once (the app keeps running on cached policy) instead of waiting each time.
+    Enrollment is something a person asks for, so it skips the gate but still reports the outcome."""
     import requests
 
-    resp = requests.post(url, data=body, headers=headers, timeout=timeout)
+    from core.services import circuit_breaker
+
+    breaker = circuit_breaker.get("central")
+    if use_breaker:
+        breaker.check()
+    try:
+        resp = requests.post(url, data=body, headers=headers, timeout=timeout)
+    except requests.RequestException as exc:
+        breaker.record_failure(exc)
+        raise
+    if resp.status_code in circuit_breaker.OUTAGE_STATUS_CODES:
+        breaker.record_failure(f"HTTP {resp.status_code}")
+    else:
+        breaker.record_success()
     return resp.status_code, resp.content, {k.lower(): v for k, v in resp.headers.items()}
 
 
@@ -485,7 +502,7 @@ def enroll_with_central(central_url: str, code: str, name: str = "") -> Dict[str
     body = json.dumps({"code": code, "name": name, "app_version": __version__,
                        "machine_fingerprint": fingerprint, "device_info": host_info()}).encode()
     status, content, _ = _http_post(f"{central_url}/backoffice/api/v1/installs/enroll/", body,
-                                    {"Content-Type": "application/json"})
+                                    {"Content-Type": "application/json"}, use_breaker=False)
     data = json.loads(content.decode() or "{}")
     if status != 200 or not data.get("install_id"):
         raise PolicySyncError(data.get("error") or f"Enrollment failed (HTTP {status}).")

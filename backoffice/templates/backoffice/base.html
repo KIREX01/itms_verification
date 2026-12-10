@@ -38,7 +38,7 @@
             <p class="bo-nav-group">Operations</p>
             <a href="{% url 'backoffice:bonds' %}" class="{% if a == 'bonds' %}active{% endif %}">{% icon "stock" %}<span>Bonds</span>{% if nav_open_flags %}<span class="bo-count" title="Open quality flags">{{ nav_open_flags }}</span>{% endif %}</a>
             <a href="{% url 'backoffice:reports' %}" class="{% if a == 'reports' %}active{% endif %}">{% icon "reports" %}<span>Reports</span></a>
-            <a href="{% url 'backoffice:photos' %}" class="{% if a == 'photos' %}active{% endif %}">{% icon "image" %}<span>Photos</span></a>
+            {% if feature_photos %}<a href="{% url 'backoffice:photos' %}" class="{% if a == 'photos' %}active{% endif %}">{% icon "image" %}<span>Photos</span></a>{% endif %}
 
             <p class="bo-nav-group">Fleet and system</p>
             <a href="{% url 'backoffice:installs' %}" class="{% if a == 'installs' %}active{% endif %}">{% icon "laptop" %}<span>Installs</span></a>

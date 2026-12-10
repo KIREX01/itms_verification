@@ -24,6 +24,33 @@
     {% endfor %}
 </div>
 
+<div class="bo-card" id="features-card">
+    <h2>Features</h2>
+    <p class="bo-muted">Turn a feature off without a new release. Some can be set for one bond, for example to try a change at one bond first.
+       Changes reach this server within 30 seconds and laptops on their next check-in.</p>
+    {% for f in features %}
+    <div class="bo-switch">
+        <div><strong>{{ f.label }}</strong> <span class="pill {% if f.value %}ok{% else %}muted{% endif %}">{{ f.value|yesno:"ON,OFF" }}</span>
+            {% for o in f.overrides %}<span class="pill {% if o.value %}ok{% else %}warn{% endif %}" title="Override for {{ o.bond }}">{{ o.bond }}: {{ o.value|yesno:"on,off" }}</span>{% endfor %}
+            <div class="bo-muted">{{ f.help }}</div>
+            <div class="bo-muted" style="font-size:12px;"><code>{{ f.key }}</code> · owner {{ f.owner }} · since {{ f.added }}
+                · checked {{ f.checks_7d|default:0 }}× in 7 days{% if f.last_checked_at %}, last {{ f.last_checked_at|timesince }} ago{% endif %}
+                {% if f.stale %}<span class="pill warn" title="Nothing has checked this flag for 90 days: the code it controls may be gone. Consider removing it.">unused 90 days</span>{% endif %}</div></div>
+        <details class="bo-confirm"><summary class="bo-btn small">Change</summary>
+            <form method="post" class="bo-inline" style="margin-top:8px;">{% csrf_token %}
+                <input type="hidden" name="action" value="feature"><input type="hidden" name="key" value="{{ f.key }}">
+                {% if f.per_bond %}<label>Where <select name="bond"><option value="">Everywhere</option>
+                    {% for b in bond_codes %}<option value="{{ b }}">{{ b }}</option>{% endfor %}</select></label>{% endif %}
+                <label>Set <select name="value"><option value="{{ f.value|yesno:'off,on' }}">{{ f.value|yesno:"Off,On" }}</option>
+                    <option value="{{ f.value|yesno:'on,off' }}">{{ f.value|yesno:"On,Off" }}</option>
+                    {% if f.overrides %}<option value="clear">Remove bond override</option>{% endif %}</select></label>
+                {% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
+                <button class="bo-btn">Confirm</button>
+            </form></details>
+    </div>
+    {% endfor %}
+</div>
+
 <div class="bo-card">
     <h2>Identity &amp; onboarding policy</h2>
     {% for p in policy %}

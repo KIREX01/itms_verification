@@ -95,6 +95,17 @@ def _resolve_platform_asset(assets: list[dict[str, Any]]) -> Optional[str]:
     return generic_asset
 
 
+def _self_update_refused() -> Optional[Dict[str, Any]]:
+    """Feature flag feature.self_update (Backoffice > Controls > Features)."""
+    try:
+        from governance.services.flags import feature_on
+        if feature_on("feature.self_update"):
+            return None
+    except Exception:
+        return None
+    return {"success": False, "error": "Updates are turned off by the administrator (feature: Self-update)."}
+
+
 def release_branch() -> str:
     """Updates follow the platform release branch, which only ever carries finished releases."""
     import sys
@@ -300,6 +311,9 @@ class UpdateService:
 
     @staticmethod
     def rollback_version(target_identifier: Optional[str] = None) -> Dict[str, Any]:
+        refused = _self_update_refused()
+        if refused:
+            return refused
         """
         Rolls back application code to a previous release tag or snapshot point.
         Strictly preserves operator data: database (db.sqlite3), evidence vault (media/vault/),
@@ -362,6 +376,9 @@ class UpdateService:
 
     @staticmethod
     def apply_update(download_url: Optional[str] = None) -> Dict[str, Any]:
+        refused = _self_update_refused()
+        if refused:
+            return refused
         """
         Executes a safe in-place upgrade.
         1. Records pre-update rollback snapshot.

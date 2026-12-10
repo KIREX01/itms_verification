@@ -448,8 +448,11 @@ def auto_receive_synced_kits(arrivals: Iterable[Dict[str, Any]], known_bonds: It
             continue  # arrived already installed/allocated: not stock in the safe room
         by_bond.setdefault(bond, {})[plate] = a
 
+    from governance.services.flags import feature_on
     recorded: Dict[str, int] = {}
     for bond, plates in by_bond.items():
+        if not feature_on("feature.stock_auto_receive", bond):
+            continue  # turned off for this bond (Backoffice > Controls > Features)
         already = set(
             normalizer.canonicalize(r) for r in StockDeliveryItem.objects.filter(
                 delivery__facility_code__in=[bond, f"{bond}_STORAGE"],

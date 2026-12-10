@@ -40,8 +40,8 @@ def get_pending_orders_queryset(account_email: Optional[str] = None, exclude_pai
     Orders that are SUBMITTED, INSTALLED, CANCELLED, archived, closed,
     or already claimed by an active unsubmitted or submitted pair are strictly excluded.
     """
-    from core.services.itms_web_client import get_current_itms_account
-    curr_email = (account_email or get_current_itms_account() or "").strip().lower()
+    from core.services.itms_web_client import fallback_itms_account
+    curr_email = (account_email or fallback_itms_account() or "").strip().lower()
 
     # 1 Order = Exactly 1 Active Pair (One-to-One Invariant)
     # Exclude orders already assigned to another active, non-deleted pair

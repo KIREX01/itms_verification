@@ -668,11 +668,6 @@ class ITMSWebClient:
     """
 
     _global_kit_crawl_lock = threading.Lock()
-    _circuit_lock = threading.Lock()
-    _circuit_failures: int = 0
-    _circuit_open_until: float = 0.0
-    _CIRCUIT_FAILURE_THRESHOLD: int = 2
-    _CIRCUIT_COOLDOWN_SECONDS: float = 45.0
 
     # Process-level connection reachability cache (cooldown for heartbeat pings)
     _connection_cache: Dict[str, Any] = {}
@@ -680,47 +675,41 @@ class ITMSWebClient:
     _connection_cache_lock = threading.Lock()
     _CONNECTION_CACHE_TTL: float = 120.0  # 2 minutes default cache cooldown
 
-    @classmethod
-    def is_circuit_open(cls) -> bool:
-        """Returns True if upstream ITMS has timed out repeatedly and is in cooldown."""
-        import sys
-        if getattr(settings, "TESTING", False) or any("test" in arg for arg in sys.argv):
-            return False
-        with cls._circuit_lock:
-            if cls._circuit_open_until > 0 and time.time() < cls._circuit_open_until:
-                return True
-            if cls._circuit_open_until > 0 and time.time() >= cls._circuit_open_until:
-                cls._circuit_open_until = 0.0
-                cls._circuit_failures = 0
-            return False
+    # Circuit breaker: shared "itms" breaker (core/services/circuit_breaker.py). These wrappers keep
+    # the old method names. Disabled under the test runner unless a test turns it on explicitly.
+    _breaker_in_tests: bool = False
 
     @classmethod
-    def record_timeout(cls) -> None:
-        """Records an upstream timeout and opens the circuit breaker if threshold reached."""
+    def _breaker_active(cls) -> bool:
         import sys
-        if getattr(settings, "TESTING", False) or any("test" in arg for arg in sys.argv):
-            return
-        with cls._circuit_lock:
-            cls._circuit_failures += 1
-            if cls._circuit_failures >= cls._CIRCUIT_FAILURE_THRESHOLD:
-                cls._circuit_open_until = time.time() + cls._CIRCUIT_COOLDOWN_SECONDS
-                logger.warning(
-                    "ITMS circuit breaker OPENED for %.0fs after %d consecutive timeouts.",
-                    cls._CIRCUIT_COOLDOWN_SECONDS,
-                    cls._circuit_failures,
-                )
+        if cls._breaker_in_tests:
+            return True
+        return not (getattr(settings, "TESTING", False) or any("test" in arg for arg in sys.argv))
+
+    @staticmethod
+    def breaker():
+        from core.services import circuit_breaker
+        return circuit_breaker.get("itms")
+
+    @classmethod
+    def is_circuit_open(cls) -> bool:
+        """True while ITMS calls are being refused (read-only: does not take the test call)."""
+        return cls._breaker_active() and cls.breaker().is_open()
+
+    @classmethod
+    def record_timeout(cls, reason: Any = "timeout") -> None:
+        """One failed ITMS call (after its own retries)."""
+        if cls._breaker_active():
+            cls.breaker().record_failure(reason)
 
     @classmethod
     def record_success(cls) -> None:
-        """Resets the circuit breaker upon a successful upstream response."""
-        with cls._circuit_lock:
-            cls._circuit_failures = 0
-            cls._circuit_open_until = 0.0
+        if cls._breaker_active():
+            cls.breaker().record_success()
 
     @classmethod
     def reset_circuit(cls) -> None:
-        """Explicitly resets the circuit breaker state."""
-        cls.record_success()
+        cls.breaker().reset()
 
     def __init__(
         self,
@@ -813,21 +802,55 @@ class ITMSWebClient:
         exponential backoff + jitter against TCP resets, transient network drops, and server errors.
         Optionally attaches a deterministic X-Idempotency-Key header.
         """
-        import random
         from core.services import config_service
 
         if not config_service.is_itms_enabled():
             raise requests.RequestException("ITMS Master Switch is PAUSED. Remote network request aborted.")
 
-        if self.is_circuit_open():
-            raise requests.exceptions.ConnectTimeout(
-                "ITMS server is temporarily unreachable (circuit breaker open). Serving local data."
-            )
+        if self._breaker_active():
+            self.breaker().check()  # raises CircuitOpenError (a ConnectionError) while ITMS is down
 
+        try:
+            resp = self._send_with_retries(method, url, max_attempts, idempotency_key, **kwargs)
+        except requests.exceptions.SSLError:
+            if self._breaker_active():
+                self.breaker().release_probe()
+            raise
+        except (requests.exceptions.ConnectionError, ConnectionResetError,
+                requests.exceptions.ChunkedEncodingError, requests.exceptions.Timeout) as exc:
+            from core.services.circuit_breaker import CircuitOpenError
+            if not isinstance(exc, CircuitOpenError):
+                self.record_timeout(exc)
+            raise
+        except BaseException:
+            # Not an outage (bad request, programming error...): free a half-open test slot.
+            if self._breaker_active():
+                self.breaker().release_probe()
+            raise
+        from core.services.circuit_breaker import OUTAGE_STATUS_CODES
+        if resp.status_code in OUTAGE_STATUS_CODES:
+            self.record_timeout(f"HTTP {resp.status_code} from {url}")
+        else:
+            self.record_success()
+        return resp
+
+    def _send_with_retries(self, method: str, url: str, max_attempts: int,
+                           idempotency_key: Optional[str], **kwargs) -> requests.Response:
+        import random
         last_exc = None
         headers = kwargs.setdefault("headers", {})
         if idempotency_key:
             headers.setdefault("X-Idempotency-Key", idempotency_key)
+        if headers.get("X-Requested-With") == "XMLHttpRequest":
+            headers.setdefault("Sec-Fetch-Dest", "empty")
+            headers.setdefault("Sec-Fetch-Mode", "cors")
+            headers.setdefault("Sec-Fetch-Site", "same-origin")
+        else:
+            headers.setdefault("Sec-Fetch-Dest", "document")
+            headers.setdefault("Sec-Fetch-Mode", "navigate")
+            headers.setdefault("Sec-Fetch-Site", "same-origin")
+            headers.setdefault("Sec-Fetch-User", "?1")
+            headers.setdefault("Upgrade-Insecure-Requests", "1")
 
         s = self.get_session()
 
@@ -871,12 +894,9 @@ class ITMSWebClient:
                     time.sleep(sleep_time)
                     continue
 
-                self.record_success()
                 return resp
             except (requests.exceptions.ConnectionError, ConnectionResetError, requests.exceptions.ChunkedEncodingError, requests.exceptions.Timeout) as exc:
                 last_exc = exc
-                if isinstance(exc, (requests.exceptions.Timeout, requests.exceptions.ConnectionError)):
-                    self.record_timeout()
                 # Reset connection pool on socket drop/reset before retrying
                 self.reset_session()
                 s = self.get_session()
@@ -953,7 +973,7 @@ class ITMSWebClient:
             return {
                 "success": False,
                 "status_code": 0,
-                "error": "Upstream ITMS circuit breaker is OPEN due to consecutive timeouts.",
+                "error": self.breaker().message(),
                 "url": self.base_url,
                 "circuit_open": True,
                 "cached": False,
@@ -981,6 +1001,8 @@ class ITMSWebClient:
             with self._connection_cache_lock:
                 ITMSWebClient._connection_cache = dict(result)
                 ITMSWebClient._connection_cache_time = time.time()
+            if is_ok:
+                self.record_success()
             return result
         except requests.exceptions.SSLError as exc:
             err_result = {
@@ -1015,6 +1037,7 @@ class ITMSWebClient:
                     with self._connection_cache_lock:
                         ITMSWebClient._connection_cache = dict(fb_result)
                         ITMSWebClient._connection_cache_time = time.time()
+                    self.record_success()
                     return fb_result
             except Exception:
                 pass
@@ -1028,6 +1051,7 @@ class ITMSWebClient:
             with self._connection_cache_lock:
                 ITMSWebClient._connection_cache = dict(conn_err)
                 ITMSWebClient._connection_cache_time = time.time()
+            self.record_timeout(exc)
             return conn_err
 
     # ──────────────────────────────────────────────────────────────────────────
@@ -5938,6 +5962,15 @@ def get_web_client(user: Optional[Any] = None) -> ITMSWebClient:
 
 # Module-level default web client alias
 default_web_client = get_web_client()
+
+
+def fallback_itms_account() -> str:
+    """The machine-wide ITMS account, used only when nothing better is known (pair, batch, operator).
+    On the central server many operators share one process, so its last signed-in account says nothing
+    about whose work this is: there it returns "" instead of guessing."""
+    if getattr(settings, "DEPLOYMENT_ROLE", "edge") == "central":
+        return ""
+    return get_current_itms_account()
 
 
 def get_current_itms_account() -> str:

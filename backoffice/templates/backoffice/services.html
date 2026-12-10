@@ -35,6 +35,32 @@
     </form>
 </div>
 
+<div class="bo-card" id="connections-card">
+    <h2>Connections</h2>
+    <p class="bo-muted">When a service stops answering, CLOSE stops calling it for a short while (a circuit breaker) instead of
+       making every page and background job wait. It then lets one test call through and goes back to normal when that works.
+       Work meant for ITMS is kept locally meanwhile.{% if breakers and not breakers.0.enabled %} <strong>Breakers are switched off</strong> (flag <code>resilience.circuit_breakers</code>).{% endif %}</p>
+    <div class="bo-scroll"><table class="bo-table">
+        <tr><th>Service</th><th>State</th><th>Failures</th><th>Last problem</th><th></th></tr>
+        {% for b in breakers %}
+        <tr><td>{{ b.label }}<div class="bo-muted">opens after {{ b.failure_threshold }} failed calls · waits {{ b.reset_seconds }}s{% if b.trips %} · opened {{ b.trips }}× since restart{% endif %}</div>
+            {% if b.queued or b.gave_up %}<div class="bo-muted">{{ b.queued|default:0 }} email{{ b.queued|pluralize }} waiting to be sent{% if b.gave_up %} · <strong>{{ b.gave_up }} given up</strong>{% endif %}</div>{% endif %}</td>
+            <td>{% if b.state == "CLOSED" %}<span class="pill ok">working</span>
+                {% elif b.state == "FORCED_OPEN" %}<span class="pill danger">held by administrator</span><div class="bo-muted">{{ b.retry_in }}s left{% if b.forced_reason %} · {{ b.forced_reason }}{% endif %}</div>
+                {% elif b.state == "OPEN" %}<span class="pill danger">not responding</span><div class="bo-muted">next test in {{ b.retry_in }}s</div>
+                {% else %}<span class="pill warn">testing</span>{% endif %}</td>
+            <td>{{ b.failures }}</td>
+            <td>{% if b.last_failure %}{{ b.last_failure|truncatechars:120 }}{% else %}—{% endif %}</td>
+            <td><form method="post" class="bo-inline">{% csrf_token %}
+                <input type="hidden" name="kind" value="breaker"><input type="hidden" name="name" value="{{ b.name }}">
+                {% include "backoffice/_confirm.html" %}
+                {% if b.state != "CLOSED" %}<button class="bo-btn small" name="action" value="reset">Reset</button>
+                {% else %}<input name="minutes" value="30" style="width:56px;" inputmode="numeric" aria-label="Minutes to hold calls"> min
+                <button class="bo-btn small" name="action" value="force_open">Hold calls</button>{% endif %}</form></td></tr>
+        {% endfor %}
+    </table></div>
+</div>
+
 {% for m in machines %}
 <div class="bo-card">
     <h2>{{ m.name }}

@@ -52,8 +52,8 @@ def _resolve_batch_email(account_email: str, user: Optional[Any]) -> str:
         if getattr(user, "email", None) and str(user.email).strip():
             return str(user.email).strip()
     try:
-        from core.services.itms_web_client import get_current_itms_account
-        return get_current_itms_account() or ""
+        from core.services.itms_web_client import fallback_itms_account
+        return fallback_itms_account() or ""
     except Exception:
         return ""
 
@@ -867,11 +867,12 @@ def link_or_create_conveyor_pair(
     Returns: (pair, is_now_complete)
     """
     from core.models import VehicleInstallationPair
-    from core.services.itms_web_client import get_current_itms_account
+    from core.services.itms_web_client import fallback_itms_account
 
     clean_id = str(bike_client_id).strip()
     placeholder_plate = f"BIKE-{clean_id[-8:].upper()}" if len(clean_id) >= 4 else f"CONVEYOR-#{sequence_num:03d}"
-    curr_acc = get_current_itms_account()
+    batch = getattr(image, "batch", None)
+    curr_acc = (getattr(batch, "account_email", "") or "").strip() or fallback_itms_account()
 
     # Search for an existing pair created under this bike_client_id or image reference
     pair = None

@@ -69,7 +69,7 @@ class StatusScopeTests(TestCase):
         c = Client()
         c.force_login(other)
         with mock.patch.object(pr.runner, "get_status", return_value=dict(status)), \
-                mock.patch("core.services.account_scope.scope_for_user", return_value=(frozenset(), other.pk)):
+                mock.patch("core.services.account_scope.scope_for_user", return_value=(frozenset(), other.pk, frozenset())):
             data = c.get("/api/pipeline/status/", secure=True).json()
         self.assertEqual(data["logs"], [])
         self.assertIsNone(data["batch_id"])
@@ -77,7 +77,7 @@ class StatusScopeTests(TestCase):
         self.assertNotIn("user_id", data)
         c.force_login(owner)
         with mock.patch.object(pr.runner, "get_status", return_value=dict(status)), \
-                mock.patch("core.services.account_scope.scope_for_user", return_value=(frozenset(), owner.pk)):
+                mock.patch("core.services.account_scope.scope_for_user", return_value=(frozenset(), owner.pk, frozenset())):
             data = c.get("/api/pipeline/status/?batch_id=B-OWN", secure=True).json()
         self.assertEqual(data["batch_id"], "B-OWN")
         self.assertEqual(len(data["logs"]), 1)

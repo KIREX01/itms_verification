@@ -3,7 +3,9 @@
 Who sees what (decided 2026-12-10):
 - Team Leader: records of their own connected ITMS account.
 - Helper: records of the Team Leader the administrator assigned them to (per bond).
-- Supervisor / Quality Inspector: their whole bond (bond scoping still applies; no account filter).
+- Supervisor / Quality Inspector: every account's records in the bonds where they hold that role
+  (rows' facility_code), never other bonds. A Supervisor at one bond who is a Team Leader at another
+  sees the first bond whole and only their own account at the second.
 - Administrator (superuser), Backoffice, admin site, background jobs: everything.
 Everyone also sees records they captured themselves (operator = them).
 
@@ -25,14 +27,16 @@ from typing import Callable, FrozenSet, Iterable, Optional, Tuple
 from django.db import models
 from django.db.models import Exists, OuterRef, Q
 
-# None = no filtering. Otherwise (accounts, user_id): accounts is a frozenset of lower-case ITMS emails.
-_scope: ContextVar[Optional[Tuple[FrozenSet[str], Optional[int]]]] = ContextVar("close_account_scope", default=None)
+# None = no filtering. Otherwise (accounts, user_id, open_bonds): accounts is a frozenset of lower-case
+# ITMS emails; open_bonds the bonds whose rows they see whatever the account (Supervisor / QI).
+Scope = Tuple[FrozenSet[str], Optional[int], FrozenSet[str]]
+_scope: ContextVar[Optional[Scope]] = ContextVar("close_account_scope", default=None)
 
 UNSCOPED_PATH_PREFIXES = ("/admin/", "/backoffice/", "/static/", "/media/")
 BOND_WIDE_ROLES = ("SUPERVISOR", "QUALITY_INSPECTOR")
 
 
-def current() -> Optional[Tuple[FrozenSet[str], Optional[int]]]:
+def current() -> Optional[Scope]:
     return _scope.get()
 
 
@@ -106,7 +110,7 @@ def capture_account_for(user, bond_code: str = "") -> str:
 
 
 def scope_for_user(user):
-    """(accounts, user_id) this person may see, or None for everything."""
+    """(accounts, user_id, open_bonds) this person may see, or None for everything."""
     if user is None or not getattr(user, "is_authenticated", False):
         return None
     if getattr(user, "is_superuser", False):
@@ -119,8 +123,8 @@ def scope_for_user(user):
         memberships = authz.effective_memberships(user)
     except Exception:
         return None
-    if any(m.role in BOND_WIDE_ROLES for m in memberships):
-        return None   # whole bond; bond scoping limits them to their bonds
+    open_bonds = frozenset((m.bond_code or "").upper() for m in memberships
+                           if m.role in BOND_WIDE_ROLES and m.bond_code)
     accounts = set()
     own = itms_account_of(user)
     if own:
@@ -132,7 +136,7 @@ def scope_for_user(user):
             tl_account = itms_account_of(tl)
             if tl_account:
                 accounts.add(tl_account)
-    return frozenset(accounts), user.pk
+    return frozenset(accounts), user.pk, open_bonds
 
 
 def scope_for_request(request):
@@ -210,8 +214,11 @@ class AccountScopedManager(models.Manager):
         scope = _scope.get()
         if scope is None:
             return qs
-        accounts, user_id = scope
-        return qs.filter(self.visible_q(accounts, user_id))
+        accounts, user_id, open_bonds = scope
+        q = self.visible_q(accounts, user_id)
+        if open_bonds:   # Supervisor / QI: every account's rows in their bonds
+            q = q | Q(facility_code__in=list(open_bonds))
+        return qs.filter(q)
 
 
 class OrderScopedManager(AccountScopedManager):
@@ -248,8 +255,25 @@ def image_visible(image, user) -> bool:
     scope = scope_for_user(user)
     if scope is None:
         return True
-    accounts, user_id = scope
+    accounts, user_id, open_bonds = scope
     batch = getattr(image, "batch", None)
     if batch is None:
         return False
-    return batch.operator_id == user_id or norm(batch.account_email) in accounts
+    return (batch.operator_id == user_id or norm(batch.account_email) in accounts
+            or (batch.facility_code or "").upper() in open_bonds)
+
+
+def report_account_for(user, facility_code: str = "") -> Optional[str]:
+    """Whose account a person's report totals cover at a bond: None = the whole bond (Supervisor / QI
+    there); otherwise their own ITMS account or, for a Helper, their Team Leader's."""
+    if user is None:
+        return None
+    try:
+        from governance.services import authz
+        roles = {m.role for m in authz.effective_memberships(user)
+                 if not facility_code or (m.bond_code or "").upper() == facility_code.upper()}
+    except Exception:
+        roles = set()
+    if roles & set(BOND_WIDE_ROLES):
+        return None
+    return capture_account_for(user, facility_code) or None

@@ -94,6 +94,9 @@ def report_scope_for_user(user) -> Tuple[Optional[str], Optional[str]]:
         prof = OperatorProfile.objects.filter(user=user).first()
         if prof and (prof.active_facility or "").strip():
             facility_code = prof.active_facility.strip().upper()
+    # Whose totals: their own ITMS account, a Helper's Team Leader's, or (Supervisor / QI) the bond.
+    from core.services import account_scope
+    account_email = account_scope.report_account_for(user, facility_code or "")
     return account_email, facility_code
 
 

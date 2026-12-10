@@ -453,11 +453,15 @@ def auto_receive_synced_kits(arrivals: Iterable[Dict[str, Any]], known_bonds: It
     for bond, plates in by_bond.items():
         if not feature_on("feature.stock_auto_receive", bond):
             continue  # turned off for this bond (Backoffice > Controls > Features)
+        # Compare plates without spaces / case: a plate typed "UMA 387RN" (admin, older rows) is the
+        # same plate as ITMS's "UMA387RN" and must not be received twice.
+        from django.db.models import Value
+        from django.db.models.functions import Replace, Upper
         already = set(
             normalizer.canonicalize(r) for r in StockDeliveryItem.objects.filter(
                 delivery__facility_code__in=[bond, f"{bond}_STORAGE"],
-                registration_number__in=list(plates),
-            ).values_list("registration_number", flat=True)
+            ).annotate(_plate=Upper(Replace("registration_number", Value(" "), Value(""))))
+            .filter(_plate__in=list(plates)).values_list("registration_number", flat=True)
         )
         fresh = {p: a for p, a in plates.items() if p not in already}
         if not fresh:
@@ -1720,7 +1724,9 @@ def compute_daily_reconciliation(target_date_suffix: Optional[str] = None) -> Di
         "closing_balance_psv": closing_psv,
         "closing_balance_pmo": closing_pmo,
         # Structured report columns adhering to official spreadsheet (IMG-20260929-WA0005.jpg)
-        "storage_bond_name": ledger.warehouse_name or "AGM / SPIRO",
+        # The ledger's own bond (never another bond's name): its warehouse name, else the bond's name.
+        "storage_bond_name": (ledger.warehouse_name if ledger.warehouse_name not in ("", "Warehouse Stock / Bond")
+                              else bond_service._bond_display_name((ledger.facility_code or "").upper())),
         "remarks": ledger.notes or "",
         "consumables": ["Rivets", "Cable ties", "Drill bits", "Insulating Tape"],
         "spiked_installed": spiked_installed,
@@ -2131,7 +2137,7 @@ def export_stock_reconciliation_csv(target_date_suffix: Optional[str] = None) ->
     recon = compute_daily_reconciliation(target_date_suffix)
     suffix = recon["work_date_suffix"]
     formatted_date = recon["formatted_date"]
-    bond_name = recon.get("storage_bond_name") or recon.get("warehouse_name") or "AGM / SPIRO"
+    bond_name = recon.get("storage_bond_name") or recon.get("warehouse_name") or "Bond"
 
     out = io.StringIO(newline="")
     writer = csv.writer(out, lineterminator="\r\n")

@@ -69,6 +69,28 @@ class AccountScopeTests(TestCase):
 
     def test_supervisor_and_superuser_see_whole_bond(self):
         self.assertEqual(self._orders(self.sup), {"ORD-A", "ORD-B"})
+        with account_scope.unscoped():
+            InstallationOrder.objects.create(order_number="ORD-EAGLE", registration_number="UEE333E",
+                                             account_email="e@itms.ug", facility_code="EAGLE")
+        self.assertNotIn("ORD-EAGLE", self._orders(self.sup))     # never another bond's orders
+
+    def test_supervisor_at_one_bond_team_leader_at_another(self):
+        mixed = User.objects.create_user("mixed", password="x")
+        OperatorITMSSession.objects.create(user=mixed, itms_email="m@itms.ug")
+        self.memberships[mixed.pk] = [_member("SUPERVISOR", "EAGLE"), _member("TEAM_LEADER", "AGM")]
+        with account_scope.unscoped():
+            InstallationOrder.objects.create(order_number="ORD-EAGLE", registration_number="UEE333E",
+                                             account_email="e@itms.ug", facility_code="EAGLE")
+            InstallationOrder.objects.create(order_number="ORD-M", registration_number="UMM444M",
+                                             account_email="m@itms.ug", facility_code="AGM")
+        # Whole EAGLE; at AGM only their own account (not ORD-A / ORD-B).
+        self.assertEqual(self._orders(mixed), {"ORD-EAGLE", "ORD-M"})
+
+    def test_report_account_follows_role(self):
+        BondMembership.objects.create(user=self.helper, bond_code="AGM", role="HELPER", team_leader=self.tl_a)
+        self.assertEqual(account_scope.report_account_for(self.helper, "AGM"), "a@itms.ug")
+        self.assertEqual(account_scope.report_account_for(self.tl_b, "AGM"), "b@itms.ug")
+        self.assertIsNone(account_scope.report_account_for(self.sup, "AGM"))
         admin = User.objects.create_superuser("root", password="x")
         self.assertEqual(self._orders(admin), {"ORD-A", "ORD-B"})
 

@@ -1287,7 +1287,8 @@ def api_itms_order_install(request: HttpRequest, order_ident: str) -> JsonRespon
                         "front_plate_serial": kit.front_plate or "",
                         "rear_plate_serial": kit.rear_plate or "",
                         "gps_tracker_id": kit.gps_tracker or kit.front_tracker or kit.rear_tracker or "",
-                        "warehouse_name": "AGM / SPIRO",
+                        "warehouse_name": kit.warehouse or "",
+                        **({"facility_code": kit.facility_code} if kit.facility_code else {}),
                     },
                 )
         except Exception as kit_err:

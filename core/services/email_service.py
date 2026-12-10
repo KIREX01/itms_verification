@@ -635,7 +635,7 @@ def send_stock_reconciliation_report_email(
         )
         return True, f"Simulated report generated for {len(clean_recipients)} recipient(s).", clean_recipients
 
-    bond_label = bond_name or "AGM / SPIRO"
+    bond_label = bond_name or "your bond"
     subject = f"Daily Report for {bond_label} - {report_date}"
 
     payload = {

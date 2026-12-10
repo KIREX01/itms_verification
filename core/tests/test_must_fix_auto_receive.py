@@ -72,3 +72,15 @@ class AutoReceiveTests(TestCase):
             led = DailyStockLedger.objects.get()
         self.assertEqual(led.delivered_count, 2)
         self.assertEqual(led.facility_code, "EAGLE")
+
+
+class AutoReceiveSpacedPlateTests(TestCase):
+    def test_hand_entered_plate_with_a_space_is_not_received_again(self):
+        client = ITMSWebClient()
+        client.sync_kits_to_local_db([kit("IK-UMA100EA", "UMA100EA", EAGLE_STORE)])   # bond known
+        with bond_scope.bond_scope("EAGLE"):
+            d = StockDelivery.objects.create(delivery_number="MANUAL-1", facility_code="EAGLE")
+            StockDeliveryItem.objects.create(delivery=d, registration_number="UMA 387RN")
+        res = client.sync_kits_to_local_db([kit("IK-UMA387RN", "UMA387RN", EAGLE_STORE)])
+        self.assertEqual(res["auto_received"], {})
+        self.assertEqual(StockDeliveryItem.objects.count(), 1)

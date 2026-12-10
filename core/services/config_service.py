@@ -313,6 +313,14 @@ DEVELOPER_SETTINGS_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": True,
         "category": "Submission & Network",
     },
+    "itms.page_timeout_seconds": {
+        "label": "ITMS time limit while a page loads (s)",
+        "description": "An ITMS read made while a page is loading waits at most this long per attempt (2 attempts), "
+                       "so a slow ITMS cannot tie up the server. Background sync and submissions keep their own limits.",
+        "type": "int",
+        "default": 12,
+        "category": "Submission & Network",
+    },
     "database.sqlite_busy_timeout_ms": {
         "label": "SQLite Busy Timeout (ms)",
         "description": "Lock contention timeout in milliseconds before raising OperationalError (default: 30000ms).",

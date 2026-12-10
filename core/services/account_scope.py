@@ -304,3 +304,18 @@ def account_sees_order(account_email: str, order) -> bool:
         return True
     from core.models import OrderAccess
     return OrderAccess.objects.filter(order_id=order.pk, account_email=account).exists()
+
+
+def expired_itms_signins(limit: int = 50) -> list:
+    """People whose connected ITMS account is no longer signed in (expired cookies or ITMS sent them to
+    its login page). Their orders, kits and outbox stop syncing until they sign in again."""
+    from django.db.models import Q
+    from django.utils import timezone
+    from core.models import OperatorITMSSession
+    rows = (OperatorITMSSession.objects.exclude(itms_email="")
+            .filter(user__is_active=True)
+            .filter(Q(is_authenticated=False) | Q(expires_at__lte=timezone.now()))
+            .exclude(last_status_message__iexact="Logged out")   # signed out on purpose
+            .select_related("user").order_by("-saved_at")[:limit])
+    return [{"user": r.user, "email": r.itms_email, "since": r.saved_at,
+             "message": r.last_status_message or "ITMS sign-in expired."} for r in rows]

@@ -311,6 +311,37 @@ class ITMSWebSessionData:
         return cls(**filtered)
 
 
+
+# ---------------------------------------------------------------- page-time budget
+# The web server has a few request threads. A slow (not down) ITMS must not hold them for minutes, so an
+# ITMS read made while a page is loading gets at most 2 attempts of `itms.page_timeout_seconds` each and
+# never waits out a "slow down" (429). Writes (submissions) and background work keep the full retries.
+from contextvars import ContextVar as _ContextVar
+
+_page_request: "_ContextVar[bool]" = _ContextVar("close_itms_page_request", default=False)
+PAGE_MAX_ATTEMPTS = 2
+PAGE_MAX_SLEEP_SECONDS = 2.0
+
+
+def set_page_request(on: bool):
+    return _page_request.set(bool(on))
+
+
+def reset_page_request(token) -> None:
+    _page_request.reset(token)
+
+
+def in_page_request() -> bool:
+    return _page_request.get()
+
+
+def page_timeout_seconds() -> float:
+    try:
+        from core.services import config_service
+        return max(3.0, float(config_service.get_setting("itms.page_timeout_seconds", 12) or 12))
+    except Exception:
+        return 12.0
+
 def _is_central_server() -> bool:
     return getattr(settings, "DEPLOYMENT_ROLE", "edge") == "central"
 
@@ -326,6 +357,7 @@ class ITMSWebSessionStore:
         self.storage_path = Path(storage_path) if storage_path else get_default_session_file()
         self.user = user
         self._session: ITMSWebSessionData = ITMSWebSessionData()
+        self.expired_email = ""   # the account whose sign-in expired (shown as "sign in again")
         self.load()
 
     def _query_session_record(self) -> Optional[Any]:
@@ -391,6 +423,8 @@ class ITMSWebSessionStore:
             if loaded is not None and loaded.is_authenticated:
                 self._session = loaded
                 return self._session
+            if loaded is not None and loaded.last_status_message != "Logged out":
+                self.expired_email = loaded.user_email or ""
             self._session = ITMSWebSessionData()
             return self._session
 
@@ -868,6 +902,12 @@ class ITMSWebClient:
         if self._breaker_active():
             self.breaker().check()  # raises CircuitOpenError (a ConnectionError) while ITMS is down
 
+        if in_page_request() and method.upper() == "GET":
+            max_attempts = min(max_attempts, PAGE_MAX_ATTEMPTS)
+            page_limit = page_timeout_seconds()
+            current = kwargs.get("timeout", self.timeout)
+            kwargs["timeout"] = page_limit if not isinstance(current, (int, float)) else min(float(current), page_limit)
+
         try:
             resp = self._send_with_retries(method, url, max_attempts, idempotency_key, **kwargs)
         except requests.exceptions.SSLError:
@@ -890,7 +930,25 @@ class ITMSWebClient:
             self.record_timeout(f"HTTP {resp.status_code} from {url}")
         else:
             self.record_success()
+        self._note_if_signed_out(url, resp)
         return resp
+
+    def _note_if_signed_out(self, url: str, resp) -> None:
+        """ITMS sent a signed-in request to its login page: the sign-in has expired. Recorded on the
+        session so the person is asked to sign in again and background sync stops using it."""
+        try:
+            final_url = str(getattr(resp, "url", "") or "")
+            if URL_PATH_LOGIN in url or URL_PATH_LOGIN not in final_url:
+                return
+            session_data = self.session_store.session
+            if not session_data.is_authenticated:
+                return
+            session_data.is_authenticated = False
+            session_data.last_status_message = "Session expired on ITMS server. Please sign in again."
+            self.session_store.save(session_data)
+            logger.warning("ITMS sign-in expired for %s.", session_data.user_email or "this session")
+        except Exception as exc:  # bookkeeping must never fail the request
+            logger.debug("Could not record ITMS sign-out: %s", exc)
 
     def _send_with_retries(self, method: str, url: str, max_attempts: int,
                            idempotency_key: Optional[str], **kwargs) -> requests.Response:
@@ -936,6 +994,8 @@ class ITMSWebClient:
                         sleep_time = min(30.0, (2 ** attempt) * 2.0 + random.uniform(0.5, 1.5))
                     else:
                         sleep_time = min(60.0, max(1.0, sleep_time))
+                    if in_page_request() and method.upper() == "GET" and sleep_time > PAGE_MAX_SLEEP_SECONDS:
+                        return resp   # a page never waits out ITMS's "slow down": answer now
                     logger.warning(
                         "ITMS WebApp rate limit reached (HTTP 429) on %s (attempt %d/%d). Backing off for %.2fs...",
                         url, attempt, max_attempts, sleep_time
@@ -945,6 +1005,8 @@ class ITMSWebClient:
 
                 if resp.status_code in (502, 503, 504) and attempt < max_attempts:
                     sleep_time = min(10.0, (2 ** (attempt - 1)) + random.uniform(0.1, 0.5))
+                    if in_page_request() and method.upper() == "GET":
+                        sleep_time = min(sleep_time, PAGE_MAX_SLEEP_SECONDS)
                     logger.warning(
                         "ITMS WebApp server error HTTP %d on %s (attempt %d/%d). Retrying in %.2fs...",
                         resp.status_code, url, attempt, max_attempts, sleep_time
@@ -5974,6 +6036,11 @@ class ITMSWebClient:
         return {
             "url": self.base_url,
             "authenticated": is_valid and session_data.is_authenticated,
+            # Was signed in (email known) but the sign-in is no longer valid: ask to sign in again.
+            "expired": bool(session_data.user_email or getattr(self.session_store, "expired_email", ""))
+                       and not (is_valid and session_data.is_authenticated),
+            "expired_email": "" if (is_valid and session_data.is_authenticated)
+                             else (session_data.user_email or getattr(self.session_store, "expired_email", "")),
             "user_email": session_data.user_email,
             "user_uuid": session_data.user_uuid,
             "expires_in_days": days_left,
@@ -6051,6 +6118,10 @@ def background_sync_clients(bond_code: str = "") -> List["ITMSWebClient"]:
         email = (sess.itms_email or "").strip().lower()
         if email in seen or sess.user is None or not sess.user.is_active:
             continue
+        from django.utils import timezone as _tz
+        expires = getattr(sess, "expires_at", None)
+        if expires is not None and expires <= _tz.now():
+            continue   # cookies past their expiry: shown in Backoffice as needing a new sign-in
         if bond_code:
             try:
                 from core.services import bond_service

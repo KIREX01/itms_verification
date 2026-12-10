@@ -75,9 +75,13 @@ def carry(fn: Callable) -> Callable:
     def run(*args, **kwargs):
         def _target():
             # Background work maintains data for everyone: keep the bond, drop the person's account view.
-            from core.services import account_scope
-            with account_scope.unscoped():
-                return fn(*args, **kwargs)
+            from core.services import account_scope, itms_web_client
+            page_token = itms_web_client.set_page_request(False)   # background: full ITMS retries
+            try:
+                with account_scope.unscoped():
+                    return fn(*args, **kwargs)
+            finally:
+                itms_web_client.reset_page_request(page_token)
         return ctx.run(_target)
     return run
 

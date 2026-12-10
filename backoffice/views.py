@@ -169,8 +169,17 @@ def overview(request: HttpRequest) -> HttpResponse:
         recent=AdminAuditLog.objects.select_related("actor")[:12],
         clones=InstallRegistration.objects.filter(clone_detected_at__isnull=False).order_by("-clone_detected_at")[:10],
         failing_services=_failing_services(),
+        expired_itms=_expired_itms(),
     )
     return render(request, "backoffice/overview.html", ctx)
+
+
+def _expired_itms() -> list:
+    try:
+        from core.services import account_scope
+        return account_scope.expired_itms_signins(limit=20)
+    except Exception:
+        return []
 
 
 # ---------------------------------------------------------------------------

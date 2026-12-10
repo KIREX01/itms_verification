@@ -191,3 +191,18 @@ class HelperTeamLeaderTests(TestCase):
                                "team_leader_id": "", "confirm_password": "Owner-pass-1"})
         self.m.refresh_from_db()
         self.assertIsNone(self.m.team_leader_id)
+
+
+@override_settings(GOVERNANCE_ENFORCE=True, DEPLOYMENT_ROLE="central")
+class ExpiredItmsInboxTests(TestCase):
+    def test_inbox_lists_expired_itms_sign_ins(self):
+        from core.models import OperatorITMSSession
+        cache.clear()
+        admin = User.objects.create_superuser("owner3", "owner3@example.com", "Owner-pass-1")
+        c = admin_client_with_2fa(admin)
+        tl = User.objects.create_user("tl_e", "tl.e@gmail.com", "Tl-pass-123!", first_name="Esther")
+        OperatorITMSSession.objects.create(user=tl, itms_email="esther@itms-ug.com", is_authenticated=False,
+                                           last_status_message="Session expired on ITMS server.")
+        r = c.get("/backoffice/")
+        self.assertContains(r, "esther@itms-ug.com")
+        self.assertContains(r, "has expired")

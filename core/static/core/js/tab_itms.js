@@ -80,14 +80,21 @@ async function fetchItmsStatus(force = false) {
                 if (modalBtnDisconnect) modalBtnDisconnect.style.display = "inline-block";
             } else {
                 if (badge) {
-                    badge.className = "badge badge-yellow";
-                    badge.innerText = "ITMS not connected";
+                    badge.className = st.expired ? "badge badge-red" : "badge badge-yellow";
+                    badge.innerText = st.expired ? "ITMS sign-in expired" : "ITMS not connected";
                 }
                 if (strip) strip.dataset.state = "disconnected";
                 if (dot) dot.className = "c-dot bad";
                 if (sessionBadge) sessionBadge.innerText = "Not connected to ITMS";
-                if (accountEmail) accountEmail.innerText = "No account connected";
-                if (accountDetails) accountDetails.innerText = "Orders, archive and kits come from ITMS. Sign in to look them up and send installs.";
+                const expiredEmail = st.expired_email || st.user_email || "";
+                if (st.expired && expiredEmail) {
+                    if (accountEmail) accountEmail.innerHTML = `Sign-in for <strong>${escapeHtml(expiredEmail)}</strong> has expired`;
+                    if (accountDetails) accountDetails.innerText = "Sign in to ITMS again so your orders, kits and queued installs keep syncing.";
+                    if (sessionBadge) sessionBadge.innerText = "ITMS sign-in expired";
+                } else {
+                    if (accountEmail) accountEmail.innerText = "No account connected";
+                    if (accountDetails) accountDetails.innerText = "Orders, archive and kits come from ITMS. Sign in to look them up and send installs.";
+                }
                 if (btnDisconnectView) btnDisconnectView.style.display = "none";
                 if (btnSync) btnSync.classList.remove("primary");
                 if (settingsEmail) settingsEmail.innerText = "Not connected. Submissions in simulation mode.";

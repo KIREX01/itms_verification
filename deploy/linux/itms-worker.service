@@ -1,0 +1,33 @@
+[Unit]
+Description=CLOSE Copilot background worker (ITMS sync daemons and plate reader)
+After=network.target postgresql.service itms-gunicorn.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/itms
+Environment=DEPLOYMENT_ROLE=central
+Environment=DJANGO_SETTINGS_MODULE=itms_project.settings
+# Both services must say "external": the web process then only queues work for this one.
+Environment=CLOSE_BACKGROUND_WORKER=external
+ExecStart=/opt/itms/.venv/bin/python manage.py run_worker
+Restart=always
+RestartSec=5
+# Let a plate job or sync step finish (an interrupted job is re-queued on start anyway).
+TimeoutStopSec=60
+KillMode=mixed
+StandardOutput=append:/opt/itms/media/itms_worker.log
+StandardError=append:/opt/itms/media/itms_worker.log
+# The models stay loaded: give the worker its own memory ceiling instead of sharing gunicorn's.
+MemoryMax=3G
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/opt/itms /var/log
+
+[Install]
+WantedBy=multi-user.target

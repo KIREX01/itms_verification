@@ -1,7 +1,7 @@
 [Unit]
 Description=CLOSE Copilot (central backoffice, gunicorn)
 After=network.target postgresql.service
-Wants=postgresql.service
+Wants=postgresql.service itms-worker.service
 
 [Service]
 Type=simple
@@ -11,7 +11,10 @@ WorkingDirectory=/opt/itms
 # Settings read /opt/itms/.env themselves (django-environ).
 Environment=DEPLOYMENT_ROLE=central
 Environment=DJANGO_SETTINGS_MODULE=itms_project.settings
-# One worker process (ITMS sync daemons + install check-ins live in-process), bounded thread pool.
+# Sync daemons and the plate reader run in itms-worker.service; this process serves pages and queues
+# work. Install BOTH units together (without the worker, nothing syncs or reads plates).
+Environment=CLOSE_BACKGROUND_WORKER=external
+# One web process, bounded thread pool (install check-ins live in-process).
 ExecStart=/opt/itms/.venv/bin/gunicorn itms_project.wsgi:application \
     --bind 127.0.0.1:8000 --workers 1 --threads 8 --worker-class gthread \
     --timeout 300 --graceful-timeout 30 --keep-alive 5 \

@@ -1091,10 +1091,8 @@ def api_shift_date(request: HttpRequest) -> JsonResponse:
         finally:
             date_service.reset_request_working_day(tokens)
         try:
-            from core.services.order_sync import ShiftOrderSyncDaemon
-            ShiftOrderSyncDaemon.get_instance().notify_day_orders_detected(
-                active_shift.get("suffix")
-            )
+            from core.services import background
+            background.request("order_sync", "notify_day_orders_detected", active_shift.get("suffix"))
         except Exception:
             pass
         return JsonResponse({

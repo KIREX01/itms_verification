@@ -38,10 +38,9 @@ def _safe(fn: Callable[[], Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def _order_sync_status() -> Dict[str, Any]:
-    from core.services.order_sync import ShiftOrderSyncDaemon
-    from core.services import config_service
+    from core.services import background, config_service
 
-    d = ShiftOrderSyncDaemon.get_instance().get_status()
+    d = background.daemon_status("order_sync")
     return {"running": bool(d.get("is_running")), "enabled": bool(config_service.get_setting("sync.auto_sync_enabled", True)),
             "interval_seconds": d.get("interval_seconds"), "last_run": d.get("last_run_time"),
             "runs": d.get("run_count"), "last_result": _short(d.get("last_result")), **_itms_account()}
@@ -62,9 +61,9 @@ def _itms_account() -> Dict[str, Any]:
 
 
 def _kit_sync_status() -> Dict[str, Any]:
-    from core.services import config_service, kit_provisioning_service
+    from core.services import background, config_service
 
-    d = kit_provisioning_service.MorningKitSyncDaemon.get_instance().get_status()
+    d = background.daemon_status("kit_sync")
     return {"running": bool(d.get("is_running")), "enabled": bool(config_service.get_setting("sync.auto_sync_enabled", True)),
             "interval_seconds": d.get("interval_seconds"), "last_run": d.get("last_run_time"),
             "runs": d.get("run_count"), "last_result": _short(d.get("last_result"))}
@@ -87,12 +86,12 @@ def _outbox_status() -> Dict[str, Any]:
     from core.models import VehicleInstallationPair
     from core.services import config_service
 
-    from core.services.outbox_daemon import OfflineOutboxDaemon
+    from core.services import background
 
-    d = OfflineOutboxDaemon.get_instance().status()
+    d = background.daemon_status("outbox")
     return {"enabled": bool(config_service.get_setting("outbox.enabled", True)),
-            "running": d["running"], "interval_seconds": d["interval_seconds"],
-            "last_result": d["last_result"], "last_run": d["last_run"],
+            "running": d.get("running"), "interval_seconds": d.get("interval_seconds"),
+            "last_result": _short(d.get("last_result")), "last_run": d.get("last_run"),
             "queued": VehicleInstallationPair.objects.filter(verification_status="OFFLINE_OUTBOX").count(),
             "failed": VehicleInstallationPair.objects.filter(verification_status="FAILED").count()}
 
@@ -140,22 +139,21 @@ def failing(status: Dict[str, Dict[str, Any]]) -> list:
 # Actions (the whitelist; remote commands can only name one of these)
 # ---------------------------------------------------------------------------
 def _order_sync_now(args):
-    from core.services.order_sync import ShiftOrderSyncDaemon
-    return _short(ShiftOrderSyncDaemon.get_instance().trigger_sync(force=True))
+    from core.services import background
+    return _short(background.request("order_sync", "trigger_sync", force=True))
 
 
 def _kit_sync_now(args):
-    from core.services import kit_provisioning_service
-    return _short(kit_provisioning_service.MorningKitSyncDaemon.get_instance().trigger_sync(force=True))
+    from core.services import background
+    return _short(background.request("kit_sync", "trigger_sync", force=True))
 
 
 def _set_auto_sync(enabled: bool):
     def action(args):
-        from core.services import config_service, kit_provisioning_service
-        from core.services.order_sync import ShiftOrderSyncDaemon
+        from core.services import background, config_service
         config_service.set_setting("sync.auto_sync_enabled", enabled)
-        for daemon in (ShiftOrderSyncDaemon.get_instance(), kit_provisioning_service.MorningKitSyncDaemon.get_instance()):
-            daemon.start() if enabled else daemon.stop()
+        for name in ("order_sync", "kit_sync"):
+            background.request(name, "start" if enabled else "stop")
         return "Automatic ITMS sync " + ("resumed" if enabled else "paused")
     return action
 

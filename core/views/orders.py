@@ -1008,9 +1008,10 @@ def api_itms_sync_now(request: HttpRequest) -> JsonResponse:
             "error": "ITMS WebApp session is not connected or has expired. Please connect your ITMS account.",
         }, status=401)
 
-    from core.services.order_sync import OrderSyncService, ShiftOrderSyncDaemon
+    from core.services.order_sync import OrderSyncService
     sync_svc = OrderSyncService(client=client)
-    daemon_status = ShiftOrderSyncDaemon.get_instance().get_status()
+    from core.services import background
+    daemon_status = background.daemon_status("order_sync")
 
     if tab in ("kits", "installation_kits"):
         pages_to_sync = max(1, min(50, pages if pages > 1 else int(request.POST.get("pages", 25))))

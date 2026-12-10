@@ -56,6 +56,9 @@ def _use_subprocess() -> bool:
 
     if getattr(settings, "IS_TESTING", False):
         return False
+    import os
+    if os.environ.get("CLOSE_WORKER_PROCESS") == "1":
+        return False   # the background worker reads plates itself: models stay loaded between jobs
     return bool(config_service.get_setting("vision.pipeline_in_subprocess", True))
 
 
@@ -304,5 +307,108 @@ class PipelineRunner:
                 pass
 
 
-# Global singleton instance
-runner = PipelineRunner()
+class DbPipelineRunner:
+    """Same interface as PipelineRunner, for the separate background worker: jobs are VisionJob rows
+    (they survive restarts), the worker runs them (`run_next_job`), and status is read from the rows."""
+
+    ACTIVE = ("QUEUED", "RUNNING")
+
+    @staticmethod
+    def _jobs():
+        from core.models import VisionJob
+        return VisionJob.objects
+
+    def request_batch(self, batch_id: str, task_type: str = "vision", light: bool = True) -> str:
+        jobs = self._jobs()
+        busy = jobs.filter(status__in=self.ACTIVE).exists()
+        if not jobs.filter(status="QUEUED", task_type=task_type, batch_id=batch_id, light=light).exists():
+            jobs.create(task_type=task_type, batch_id=batch_id, light=light)
+        return "queued" if busy else "started"
+
+    def start_pipeline(self, task_type: str = "full_pipeline", batch_id: Optional[str] = None,
+                       user_id: Optional[int] = None) -> bool:
+        jobs = self._jobs()
+        if jobs.filter(status__in=self.ACTIVE).exists():
+            return False
+        jobs.create(task_type=task_type, batch_id=batch_id or "", user_id=user_id)
+        return True
+
+    def is_waiting(self, batch_id: str) -> bool:
+        return self._jobs().filter(status__in=self.ACTIVE, batch_id=batch_id).exists()
+
+    def get_status(self) -> Dict[str, Any]:
+        jobs = self._jobs()
+        queued = jobs.filter(status="QUEUED").count()
+        job = jobs.filter(status="RUNNING").first() or jobs.filter(status="QUEUED").first()             or jobs.exclude(status__in=self.ACTIVE).order_by("-finished_at", "-id").first()
+        if job is None:
+            return {"running": False, "task_type": "", "batch_id": None, "queued": 0, "stage": "IDLE",
+                    "progress_pct": 0, "message": "System ready.", "started_at": None, "completed_at": None,
+                    "success": True, "logs": []}
+        active = job.status in self.ACTIVE
+        return {
+            "running": active, "task_type": job.task_type, "batch_id": job.batch_id or None,
+            "queued": queued, "user_id": job.user_id,
+            "stage": job.stage or ("INITIALIZING" if active else ("COMPLETED" if job.success else "FAILED")),
+            "progress_pct": job.progress_pct, "message": job.message or ("Waiting for the plate reader..." if job.status == "QUEUED" else ""),
+            "started_at": job.started_at.isoformat() if job.started_at else None,
+            "completed_at": job.finished_at.isoformat() if job.finished_at else None,
+            "success": job.success, "logs": list(job.logs or [])[-150:],
+        }
+
+
+def requeue_interrupted_jobs() -> int:
+    """Worker start: a job left RUNNING by a crash or restart goes back to the queue."""
+    from core.models import VisionJob
+    return VisionJob.objects.filter(status="RUNNING").update(status="QUEUED", stage="", progress_pct=0)
+
+
+def run_next_job() -> bool:
+    """Worker: claims the oldest queued job and runs it here. Returns False when the queue is empty."""
+    from django.utils import timezone
+    from core.models import VisionJob
+    job = VisionJob.objects.filter(status="QUEUED").order_by("created_at", "id").first()
+    if job is None:
+        return False
+    if not VisionJob.objects.filter(pk=job.pk, status="QUEUED").update(status="RUNNING", started_at=timezone.now()):
+        return True   # another worker took it
+    local = PipelineRunner()
+    with local._lock:
+        local._begin(job.task_type, job.batch_id or None)
+        local._status["user_id"] = job.user_id
+    done = threading.Event()
+
+    def _mirror():
+        while not done.wait(1.0):
+            _save_job_status(job.pk, local.get_status(), final=False)
+    mirror = threading.Thread(target=_mirror, daemon=True, name="CLOSE-JobStatus")
+    mirror.start()
+    try:
+        local._run_worker(job.task_type, job.batch_id or None, light=job.light)
+    finally:
+        done.set()
+        mirror.join(timeout=5)
+        _save_job_status(job.pk, local.get_status(), final=True)
+    return True
+
+
+def _save_job_status(job_id: int, st: Dict[str, Any], final: bool) -> None:
+    from django.utils import timezone
+    from core.models import VisionJob
+    fields = {"stage": str(st.get("stage") or "")[:32], "progress_pct": int(st.get("progress_pct") or 0),
+              "message": str(st.get("message") or "")[:500], "logs": list(st.get("logs") or [])[-150:],
+              "success": bool(st.get("success", True))}
+    if final:
+        fields.update(status="DONE" if fields["success"] else "FAILED", finished_at=timezone.now())
+    try:
+        VisionJob.objects.filter(pk=job_id).update(**fields)
+    except Exception as exc:
+        logger.warning("Could not save plate job %s status: %s", job_id, exc)
+
+
+def _make_runner():
+    from core.services import background
+    return DbPipelineRunner() if background.external() else PipelineRunner()
+
+
+# Global singleton instance (in-process on laptops; a queue for the separate worker on the server)
+runner = _make_runner()

@@ -1715,3 +1715,48 @@ class KitAccess(models.Model):
 
     def __str__(self) -> str:
         return f"{self.kit_id} <- {self.account_email}"
+
+
+class VisionJob(models.Model):
+    """A plate-reading (or matching / sync) job for the separate background worker. Queued by the web
+    process, run one at a time by `manage.py run_worker`, so a restart never loses a job."""
+
+    class Status(models.TextChoices):
+        QUEUED = "QUEUED", "Queued"
+        RUNNING = "RUNNING", "Running"
+        DONE = "DONE", "Done"
+        FAILED = "FAILED", "Failed"
+
+    task_type = models.CharField(max_length=32, default="vision")
+    batch_id = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    light = models.BooleanField(default=False)
+    user_id = models.IntegerField(null=True, blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.QUEUED, db_index=True)
+    stage = models.CharField(max_length=32, blank=True, default="")
+    progress_pct = models.PositiveSmallIntegerField(default=0)
+    message = models.CharField(max_length=500, blank=True, default="")
+    logs = models.JSONField(default=list, blank=True)
+    success = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["status", "created_at"])]
+
+    def __str__(self) -> str:
+        return f"{self.task_type} {self.batch_id or '(all)'} [{self.status}]"
+
+
+class BackgroundServiceState(models.Model):
+    """What the separate background worker last reported for one daemon, and what the web side asked it
+    to do (core.services.background)."""
+
+    name = models.CharField(max_length=32, primary_key=True)
+    status = models.JSONField(default=dict, blank=True)
+    pending = models.JSONField(default=list, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self) -> str:
+        return self.name

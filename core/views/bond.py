@@ -1099,8 +1099,8 @@ def api_stock_kits_readiness(request: HttpRequest) -> JsonResponse:
         s = c[6:] if len(c) >= 7 else "UG"
         series_breakdown[s] = series_breakdown.get(s, 0) + 1
 
-    daemon = kit_provisioning_service.MorningKitSyncDaemon.get_instance()
-    daemon_status = daemon.get_status()
+    from core.services import background
+    daemon_status = background.daemon_status("kit_sync")
 
     # Check if candidate plates were provided for validation
     plates_raw = None

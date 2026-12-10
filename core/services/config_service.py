@@ -1085,6 +1085,21 @@ def get_database_config(base_dir: Path) -> Dict[str, Any]:
                 password=pg_pwd,
                 timeout=2,
             )
+            if not reach.get("success") and os.environ.get("DEPLOYMENT_ROLE", "edge").strip().lower() == "central":
+                # The central server must never run on a different (empty) database because PostgreSQL
+                # was slow to start: that splits everyone's data. Wait briefly, then refuse to start
+                # (systemd restarts the service until the database is back).
+                import time
+                for _ in range(15):
+                    time.sleep(2)
+                    reach = test_postgres_connection(host=pg_host, port=pg_port, dbname=pg_db,
+                                                     user=pg_user, password=pg_pwd, timeout=2)
+                    if reach.get("success"):
+                        break
+                else:
+                    raise RuntimeError(
+                        f"PostgreSQL ({pg_db}@{pg_host}:{pg_port}) is unreachable: {reach.get('error')}. "
+                        "The central server does not start on a fallback database.")
             if not reach.get("success"):
                 logger.warning(
                     "PostgreSQL configured in last session (%s@%s:%s) is unreachable: %s. Falling back to local SQLite.",

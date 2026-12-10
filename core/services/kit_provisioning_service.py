@@ -41,9 +41,15 @@ def sync_and_provision_warehouse_kits(
     delay: float = 0.35,
     force_all_pages: bool = False,
     log_callback: Optional[Any] = None,
+    client: Optional[Any] = None,
+    _crawl_only: bool = False,
 ) -> Dict[str, Any]:
     """
     Synchronizes, provisions, and marks installation kits as 'New' in warehouse stock.
+
+    Central server, outside a bond (daemons): ITMS is crawled once per connected account with that
+    operator's own session, then each bond is provisioned on its own (its own plates, kits filed
+    under that bond). Inside a request: the request's bond only.
 
     Collects plates globally (unconstrained by shift date) from:
     1. Inbound deliveries (StockDeliveryItem).
@@ -59,8 +65,20 @@ def sync_and_provision_warehouse_kits(
       and warehouse set to the operating facility (e.g. AGM SPIRO).
     """
     start_time = time.time()
-    active_bond = bond_service.get_active_bond()
-    wh_name = facility_name or active_bond.get("name", "AGM (INSTALLATION) SOLUTIONS UGANDA LIMITED (SPIRO)")
+    from django.conf import settings as _settings
+    from core.services import bond_scope
+    central = getattr(_settings, "DEPLOYMENT_ROLE", "edge") == "central"
+    bond = bond_scope.current_bond()
+    if central and not bond and not _crawl_only:
+        return _provision_every_account_and_bond(
+            target_date_suffix=target_date_suffix, source_plates=source_plates, sync_itms=sync_itms,
+            max_pages=max_pages, delay=delay, force_all_pages=force_all_pages, log_callback=log_callback,
+            client=client)
+    if central and bond:
+        wh_name = facility_name or bond_service._bond_display_name(bond)
+    else:
+        active_bond = bond_service.get_active_bond()
+        wh_name = facility_name or active_bond.get("name", "AGM (INSTALLATION) SOLUTIONS UGANDA LIMITED (SPIRO)")
 
     if max_pages is None:
         try:
@@ -72,10 +90,11 @@ def sync_and_provision_warehouse_kits(
 
     candidate_plates: Set[str] = set()
 
-    # 1. Gather plates from all inbound deliveries
-    delivery_plates = set(
-        StockDeliveryItem.objects.exclude(registration_number="").values_list("registration_number", flat=True)
-    )
+    # 1. Gather plates from all inbound deliveries (central: this bond's deliveries only)
+    delivery_qs = StockDeliveryItem.objects.exclude(registration_number="")
+    if central and bond:
+        delivery_qs = delivery_qs.filter(delivery__facility_code__in=[bond, f"{bond}_STORAGE"])
+    delivery_plates = set(delivery_qs.values_list("registration_number", flat=True))
     for p in delivery_plates:
         c = normalizer.canonicalize(p)
         if c:
@@ -110,7 +129,7 @@ def sync_and_provision_warehouse_kits(
 
     if sync_itms:
         try:
-            client = background_client(get_web_client)
+            client = client or background_client(get_web_client)
             session = client.session_store.session
             if session and session.is_cookie_valid():
                 # A. Multi-page crawling first across all 100+ pages on ITMS
@@ -128,7 +147,10 @@ def sync_and_provision_warehouse_kits(
                     itms_synced_count += fetched
                     itms_pages_crawled = crawl_res.get("pages_crawled", 0)
                     itms_status = f"✓ Fetched {itms_synced_count} kits across {itms_pages_crawled} pages"
-                    for k in InstallationKit.objects.exclude(registration_number="").values_list("registration_number", flat=True):
+                    crawled = InstallationKit.objects.exclude(registration_number="")
+                    if central and bond:
+                        crawled = crawled.filter(facility_code__in=[bond, f"{bond}_STORAGE"])
+                    for k in crawled.values_list("registration_number", flat=True):
                         c = normalizer.canonicalize(k)
                         if c:
                             candidate_plates.add(c)
@@ -162,11 +184,16 @@ def sync_and_provision_warehouse_kits(
             if log_callback:
                 log_callback(f"⚠️ ITMS kit sync error: {itms_err}")
 
+    if _crawl_only:
+        return {"success": itms_error is None, "itms_kits_synced": itms_synced_count,
+                "itms_pages_crawled": itms_pages_crawled, "itms_status": itms_status, "itms_error": itms_error}
+
     if not candidate_plates:
-        # Fallback to existing InstallationKit records in database
-        candidate_plates = set(
-            InstallationKit.objects.exclude(registration_number="").values_list("registration_number", flat=True)
-        )
+        # Fallback to existing InstallationKit records in database (central: this bond's)
+        fallback_qs = InstallationKit.objects.exclude(registration_number="")
+        if central and bond:
+            fallback_qs = fallback_qs.filter(facility_code__in=[bond, f"{bond}_STORAGE"])
+        candidate_plates = set(fallback_qs.values_list("registration_number", flat=True))
 
     # Pre-fetch existing orders to identify already allocated/installed plates using light values_list
     orders_vals = InstallationOrder.objects.exclude(registration_number="").values_list(
@@ -239,6 +266,7 @@ def sync_and_provision_warehouse_kits(
                     status=target_status,
                     warehouse=wh_name,
                     created_date=today_str,
+                    **({"facility_code": bond} if central and bond else {}),
                 )
             )
 
@@ -283,6 +311,59 @@ def sync_and_provision_warehouse_kits(
         ),
     }
 
+
+
+def _stock_bonds() -> List[str]:
+    """Physical bonds that keep stock on this server (deliveries, returns or kits filed under them)."""
+    from core.models import StockDelivery
+    codes = set(StockDelivery.all_bonds.values_list("facility_code", flat=True).distinct())
+    codes |= set(StockReturnScan.all_bonds.values_list("facility_code", flat=True).distinct())
+    codes |= set(InstallationKit.all_accounts.values_list("facility_code", flat=True).distinct())
+    out = set()
+    for c in codes:
+        c = (c or "").strip().upper()
+        if c.endswith("_STORAGE"):
+            c = c[: -len("_STORAGE")]
+        if c:
+            out.add(c)
+    return sorted(out)
+
+
+def _provision_every_account_and_bond(sync_itms: bool, client: Optional[Any] = None, **kwargs) -> Dict[str, Any]:
+    """Central daemons: crawl ITMS once per connected account (each failure isolated), then provision
+    every bond on its own."""
+    from core.services import bond_scope
+    from core.services.itms_web_client import background_sync_clients
+
+    crawls: Dict[str, Any] = {}
+    if sync_itms:
+        for c in ([client] if client is not None else background_sync_clients()):
+            account = getattr(getattr(c.session_store, "session", None), "user_email", "") or "unknown"
+            try:
+                crawls[account] = sync_and_provision_warehouse_kits(
+                    sync_itms=True, client=c, _crawl_only=True,
+                    **{k: v for k, v in kwargs.items() if k in ("max_pages", "delay", "force_all_pages", "log_callback")})
+            except Exception as exc:
+                logger.warning("Kit crawl failed for ITMS account %s: %s", account, exc)
+                crawls[account] = {"success": False, "itms_error": str(exc)}
+    per_bond: Dict[str, Any] = {}
+    for bond in _stock_bonds():
+        try:
+            with bond_scope.bond_scope(bond):
+                per_bond[bond] = sync_and_provision_warehouse_kits(sync_itms=False, **kwargs)
+        except Exception as exc:
+            logger.warning("Kit provisioning failed for bond %s: %s", bond, exc)
+            per_bond[bond] = {"success": False, "message": str(exc)}
+    synced = sum(int(r.get("itms_kits_synced", 0) or 0) for r in crawls.values())
+    ready = sum(int(r.get("new_kits_ready_count", 0) or 0) for r in per_bond.values())
+    return {
+        "success": all(r.get("success", False) for r in per_bond.values()) if per_bond else True,
+        "accounts": crawls, "bonds": per_bond,
+        "itms_kits_synced": synced, "new_kits_ready_count": ready,
+        "total_candidates_processed": sum(int(r.get("total_candidates_processed", 0) or 0) for r in per_bond.values()),
+        "message": f"Kits: {synced} fetched from {len(crawls)} ITMS account(s); {ready} ready across "
+                   f"{len(per_bond)} bond(s).",
+    }
 
 def verify_scanned_kits_stock(
     scanned_plates: Iterable[str],

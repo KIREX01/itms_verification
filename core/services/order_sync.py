@@ -953,6 +953,17 @@ class OrderSyncService:
 
 
 
+def _isolated(svc: "OrderSyncService", what: str, fn, **kwargs) -> Dict[str, Any]:
+    """Runs one account's sync step; a failure is logged and reported for that account only."""
+    from django.db import close_old_connections
+    try:
+        return fn(**kwargs)
+    except Exception as exc:
+        logger.warning("ITMS sync (%s) failed for account %s: %s", what, svc.account or "local", exc)
+        close_old_connections()   # a broken connection must not poison the next account's step
+        return {"success": False, "message": f"{what} failed: {exc}"[:300]}
+
+
 def _run_unscoped_methods() -> None:
     """Sync keeps data for every account (unique order numbers / kit codes), so even when a page starts
     it, it must see every row: the person's account view applies to what is shown, not to the sync."""
@@ -1198,7 +1209,9 @@ class ShiftOrderSyncDaemon:
             # One pass per connected ITMS account (each with that operator's own session).
             per_account = {}
             for svc in services:
-                per_account[svc.account or "local"] = svc.sync_active_orders(
+                # One account failing (expired sign-in, bad data) never stops the other accounts.
+                per_account[svc.account or "local"] = _isolated(
+                    svc, "active orders", svc.sync_active_orders,
                     force=True, max_pages=_setting_pages("crawl.max_active_pages", 25))
             active_res = {
                 "created": sum(int(r.get("created", 0) or 0) for r in per_account.values()),
@@ -1244,7 +1257,8 @@ class ShiftOrderSyncDaemon:
         if archive_due:
             for svc in services:
                 for sfx in sorted(target_suffixes):
-                    archive_res = svc.sync_archive_today(
+                    archive_res = _isolated(
+                        svc, f"archive {sfx}", svc.sync_archive_today,
                         target_date=sfx,
                         force=True,
                         max_pages=_setting_pages("crawl.max_archive_pages", 50),
@@ -1258,7 +1272,7 @@ class ShiftOrderSyncDaemon:
         if kits_due:
             kits_res = {}
             for svc in services:
-                kits_res = svc.sync_installation_kits_scoped(max_pages=None, force=True)
+                kits_res = _isolated(svc, "kits", svc.sync_installation_kits_scoped, max_pages=None, force=True)
             for sfx in sorted(target_suffixes):
                 try:
                     prov_res = kit_provisioning_service.sync_and_provision_warehouse_kits(
@@ -1336,7 +1350,8 @@ class ShiftOrderSyncDaemon:
         from core.services.itms_web_client import background_sync_clients
         res = {}
         for client in background_sync_clients():
-            res = OrderSyncService(client=client).sync_shift_scoped(target_date=target_date, force=force)
+            svc = OrderSyncService(client=client)
+            res = _isolated(svc, "shift", svc.sync_shift_scoped, target_date=target_date, force=force)
         now_done = time.time()
         self._last_run_time = timezone.now()
         self._last_sync_timestamp = now_done

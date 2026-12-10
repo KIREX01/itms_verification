@@ -1,6 +1,7 @@
 [Unit]
 Description=CLOSE Copilot (central backoffice, gunicorn)
 After=network.target postgresql.service
+Wants=postgresql.service
 
 [Service]
 Type=simple

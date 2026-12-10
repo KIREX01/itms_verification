@@ -121,12 +121,15 @@ def submit_pair(
 
     # Cross-Account Safety Check: ensure session matches order account ownership
     if backend_mode in ("live_web", "web", "live"):
+        from core.services import account_scope
         from core.services.itms_web_client import get_web_client
-        web_client = get_web_client(user=effective_operator)
+        # A Helper's capture is submitted with their Team Leader's ITMS session (whose account it is).
+        web_client = get_web_client(user=account_scope.submission_user_for(effective_operator))
 
         active_session_email = (web_client.session_store.session.user_email or "").strip().lower()
         order_acc = (order.account_email or "").strip().lower()
-        if active_session_email and order_acc and active_session_email != order_acc:
+        # Allowed: the order's first owner or any account ITMS showed it to (shared orders).
+        if active_session_email and order_acc and not account_scope.account_sees_order(active_session_email, order):
             err_msg = (
                 f"Cross-account submission blocked: Order #{order.order_number} is linked to "
                 f"'{order.account_email}', but active ITMS session is '{active_session_email}'."
@@ -199,8 +202,9 @@ def submit_pair(
     if backend_mode in ("live_web", "web", "live"):
         from core.services.itms_web_client import get_web_client
         from core.services.submission_lock import submission_lock, SubmissionLockError
+        from core.services import account_scope
 
-        web_client = get_web_client(user=effective_operator)
+        web_client = get_web_client(user=account_scope.submission_user_for(effective_operator))
         actual_front_path = str(front_path) if front_path.is_file() else pair.front_image.vault_file
         actual_rear_path = str(rear_path) if rear_path.is_file() else pair.rear_image.vault_file
         op_name = getattr(effective_operator, "username", str(effective_operator or "Operator"))

@@ -277,3 +277,30 @@ def report_account_for(user, facility_code: str = "") -> Optional[str]:
     if roles & set(BOND_WIDE_ROLES):
         return None
     return capture_account_for(user, facility_code) or None
+
+
+def submission_user_for(operator):
+    """Whose ITMS session submits a pair: the operator's own if they are signed in to ITMS, else (Helper)
+    the assigned Team Leader whose account the capture belongs to. Never an unrelated account."""
+    if operator is None:
+        return None
+    from core.models import OperatorITMSSession
+    if OperatorITMSSession.objects.filter(user_id=operator.pk, is_authenticated=True).exclude(itms_email="").exists():
+        return operator
+    account = capture_account_for(operator)
+    if not account:
+        return operator
+    sess = (OperatorITMSSession.objects.filter(itms_email__iexact=account, is_authenticated=True)
+            .select_related("user").order_by("-saved_at").first())
+    return sess.user if sess and sess.user_id else operator
+
+
+def account_sees_order(account_email: str, order) -> bool:
+    """True if ITMS showed this order to the account (its first owner or a recorded access)."""
+    account = norm(account_email)
+    if not account or order is None:
+        return False
+    if norm(getattr(order, "account_email", "")) == account:
+        return True
+    from core.models import OrderAccess
+    return OrderAccess.objects.filter(order_id=order.pk, account_email=account).exists()

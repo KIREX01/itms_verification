@@ -346,11 +346,14 @@ def verify_device_code(request, dev, code: str):
     code = (code or "").strip().replace(" ", "")
     if not dev.access_code_hash or not dev.access_code_expires_at or dev.access_code_expires_at < timezone.now():
         raise ValueError("That code has expired. Send a new one.")
+    dev.refresh_from_db(fields=["access_code_attempts"])
     if dev.access_code_attempts >= CODE_MAX_ATTEMPTS:
         raise ValueError("Too many wrong codes. Send a new one.")
     expected = hashlib.sha256(f"{dev.device_id}:{code}".encode()).hexdigest()
     if not (len(code) == 6 and code.isdigit() and hmac.compare_digest(expected, dev.access_code_hash)):
-        AuthorizedDevice.objects.filter(pk=dev.pk).update(access_code_attempts=dev.access_code_attempts + 1)
+        from django.db.models import F
+        # F(): guesses sent at the same moment all count (a stale value would let them through).
+        AuthorizedDevice.objects.filter(pk=dev.pk).update(access_code_attempts=F("access_code_attempts") + 1)
         security_event("ACTIVATION_FAILED", request=request, username=dev.access_code_email,
                        device_id=dev.device_id, reason="wrong device code")
         raise ValueError("That code is not right. Check the email and try again.")

@@ -327,7 +327,9 @@ def _link_devices(user, req: AccessRequest) -> int:
     emails = {e.lower() for e in (req.email, req.company_email) if e}
     q = Q()
     for e in emails:
-        q |= Q(authorized_email__iexact=e) | Q(request_email__iexact=e) | Q(access_code_email__iexact=e)
+        # Only a PROVEN email (the emailed device code was entered): request_email and access_code_email
+        # are just typed in, so anyone's device could claim someone else's address.
+        q |= Q(authorized_email__iexact=e)
     return AuthorizedDevice.objects.filter(q, user__isnull=True).update(
         user=user, request_name=(user.get_full_name() or user.username)[:150], authorized_email=user.email)
 
@@ -453,11 +455,16 @@ def self_signup(request, username: str, password: str, password_confirm: str,
 
     invite = (AccessRequest.objects.filter(email__iexact=email, status=AccessRequest.Status.GRANTED)
               .order_by("-reviewed_at").first())
+    if invite is not None and invite.invite_expires_at and invite.invite_expires_at <= timezone.now():
+        invite = None   # an expired grant gives no role; the administrator assigns one
     with transaction.atomic():
         user, err = auth_service.create_operator_account(
             username=username, password=password, full_name=f"{first_name} {last_name}", email=email)
         if user is None:
             raise OnboardingError(err)
+        if User.objects.filter(email__iexact=email).exclude(pk=user.pk).exists():
+            # Two sign-ups for the same email at the same moment: keep the first.
+            raise OnboardingError("An account with this email already exists. Sign in instead.")
         user.first_name, user.last_name = first_name, last_name
         user.save(update_fields=["first_name", "last_name"])
         state, _ = AccountState.objects.get_or_create(user=user)

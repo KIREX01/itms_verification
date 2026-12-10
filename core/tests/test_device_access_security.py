@@ -13,7 +13,20 @@ from core.services import device_access_service
 
 User = get_user_model()
 
+# MAC addresses as the server sees them on the LAN (ARP). A MAC the client sends is never trusted.
+NETWORK_MACS = {
+    "192.168.1.10": "AA:BB:CC:11:22:33",
+    "192.168.1.25": "DD:EE:FF:44:55:66",
+    "10.42.0.88": "12:34:56:78:9A:BC",
+    "203.0.113.55": "DE:AD:BE:EF:00:01",
+}
 
+
+def _network_mac(client_ip, request=None):
+    return NETWORK_MACS.get(client_ip, "")
+
+
+@patch("core.services.device_access_service.resolve_client_mac_address", side_effect=_network_mac)
 class DeviceAndEmailAccessControlTests(TestCase):
     def _security_admin(self):
         admin, _ = User.objects.get_or_create(
@@ -40,7 +53,7 @@ class DeviceAndEmailAccessControlTests(TestCase):
             is_active=True,
         )
 
-    def test_existing_user_and_multi_device_account_sharing_never_blocked(self):
+    def test_existing_user_and_multi_device_account_sharing_never_blocked(self, _mac):
         """
         One operator account shared between Team Leader (Desktop) and Fitter (Mobile)
         must automatically authorize both devices without blocking either.
@@ -48,12 +61,10 @@ class DeviceAndEmailAccessControlTests(TestCase):
         desktop_client = Client(
             HTTP_USER_AGENT="Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/125.0",
             REMOTE_ADDR="192.168.1.10",
-            HTTP_X_DEVICE_MAC="AA:BB:CC:11:22:33",
         )
         mobile_client = Client(
             HTTP_USER_AGENT="Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36",
             REMOTE_ADDR="192.168.1.25",
-            HTTP_X_DEVICE_MAC="DD:EE:FF:44:55:66",
         )
 
         resp1 = desktop_client.post(reverse("core:login"), {
@@ -80,7 +91,7 @@ class DeviceAndEmailAccessControlTests(TestCase):
         self.assertEqual(desktop_client.get(reverse("core:api_stats")).status_code, 200)
         self.assertEqual(mobile_client.get(reverse("core:mobile_companion")).status_code, 200)
 
-    def test_auto_sync_existing_active_accounts_and_auto_fill_mac(self):
+    def test_auto_sync_existing_active_accounts_and_auto_fill_mac(self, _mac):
         """
         Already-active operator accounts are automatically registered into AuthorizedDevice
         with their host/ARP IP and MAC address auto-populated.
@@ -98,7 +109,7 @@ class DeviceAndEmailAccessControlTests(TestCase):
         if expected_local_mac:
             self.assertEqual(dev.mac_address, expected_local_mac)
 
-    def test_qr_code_pairing_token_auto_authorizes_mobile_companion(self):
+    def test_qr_code_pairing_token_auto_authorizes_mobile_companion(self, _mac):
         """
         Scanning the QR code on the Team Leader's Desktop (?pair_token=...)
         automatically authorizes the Fitter's mobile device and logs into the shared account.
@@ -110,7 +121,6 @@ class DeviceAndEmailAccessControlTests(TestCase):
         qr_mobile_client = Client(
             HTTP_USER_AGENT="Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile",
             REMOTE_ADDR="10.42.0.88",
-            HTTP_X_DEVICE_MAC="12:34:56:78:9A:BC",
         )
         resp = qr_mobile_client.get(f"{reverse('core:mobile_companion')}?pair_token={pair_token}")
         self.assertEqual(resp.status_code, 200)
@@ -122,7 +132,7 @@ class DeviceAndEmailAccessControlTests(TestCase):
         self.assertEqual(dev.linked_via, AuthorizedDevice.LinkMethod.QR_PAIRING)
         self.assertEqual(dev.user, self.user)
 
-    def test_ip_cidr_and_mac_block_enforcement_and_unblock(self):
+    def test_ip_cidr_and_mac_block_enforcement_and_unblock(self, _mac):
         """
         Blocking an IP, CIDR subnet, or MAC address blocks API and browser access (403),
         while still allowing access to /access/request/ so the operator can request activation.
@@ -130,7 +140,6 @@ class DeviceAndEmailAccessControlTests(TestCase):
         bad_client = Client(
             HTTP_USER_AGENT="Mozilla/5.0 (X11; Linux x86_64)",
             REMOTE_ADDR="203.0.113.55",
-            HTTP_X_DEVICE_MAC="DE:AD:BE:EF:00:01",
         )
         bad_client.force_login(self.user)
 
@@ -152,8 +161,9 @@ class DeviceAndEmailAccessControlTests(TestCase):
         self.assertEqual(web_resp.status_code, 403)
         self.assertContains(web_resp, "Access verification", status_code=403)
 
+        # The older request page is retired: it leads to /device/.
         req_page = bad_client.get(reverse("core:device_access_request"))
-        self.assertEqual(req_page.status_code, 200)
+        self.assertRedirects(req_page, "/device/", fetch_redirect_response=False)
 
         device_access_service.unblock_device_or_target("DE:AD:BE:EF:00:01")
         self.assertEqual(bad_client.get(reverse("core:api_stats")).status_code, 200)
@@ -164,7 +174,7 @@ class DeviceAndEmailAccessControlTests(TestCase):
         self.assertEqual(bad_client.get(reverse("core:api_stats")).status_code, 200)
 
     @patch("core.services.email_service.send_access_activated_email")
-    def test_time_bound_email_invitation_expiration_and_renewal(self, mock_invite_email):
+    def test_time_bound_email_invitation_expiration_and_renewal(self, mock_invite_email, _mac):
         """
         Every email granted access is time-bound (`duration_hours` + `expires_at`),
         automatically blocks with 403 ACCESS_EXPIRED once elapsed, and can be renewed or expired via TUI.
@@ -194,7 +204,6 @@ class DeviceAndEmailAccessControlTests(TestCase):
         op_client = Client(
             HTTP_USER_AGENT="Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
             REMOTE_ADDR="192.168.10.44",
-            HTTP_X_DEVICE_MAC="AA:22:33:44:55:66",
         )
         op_client.force_login(shift_user)
 
@@ -221,7 +230,7 @@ class DeviceAndEmailAccessControlTests(TestCase):
         self.assertEqual(op_client.get(reverse("core:api_stats")).status_code, 403)
 
 
-    def test_web_settings_minimal_and_tui_access_pane_instantiates(self):
+    def test_web_settings_minimal_and_tui_access_pane_instantiates(self, _mac):
         """
         Ensures Web UI Settings tab keeps ONLY Time-Bound Email Invitation (no firewall/device tables)
         and TUI AccessControlPane instantiates cleanly.

@@ -131,17 +131,7 @@ def resolve_client_mac_address(client_ip: str, request: Optional[HttpRequest] = 
     2. Local physical NIC MAC if `client_ip` is loopback (`127.0.0.1`, `::1`, `localhost`) or matches local host IP.
     3. `/proc/net/arp` (Linux), `ip neigh`, or `arp -a` (Windows) for LAN/Hotspot devices (60s cache).
     """
-    if request is not None:
-        header_mac = (
-            request.headers.get("X-Device-MAC")
-            or request.POST.get("device_mac")
-            or request.GET.get("device_mac")
-            or ""
-        )
-        norm_hdr = normalize_mac_address(header_mac)
-        if norm_hdr:
-            return norm_hdr
-
+    # A MAC address the client sends (header / form field) is never used: anyone can type one.
     if not client_ip or client_ip in ("127.0.0.1", "::1", "localhost"):
         return resolve_local_host_mac_address()
 
@@ -334,13 +324,6 @@ def extract_device_identity(request: HttpRequest) -> Dict[str, str]:
         else AuthorizedDevice.DeviceType.DESKTOP
     )
 
-    explicit_dev_id = (
-        request.headers.get("X-Device-ID")
-        or request.POST.get("device_id")
-        or request.GET.get("device_id")
-        or ""
-    ).strip()
-
     cookie_token = request.COOKIES.get(DEVICE_TRUST_COOKIE_NAME, "")
     verified_cookie = verify_device_trust_token(cookie_token) if cookie_token else None
 
@@ -352,10 +335,9 @@ def extract_device_identity(request: HttpRequest) -> Dict[str, str]:
     fp_source = f"{user_agent}|{client_fp}|{mac_address or client_ip}"
     fingerprint_hash = hashlib.sha256(fp_source.encode("utf-8")).hexdigest()[:32]
 
+    # Device identity comes only from the server-signed device key cookie (or what the server sees).
     if verified_cookie and verified_cookie.get("device_id"):
         device_id = verified_cookie["device_id"]
-    elif explicit_dev_id:
-        device_id = re.sub(r"[^A-Za-z0-9_\-:]", "", explicit_dev_id)[:96]
     elif mac_address and client_ip not in ("127.0.0.1", "::1", "localhost"):
         device_id = f"MAC-{mac_address.replace(':', '')}"
     else:
@@ -643,8 +625,9 @@ def _register_or_refresh_authorized_device_impl(
     mac_address = ident["mac_address"]
 
     # 1. Explicit blocklist check
+    # A block always wins: neither an activation code nor a QR scan lifts it (only an administrator does).
     is_blocked, blocked_dev, reason = is_ip_or_mac_blocked(client_ip, mac_address, dev_id)
-    if is_blocked and blocked_dev and not force_approve:
+    if is_blocked and blocked_dev:
         return blocked_dev, False, reason
 
     target_user = user if (user and getattr(user, "is_authenticated", False) or isinstance(user, User)) else None
@@ -700,7 +683,7 @@ def _register_or_refresh_authorized_device_impl(
 
     now = timezone.now()
     if existing:
-        if existing.status in (AuthorizedDevice.Status.BLOCKED, AuthorizedDevice.Status.REVOKED) and not force_approve:
+        if existing.status in (AuthorizedDevice.Status.BLOCKED, AuthorizedDevice.Status.REVOKED):
             return existing, False, existing.block_reason or "Device is blocked by administrator."
 
         # Check device-level time-bound expiry
@@ -837,7 +820,11 @@ def evaluate_request_access(request: HttpRequest) -> Dict[str, Any]:
         }
 
     # 2. Mobile QR Pairing Token (`?pair_token=...`)
-    pair_token = (request.GET.get("pair_token") or "").strip()
+    # Where the device gate is on (central server, gated laptops) a scanned QR only records a pending
+    # request (governance.device_gate); it never signs anyone in. Only a laptop without the gate, which
+    # admits its own hotspot / LAN phones by QR, signs the phone in as the person who showed the code.
+    from governance.device_gate import admission_enabled
+    pair_token = "" if admission_enabled() else (request.GET.get("pair_token") or "").strip()
     if pair_token:
         paired_user = verify_qr_pairing_token(pair_token)
         if paired_user:
@@ -1483,6 +1470,18 @@ ACTIVATION_CODE_MAX_FAILURES = 5
 ACTIVATION_CODE_LOCKOUT_SECONDS = 15 * 60
 
 
+def _bump(key: str) -> int:
+    """Atomic failure counter (parallel wrong codes all count)."""
+    from django.core.cache import cache
+    if cache.add(key, 1, ACTIVATION_CODE_LOCKOUT_SECONDS):
+        return 1
+    try:
+        return cache.incr(key)
+    except ValueError:  # expired between add and incr
+        cache.set(key, 1, ACTIVATION_CODE_LOCKOUT_SECONDS)
+        return 1
+
+
 def _activation_throttle_key(email: str) -> str:
     return f"close:activation_code_failures:{email}"
 
@@ -1517,17 +1516,18 @@ def activate_with_code(
     if failures >= ACTIVATION_CODE_MAX_FAILURES or ip_failures >= ACTIVATION_CODE_MAX_FAILURES:
         return False, "Too many incorrect codes. Please wait 15 minutes and try again.", None
 
+    # Only a request an administrator approved (or pre-approved) can be activated: a code for a
+    # request nobody reviewed must never unlock anything.
     req_obj = EmailAccessRequest.objects.filter(
         email__iexact=clean_email,
         activation_code=clean_code,
-    ).exclude(
-        status__in=[EmailAccessRequest.Status.BLOCKED, EmailAccessRequest.Status.REJECTED]
+        status__in=[EmailAccessRequest.Status.APPROVED, EmailAccessRequest.Status.PRE_APPROVED],
     ).first()
 
     if not req_obj:
-        cache.set(throttle_key, failures + 1, ACTIVATION_CODE_LOCKOUT_SECONDS)
+        _bump(throttle_key)
         if _ip:
-            cache.set(ip_key, ip_failures + 1, ACTIVATION_CODE_LOCKOUT_SECONDS)
+            _bump(ip_key)
         try:
             from governance.services.fleet import security_event
             security_event("ACTIVATION_FAILED", request=request, username=clean_email,

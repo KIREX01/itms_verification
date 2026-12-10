@@ -62,14 +62,14 @@ def login_view(request: HttpRequest) -> HttpResponse:
 
         user, err = auth_service.authenticate_operator(username, password, request=request)
         if user is None:
+            # Say "awaiting activation" only to someone who knows the password; anyone else gets the
+            # same message as a wrong password (never reveal which accounts exist, or their email).
             inactive_user = User.objects.filter(username=username, is_active=False).first()
-            if inactive_user:
-                ident = device_access_service.extract_device_identity(request)
-                return render(request, "core/access_request.html", {
-                    "blocked_code": "EMAIL_PENDING_APPROVAL",
-                    "blocked_reason": f"Account '{username}' ({inactive_user.email}) is awaiting administrator activation.",
-                    "device_identity": ident,
-                    "prefill_email": inactive_user.email,
+            if inactive_user and password and inactive_user.check_password(password):
+                return render(request, "core/login.html", {
+                    "error": "Your account is waiting for the administrator to activate it.",
+                    "last_username": username,
+                    "next_url": next_url,
                 })
             return render(request, "core/login.html", {
                 "error": err,

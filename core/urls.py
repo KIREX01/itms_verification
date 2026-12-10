@@ -19,9 +19,10 @@ urlpatterns = [
     path("signup/verify/", onboarding_views.legacy_signup_verify_redirect, name="signup_verify"),
     path("logout/", views.logout_view, name="logout"),
     path("access/request/", onboarding_views.request_access_view, name="access_request"),
-    # Legacy device unlock / device access request (blocked-device screen).
-    path("access/device-request/", views.access_request_view, name="device_access_request"),
-    path("access/activate/", views.access_activate_view, name="access_activate"),
+    # Retired: the older device request / code activation pages. /device/ replaced them (email code,
+    # then sign-in with a password). Old links and bookmarks land there.
+    path("access/device-request/", RedirectView.as_view(url="/device/", permanent=False), name="device_access_request"),
+    path("access/activate/", RedirectView.as_view(url="/device/", permanent=False), name="access_activate"),
     path("access/review/<str:token>/", views.access_review_token_view, name="access_review_token"),
     path("api/security/overview/", views.api_security_overview, name="api_security_overview"),
     path("api/security/action/", views.api_security_action, name="api_security_action"),

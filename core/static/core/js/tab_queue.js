@@ -346,12 +346,14 @@ function renderQueueCards() {
 }
 
 function navigateQueue(delta) {
-    if (!pairsData.length) return;
-    const currentIndex = pairsData.findIndex(p => p.id === selectedPairId);
-    let nextIndex = currentIndex + delta;
+    // Moves through the pairs shown in the list (filter and search applied), not hidden ones.
+    const list = getFilteredQueuePairs();
+    if (!list.length) return;
+    const currentIndex = list.findIndex(p => p.id === selectedPairId);
+    let nextIndex = currentIndex === -1 ? (delta > 0 ? 0 : list.length - 1) : currentIndex + delta;
     if (nextIndex < 0) nextIndex = 0;
-    if (nextIndex >= pairsData.length) nextIndex = pairsData.length - 1;
-    selectPair(pairsData[nextIndex].id);
+    if (nextIndex >= list.length) nextIndex = list.length - 1;
+    if (list[nextIndex].id !== selectedPairId) selectPair(list[nextIndex].id, { advance: true });
 }
 
 function rvSetDetailStatus(p) {
@@ -388,14 +390,45 @@ function rvShowPhoto(side, img) {
     setText(`q${side}-ocr-conf`, img && typeof img.ocr_confidence === "number" ? img.ocr_confidence.toFixed(0) + "%" : "--%");
 }
 
+/**
+ * Keeps the selected row in view inside the pair list only (never scrolls the page or the open pair
+ * view). Moving down, the row after it stays visible too, so the list always shows what comes next.
+ */
+function rvKeepRowInView(pairId) {
+    const row = document.querySelector(`#queue-cards-container .rv-row[data-pair-id="${pairId}"]`);
+    if (!row) return;
+    const list = row.closest(".rv-list");
+    const scrollsItself = list && list.scrollHeight > list.clientHeight + 1
+        && getComputedStyle(list).overflowY !== "visible";
+    const rowH = row.offsetHeight || 60;
+    if (scrollsItself) {
+        const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+        const wantTop = top - rowH;                                   // one row of context above
+        const wantBottom = top + rowH * 2 - list.clientHeight;         // and the next row below
+        if (list.scrollTop > wantTop) list.scrollTop = Math.max(0, wantTop);
+        else if (list.scrollTop < wantBottom) list.scrollTop = wantBottom;
+        return;
+    }
+    // Phones: the list scrolls with the page, under the pair view. Move it instantly so the list is
+    // at the right place when the pair view closes, without animating behind it.
+    const r = row.getBoundingClientRect();
+    const viewH = window.innerHeight || document.documentElement.clientHeight;
+    if (r.top < rowH) window.scrollBy({ top: r.top - rowH, behavior: "instant" });
+    else if (r.bottom + rowH > viewH) window.scrollBy({ top: r.bottom + rowH - viewH, behavior: "instant" });
+}
+
 async function selectPair(pairId, opts = {}) {
     selectedPairId = pairId;
     renderQueueCards();
+    rvKeepRowInView(pairId);
 
-    // Keep the chosen row in view
-    const activeCard = document.querySelector(`#queue-cards-container .rv-row[data-pair-id="${pairId}"]`);
-    if (activeCard && typeof activeCard.scrollIntoView === "function") {
-        activeCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    // Moving on to the next pair (approve): show it from the top, photos first.
+    if (opts && opts.advance) {
+        const pane = document.getElementById("queue-inspection-pane");
+        if (pane) {
+            pane.scrollTop = 0;
+            pane.querySelectorAll(".rv-scroll").forEach(el => { el.scrollTop = 0; });
+        }
     }
 
     // On phones a tap opens the pair view (not the automatic first pick)
@@ -549,6 +582,9 @@ async function executePairAction(action) {
     }
 
     if (action === "approve") {
+        if (selectedPairDetail && selectedPairDetail.id !== selectedPairId) {
+            return;   // the next pair is still loading: a fast second press must not approve it unseen
+        }
         if (!selectedPairDetail || !selectedPairDetail.order) {
             showToast("Cannot approve: vehicle pair has no linked ITMS order. Please link an order first.", "warning");
             openLinkOrderModal();
@@ -611,11 +647,11 @@ async function executePairAction(action) {
         // Immediate DOM update and auto-advance
         renderQueueCards();
         if (nextPair && nextPair.id !== pairIdToApprove) {
-            selectPair(nextPair.id);
+            selectPair(nextPair.id, { advance: true });
         } else {
             const remaining = getFilteredQueuePairs();
             if (remaining.length > 0) {
-                selectPair(remaining[0].id);
+                selectPair(remaining[0].id, { advance: true });
             } else {
                 const approvedReady = pairsData.filter(p => p.verification_status === "APPROVED" && (p.order || p.order_number)).length;
                 if (approvedReady > 0) {

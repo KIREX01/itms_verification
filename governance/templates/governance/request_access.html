@@ -14,7 +14,10 @@
             {% include "governance/_auth_brand.html" with subtitle="Request access" %}
 
             <div class="a-body">
-            {% if submitted %}
+            {% if closed %}
+                <div class="a-alert error" role="status">{% icon "lock" %}<span>{{ closed }}</span></div>
+                <a class="c-btn a-full" href="{% url 'core:login' %}">Back to sign in</a>
+            {% elif submitted %}
                 <div class="a-alert success" role="status">{% icon "yes" %}<span>Request sent.</span></div>
                 <p>You'll get an email with a link to create your account once it's approved.</p>
                 <a class="c-btn a-full" href="{% url 'core:login' %}">Back to sign in</a>

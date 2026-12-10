@@ -447,7 +447,10 @@ def access_request_view(request: HttpRequest) -> HttpResponse:
     error = ""
     request_submitted = False
 
-    if request.method == "POST":
+    from governance.services import switches
+    if request.method == "POST" and not switches.is_on("access.requests_enabled"):
+        error = switches.REQUESTS_CLOSED_MESSAGE
+    elif request.method == "POST":
         email = (request.POST.get("email") or "").strip().lower()
         full_name = (request.POST.get("full_name") or "").strip()
         username = (request.POST.get("username") or "").strip()

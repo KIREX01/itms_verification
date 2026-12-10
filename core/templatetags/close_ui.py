@@ -22,3 +22,10 @@ def icon(name, extra_class=""):
 def plain(text):
     """Strip terminal colour markup ('[bold green]SQLite[/bold green]') from text shared with the TUI."""
     return re.sub(r"\[/?[a-z ]+\]", "", str(text or "")).strip()
+
+
+@register.simple_tag
+def switch_on(key):
+    """{% switch_on "access.requests_enabled" as open %}: a Backoffice switch's current value."""
+    from governance.services import switches
+    return switches.is_on(key) if key in switches.SWITCHES else False

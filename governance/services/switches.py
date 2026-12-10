@@ -37,7 +37,30 @@ SWITCHES: Dict[str, Dict[str, Any]] = {
         "help": "Queue submissions while offline and send them automatically later.",
         "default": True, "danger_when": None,
     },
+    "signup.device_enabled": {
+        "label": "Device sign-up",
+        "help": "On = a new person can create an account after the emailed device code. Off = only "
+                "existing accounts and administrator invites; existing people can still unlock a new device.",
+        "default": True, "danger_when": None,
+    },
+    "access.requests_enabled": {
+        "label": "Request access",
+        "help": "On = people can ask for access from the sign-in page. Off = the request forms are closed.",
+        "default": True, "danger_when": None,
+    },
 }
+
+SIGNUP_CLOSED_MESSAGE = ("New accounts can't be created here right now. "
+                         "Ask your Team Leader or the administrator for an invite.")
+REQUESTS_CLOSED_MESSAGE = "Access requests are closed right now. Ask your Team Leader or the administrator."
+
+
+def is_on(key: str) -> bool:
+    """Switch value for gating code paths; an unreadable switch keeps its default."""
+    try:
+        return current_value(key)
+    except Exception:
+        return bool(SWITCHES[key]["default"])
 
 
 def current_value(key: str) -> bool:

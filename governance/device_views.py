@@ -17,7 +17,7 @@ from django.shortcuts import redirect
 from django.views.decorators.http import require_http_methods
 
 from governance.device_gate import _blocked, _local_install_id, set_device_cookie
-from governance.services import device_admission, onboarding
+from governance.services import device_admission, onboarding, switches
 
 
 def _client_report(request: HttpRequest) -> dict:
@@ -52,6 +52,8 @@ def device_access_view(request: HttpRequest) -> HttpResponse:
             return _blocked(request, error=str(exc), step="code")
         if user is not None:
             return redirect("/login/?unlocked=1")
+        if _invite is None and not switches.is_on("signup.device_enabled"):
+            return _blocked(request, error=switches.SIGNUP_CLOSED_MESSAGE, step="code")
         named = (dev.request_name or "") != dev.access_code_email.split("@")[0]
         first, _, last = (dev.request_name or "").partition(" ") if named else ("", "", "")
         onboarding.start_verified_signup(request, dev.access_code_email, first, last, dev.device_id)
@@ -73,6 +75,12 @@ def device_access_view(request: HttpRequest) -> HttpResponse:
     email = form["email"]
     user, invite = device_admission.eligible_identity(email)
     codes = device_admission.email_codes_available()
+    if user is None and invite is None:
+        # A new person: sign-up by device code, or (no email sending) an approval request.
+        if codes and not switches.is_on("signup.device_enabled"):
+            return _blocked(request, error=switches.SIGNUP_CLOSED_MESSAGE, form=form)
+        if not codes and not switches.is_on("access.requests_enabled"):
+            return _blocked(request, error=switches.REQUESTS_CLOSED_MESSAGE, form=form)
     try:
         dev, cookie = device_admission.request_access(
             request, name=(f"{first} {last}".strip() or (user.get_full_name() if user else "") or email.split("@")[0]),

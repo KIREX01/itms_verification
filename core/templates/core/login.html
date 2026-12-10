@@ -48,7 +48,7 @@
             </div>
 
             <div class="a-foot">
-                <span>New here? <a href="{% url 'core:access_request' %}">Request access</a></span>
+                {% switch_on "access.requests_enabled" as requests_open %}{% if requests_open %}<span>New here? <a href="{% url 'core:access_request' %}">Request access</a></span>{% endif %}
             </div>
         </div>
     </main>

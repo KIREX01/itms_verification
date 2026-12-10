@@ -60,6 +60,9 @@ def request_access_view(request: HttpRequest) -> HttpResponse:
         return redirect(_central_url("/access/request/"))
     if request.user.is_authenticated:
         return redirect("/")
+    from governance.services import switches
+    if not switches.is_on("access.requests_enabled"):
+        return render(request, "governance/request_access.html", {"closed": switches.REQUESTS_CLOSED_MESSAGE})
     if request.method == "POST":
         data = request.POST
         if (data.get("website") or "").strip():          # honeypot: bots fill hidden fields
@@ -92,6 +95,10 @@ def complete_signup_view(request: HttpRequest) -> HttpResponse:
         return redirect("/")
     token = (request.GET.get("invite") or request.POST.get("invite") or "").strip()
     if not token and onboarding.verified_signup(request) is not None:
+        from governance.services import switches
+        if not switches.is_on("signup.device_enabled"):
+            return render(request, "governance/complete_signup.html",
+                          {"invalid": True, "error": switches.SIGNUP_CLOSED_MESSAGE}, status=403)
         return _verified_signup(request)
     invite = onboarding.find_live_invite(token)
     if invite is None:

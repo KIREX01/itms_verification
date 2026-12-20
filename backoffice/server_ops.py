@@ -11,6 +11,7 @@ import logging
 import os
 import platform
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -22,18 +23,33 @@ from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
-# Strictly whitelisted systemd unit names (never interpolated from user input).
-MONITORED_UNITS: Dict[str, str] = {
-    "itms.service": "CLOSE Copilot Web",
+# Candidate web service unit names across deploy_user_data.sh and deploy/linux/itms-gunicorn.service.
+WEB_UNIT_CANDIDATES = ("itms-gunicorn.service", "itms.service")
+
+# Strictly whitelisted auxiliary systemd unit names (never interpolated from user input).
+AUX_MONITORED_UNITS: Dict[str, str] = {
     "nginx.service": "Nginx Reverse Proxy",
     "postgresql.service": "PostgreSQL Database",
 }
 
-# Strictly whitelisted host actions -> argv list.
+
+def detect_web_unit() -> str:
+    """Detect whether the host uses itms-gunicorn.service or itms.service."""
+    for unit in WEB_UNIT_CANDIDATES:
+        if Path(f"/etc/systemd/system/{unit}").is_file() or Path(f"/lib/systemd/system/{unit}").is_file():
+            return unit
+    if os.name == "posix" and shutil.which("systemctl"):
+        for unit in WEB_UNIT_CANDIDATES:
+            ok, out = _run_systemctl(["systemctl", "is-active", unit], timeout=2, privileged=False)
+            if ok or (out and out.splitlines()[0].strip() in ("active", "activating", "reloading", "failed")):
+                return unit
+    return "itms-gunicorn.service"
+
+
+# Strictly whitelisted host actions.
 HOST_ACTIONS: Dict[str, Dict[str, Any]] = {
     "restart_web": {
-        "label": "Restart web service (itms.service)",
-        "argv": ["systemctl", "restart", "itms.service"],
+        "label": "Restart / reload web service",
         "delayed": True,
         "requires_maintenance": False,
     },
@@ -44,8 +60,7 @@ HOST_ACTIONS: Dict[str, Dict[str, Any]] = {
         "requires_maintenance": False,
     },
     "stop_web": {
-        "label": "Stop web service (itms.service)",
-        "argv": ["systemctl", "stop", "itms.service"],
+        "label": "Stop web service",
         "delayed": True,
         "requires_maintenance": True,
     },
@@ -62,14 +77,14 @@ def _log_sources() -> Dict[str, Dict[str, Any]]:
     }
 
 
-def _run_systemctl(argv: List[str], timeout: int = 5) -> tuple[bool, str]:
+def _run_systemctl(argv: List[str], timeout: int = 5, privileged: bool = False) -> tuple[bool, str]:
     """Run a whitelisted systemctl command without shell interpolation."""
     if os.name != "posix":
         return False, "systemd is only available on Linux hosts."
     if not shutil.which("systemctl"):
         return False, "systemctl binary not found on PATH."
     cmd = list(argv)
-    if hasattr(os, "geteuid") and os.geteuid() != 0 and shutil.which("sudo"):
+    if privileged and hasattr(os, "geteuid") and os.geteuid() != 0 and shutil.which("sudo"):
         cmd = ["sudo", "-n"] + cmd
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, shell=False)
@@ -79,14 +94,33 @@ def _run_systemctl(argv: List[str], timeout: int = 5) -> tuple[bool, str]:
         return False, str(exc)[:200]
 
 
+def _parent_is_gunicorn() -> bool:
+    """Return True if our parent process on Linux is the Gunicorn master."""
+    if os.name != "posix" or not hasattr(os, "getppid"):
+        return False
+    ppid = os.getppid()
+    if ppid <= 1:
+        return False
+    cmdline = Path(f"/proc/{ppid}/cmdline")
+    if not cmdline.is_file():
+        return False
+    try:
+        raw = cmdline.read_bytes().decode("utf-8", errors="ignore").lower()
+        return "gunicorn" in raw
+    except Exception:
+        return False
+
+
 def get_unit_statuses() -> List[Dict[str, Any]]:
-    """Return active state for each whitelisted systemd unit."""
+    """Return active state for the detected web unit and whitelisted auxiliary units."""
+    web_unit = detect_web_unit()
+    units_map: Dict[str, str] = {web_unit: "CLOSE Copilot Web", **AUX_MONITORED_UNITS}
     rows: List[Dict[str, Any]] = []
-    for unit, label in MONITORED_UNITS.items():
+    for unit, label in units_map.items():
         if os.name != "posix":
             rows.append({"unit": unit, "label": label, "state": "unavailable", "ok": False, "detail": "Non-Linux host"})
             continue
-        ok, out = _run_systemctl(["systemctl", "is-active", unit], timeout=3)
+        ok, out = _run_systemctl(["systemctl", "is-active", unit], timeout=3, privileged=False)
         state = (out.splitlines()[0].strip() if out else "unknown")
         rows.append({"unit": unit, "label": label, "state": state, "ok": ok and state == "active", "detail": out})
     return rows
@@ -174,7 +208,7 @@ def list_log_sources() -> List[Dict[str, str]]:
 
 
 def run_host_action(action: str) -> Dict[str, Any]:
-    """Execute a whitelisted host service action (delayed for self-restarts)."""
+    """Execute a whitelisted host service action (with Gunicorn SIGHUP fallback under NoNewPrivileges)."""
     if action not in HOST_ACTIONS:
         raise ValueError(f"Unknown host action '{action}'.")
     spec = HOST_ACTIONS[action]
@@ -185,17 +219,32 @@ def run_host_action(action: str) -> Dict[str, Any]:
 
     if os.name != "posix":
         return {"ok": False, "action": action, "message": "Host service control is only available on Linux servers."}
-    if not shutil.which("systemctl"):
-        return {"ok": False, "action": action, "message": "systemctl is not available on this host."}
+
+    web_unit = detect_web_unit()
+    if action == "restart_web":
+        argv = ["systemctl", "restart", web_unit]
+    elif action == "stop_web":
+        argv = ["systemctl", "stop", web_unit]
+    else:
+        argv = list(spec["argv"])
 
     if spec["delayed"]:
         def _delayed_exec() -> None:
             time.sleep(1.0)
-            _run_systemctl(spec["argv"], timeout=15)
+            ok, _ = _run_systemctl(argv, timeout=15, privileged=True)
+            if not ok and action == "restart_web":
+                # Under NoNewPrivileges=yes (User=www-data), sudo is blocked; signal Gunicorn master to reload.
+                try:
+                    if _parent_is_gunicorn() and hasattr(signal, "SIGHUP"):
+                        os.kill(os.getppid(), signal.SIGHUP)
+                    else:
+                        os.kill(os.getpid(), signal.SIGTERM)
+                except Exception as sig_exc:
+                    logger.warning("Fallback reload signal failed: %s", sig_exc)
 
         t = threading.Thread(target=_delayed_exec, daemon=True, name=f"bo-{action}")
         t.start()
-        return {"ok": True, "action": action, "message": f"{spec['label']} scheduled (takes effect in ~1s)."}
+        return {"ok": True, "action": action, "message": f"{spec['label']} ({web_unit}) scheduled (takes effect in ~1s)."}
 
-    ok, detail = _run_systemctl(spec["argv"], timeout=15)
+    ok, detail = _run_systemctl(argv, timeout=15, privileged=True)
     return {"ok": ok, "action": action, "message": f"{spec['label']}: {detail}"}

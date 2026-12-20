@@ -21,6 +21,8 @@ function escapeHtml(str) {
 }
 
 async function fetchReportTotals() {
+    // Refresh (R) and opening the tab also refresh the month when it is on screen.
+    if (typeof reportMonthVisible === "function" && reportMonthVisible()) void loadReportMonth(true);
     if (isFetchingReportTotals) return;
     isFetchingReportTotals = true;
 
@@ -302,26 +304,362 @@ function reportMarkEmpty(panelId, isEmpty, searchId) {
     }
 }
 
-/** This day / Totals views (remembered on this device). */
+/** This day / Totals / Month views (remembered on this device). */
 const REPORT_VIEW_KEY = "close_reports_view";
+const REPORT_VIEWS = [["day", "rp-tab-day", "rp-view-day"], ["totals", "rp-tab-totals", "rp-view-totals"], ["month", "rp-tab-month", "rp-view-month"]];
 
-function setReportView(view) {
-    const v = view === "totals" ? "totals" : "day";
+function setReportView(view, opts) {
+    const v = (view === "totals" || view === "month") ? view : "day";
     try { localStorage.setItem(REPORT_VIEW_KEY, v); } catch (_) { /* private mode */ }
-    [["day", "rp-tab-day", "rp-view-day"], ["totals", "rp-tab-totals", "rp-view-totals"]].forEach(([name, tabId, paneId]) => {
+    REPORT_VIEWS.forEach(([name, tabId, paneId]) => {
         const on = name === v;
         const tab = document.getElementById(tabId);
         const pane = document.getElementById(paneId);
         if (tab) { tab.setAttribute("aria-selected", on ? "true" : "false"); tab.classList.toggle("active", on); }
         if (pane) pane.hidden = !on;
     });
+    // The month is only asked for when someone looks at it (the page load stays light).
+    if (v === "month" && !(opts && opts.silent)) void loadReportMonth(false);
 }
 
 function initReportView() {
     let v = "day";
     try { v = localStorage.getItem(REPORT_VIEW_KEY) || "day"; } catch (_) { /* private mode */ }
-    setReportView(v);
+    setReportView(v, { silent: true });
 }
+
+/* ===================== Month view ===================== */
+
+const REPORT_MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const REPORT_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+let reportMonth = "";            // "YYYY-MM" shown in the Month view
+let reportMonthPinned = false;   // true once the person picks a month; until then it follows the working day
+let reportMonthLoaded = "";      // month whose data is on screen
+let reportMonthAvailable = [];   // months with records (newest first), from the server
+let reportMonthReq = 0;
+
+function reportMonthLabel(key) {
+    const m = /^(\d{4})-(\d{2})$/.exec(key || "");
+    return m ? `${REPORT_MONTH_NAMES[Number(m[2]) - 1] || m[2]} ${m[1]}` : (key || "");
+}
+
+/** The working day's month, or this month when the day is not known yet. */
+function reportDefaultMonth() {
+    const iso = (typeof workingDayIso === "function") ? workingDayIso() : "";
+    if (/^\d{4}-\d{2}/.test(iso)) return iso.slice(0, 7);
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function reportMonthVisible() {
+    const pane = document.getElementById("rp-view-month");
+    return !!(pane && !pane.hidden && pane.offsetParent !== null);
+}
+
+function reportNum(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n.toLocaleString("en-GB") : "0";
+}
+
+/** Fill the month picker: months with records plus the one shown. */
+function renderReportMonthOptions() {
+    const sel = document.getElementById("rp-month-select");
+    if (!sel) return;
+    const months = new Set(reportMonthAvailable.filter(k => /^\d{4}-\d{2}$/.test(k)));
+    if (reportMonth) months.add(reportMonth);
+    const list = Array.from(months).sort().reverse();
+    sel.innerHTML = list.map(k => `<option value="${escapeHtml(k)}">${escapeHtml(reportMonthLabel(k))}</option>`).join("");
+    sel.value = reportMonth;
+}
+
+/** Point the export links at the month on screen (they still work without scripts). */
+function renderReportMonthExportLinks() {
+    const q = `month=${encodeURIComponent(reportMonth)}`;
+    document.querySelectorAll("#rp-month-export a").forEach(a => {
+        const section = a.getAttribute("data-section") || "all";
+        a.setAttribute("href", `/api/reports/monthly/export/?${q}&section=${encodeURIComponent(section)}`);
+    });
+}
+
+function setReportMonthMessage(text, opts) {
+    const box = document.getElementById("rp-month-msg");
+    const msg = document.getElementById("rp-month-msg-text");
+    const retry = document.getElementById("rp-month-retry");
+    const body = document.getElementById("rp-month-body");
+    if (box) { box.hidden = !text; box.classList.toggle("is-bad", !!(opts && opts.bad)); }
+    if (msg) msg.textContent = text || "";
+    if (retry) retry.hidden = !(opts && opts.retry);
+    if (body && text) body.hidden = true;
+}
+
+function setReportMonthExportReady(ready) {
+    const wrap = document.getElementById("rp-month-export");
+    if (wrap) wrap.classList.toggle("is-off", !ready);
+}
+
+async function loadReportMonth(force) {
+    if (!reportMonth) reportMonth = reportDefaultMonth();
+    renderReportMonthOptions();
+    renderReportMonthExportLinks();
+    if (!force && reportMonthLoaded === reportMonth) return;
+
+    const month = reportMonth;
+    const req = ++reportMonthReq;
+    if (reportMonthLoaded !== month) {
+        setReportMonthMessage(`Loading ${reportMonthLabel(month)}…`);
+        setReportMonthExportReady(false);
+    }
+    try {
+        const resp = await fetch(`/api/reports/monthly/?month=${encodeURIComponent(month)}`, {
+            headers: { Accept: "application/json" }, credentials: "same-origin",
+        });
+        if (req !== reportMonthReq) return;
+        if (resp.status === 401 || resp.status === 403) {
+            reportMonthLoaded = "";
+            setReportMonthMessage("Monthly reports are not open to your role.", { bad: true });
+            return;
+        }
+        let data = null;
+        try { data = await resp.json(); } catch (_) { data = null; }
+        if (req !== reportMonthReq) return;
+        if (!resp.ok || !data || !data.success) throw new Error("load failed");
+        reportMonthLoaded = month;
+        renderReportMonth(data);
+    } catch (err) {
+        if (req !== reportMonthReq) return;
+        console.warn("Monthly report failed to load:", err);
+        reportMonthLoaded = "";
+        setReportMonthMessage(`Could not load ${reportMonthLabel(month)}. Check the connection and try again.`, { bad: true, retry: true });
+    }
+}
+
+function reportMonthIsEmpty(d) {
+    const o = d.orders || {}, p = d.pairs || {}, s = d.stock || {}, i = d.ingestion || {};
+    const moved = ["opening", "received", "transfer_in", "transfer_out", "dispatched", "returned", "closing"]
+        .some(k => Number((s[k] || {}).total) > 0);
+    return !(d.daily_rows || []).length && !Number(o.total) && !Number(p.total) && !Number(i.photos_total) && !moved;
+}
+
+/** Draw a monthly summary (the /api/reports/monthly/ payload). */
+function renderReportMonth(d) {
+    if (!d) return;
+    if (Array.isArray(d.available_months)) reportMonthAvailable = d.available_months.slice();
+    if (d.month && /^\d{4}-\d{2}$/.test(d.month)) reportMonth = d.month;
+    renderReportMonthOptions();
+    renderReportMonthExportLinks();
+
+    const label = d.month_label || reportMonthLabel(reportMonth);
+    if (reportMonthIsEmpty(d)) {
+        setReportMonthMessage(`Nothing was recorded in ${label}.`);
+        setReportMonthExportReady(false);
+        return;
+    }
+    setReportMonthMessage("");
+    setReportMonthExportReady(true);
+    const body = document.getElementById("rp-month-body");
+    if (body) body.hidden = false;
+
+    const o = d.orders || {}, p = d.pairs || {}, s = d.stock || {};
+    const part = k => s[k] || {};
+    const days = Number(d.active_days_count) || (d.daily_rows || []).length;
+    const daysText = `${days} working day${days === 1 ? "" : "s"}`;
+
+    reportSetText("rp-m-h", label);
+    const bond = d.bond_code && d.bond_code !== "ALL" ? `Bond ${d.bond_code}` : "All bonds";
+    reportSetText("rp-month-scope", bond);
+    reportSetText("rp-month-days", daysText);
+
+    reportSetText("rp-m-orders", reportNum(o.total));
+    reportSetText("rp-m-orders-sub", `Over ${daysText}`);
+    reportSetText("rp-m-installed", reportNum(o.installed));
+    const rate = Number(o.install_rate_pct);
+    reportSetText("rp-m-installed-sub", `${Number.isFinite(rate) ? Math.round(rate * 10) / 10 : 0}% of the orders`);
+    reportSetText("rp-m-pending", reportNum(o.pending));
+    reportSetText("rp-m-submitted", reportNum(p.submitted));
+    const issues = Number(p.issues) || 0;
+    reportSetText("rp-m-submitted-sub", `Of ${reportNum(p.total)} pairs${issues ? `, ${reportNum(issues)} with problems` : ""}`);
+
+    const rec = part("received");
+    reportSetText("rp-m-received", reportNum(rec.total));
+    const deliveries = Number(rec.deliveries_count) || 0;
+    reportSetText("rp-m-received-sub", `PSV ${reportNum(rec.psv)}, PMO ${reportNum(rec.pmo)}${deliveries ? `, ${deliveries} deliver${deliveries === 1 ? "y" : "ies"}` : ""}`);
+    reportSetText("rp-m-transfers", `${reportNum(part("transfer_in").total)} / ${reportNum(part("transfer_out").total)}`);
+    reportSetText("rp-m-dispatched", `${reportNum(part("dispatched").total)} / ${reportNum(part("returned").total)}`);
+    const close = part("closing");
+    reportSetText("rp-m-stock", `${reportNum(part("opening").total)} → ${reportNum(close.total)}`);
+    reportSetText("rp-m-stock-sub", `At close: PSV ${reportNum(close.psv)}, PMO ${reportNum(close.pmo)}`);
+
+    renderReportMonthDays(d.daily_rows || []);
+}
+
+function reportDayLabel(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+    if (!m) return iso || "";
+    const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12);
+    return `${REPORT_WEEKDAYS[dt.getDay()]} ${Number(m[3])} ${REPORT_MONTH_NAMES[Number(m[2]) - 1].slice(0, 3)}`;
+}
+
+/** Day by day: a table on tablets and computers, one small card per day on phones. */
+function renderReportMonthDays(rows) {
+    const tbody = document.getElementById("rp-month-tbody");
+    const cards = document.getElementById("rp-month-cards");
+    const wrap = document.getElementById("rp-month-table-wrap");
+    const none = document.getElementById("rp-month-nodays");
+    const sorted = rows.slice().sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+    if (none) none.hidden = sorted.length > 0;
+    if (wrap) wrap.hidden = sorted.length === 0;
+    const n = v => `<td class="tnum">${reportNum(v)}</td>`;
+    const counted = v => (v === "" || v === null || v === undefined) ? `<td class="muted">-</td>` : n(v);
+    const variance = v => {
+        const x = Number(v) || 0;
+        return `<td class="tnum${x ? " bad" : " muted"}">${x > 0 ? "+" : ""}${reportNum(x)}</td>`;
+    };
+    if (tbody) {
+        tbody.innerHTML = sorted.map(r => `
+            <tr>
+                <th scope="row" title="${escapeHtml(r.suffix || "")}">${escapeHtml(reportDayLabel(r.date))}</th>
+                <td class="tnum rp-mt-sep">${reportNum(r.orders_total)}</td>${n(r.orders_installed)}${n(r.orders_pending)}
+                <td class="tnum rp-mt-sep">${reportNum(r.pairs_total)}</td>${n(r.pairs_submitted)}<td class="tnum${Number(r.pairs_issues) ? " bad" : ""}">${reportNum(r.pairs_issues)}</td>
+                <td class="tnum rp-mt-sep">${reportNum(r.photos_ingested)}</td>
+                <td class="tnum rp-mt-sep">${reportNum(r.stock_opening)}</td>${n(r.stock_received)}${n(r.stock_transfer_in)}${n(r.stock_transfer_out)}
+                ${n(r.stock_dispatched)}${n(r.stock_returned)}<td class="tnum rp-mt-strong">${reportNum(r.stock_closing)}</td>${counted(r.stock_physical)}${variance(r.stock_variance)}
+            </tr>`).join("");
+    }
+    if (cards) {
+        const cell = (name, value, bad) => `<div class="rp-mday-cell${bad ? " bad" : ""}"><span>${escapeHtml(name)}</span><strong class="tnum">${value}</strong></div>`;
+        cards.innerHTML = sorted.map(r => {
+            const variance = Number(r.stock_variance) || 0;
+            const issues = Number(r.pairs_issues) || 0;
+            const flags = [
+                issues ? `${reportNum(issues)} pair${issues === 1 ? "" : "s"} with problems` : "",
+                variance ? `Stock off by ${variance > 0 ? "+" : ""}${reportNum(variance)}` : "",
+            ].filter(Boolean);
+            return `
+            <article class="rp-mday">
+                <div class="rp-mday-head">
+                    <strong title="${escapeHtml(r.suffix || "")}">${escapeHtml(reportDayLabel(r.date))}</strong>
+                    <span class="muted tnum">${reportNum(r.orders_installed)} of ${reportNum(r.orders_total)} installed</span>
+                </div>
+                <div class="rp-mday-grid">
+                    ${cell("Pending", reportNum(r.orders_pending))}
+                    ${cell("Submitted", reportNum(r.pairs_submitted))}
+                    ${cell("Photos", reportNum(r.photos_ingested))}
+                    ${cell("Opening", reportNum(r.stock_opening))}
+                    ${cell("Received", reportNum(r.stock_received))}
+                    ${cell("Closing", reportNum(r.stock_closing))}
+                    ${cell("In / out", `${reportNum(r.stock_transfer_in)} / ${reportNum(r.stock_transfer_out)}`)}
+                    ${cell("Dispatched", reportNum(r.stock_dispatched))}
+                    ${cell("Returned", reportNum(r.stock_returned))}
+                </div>
+                ${flags.length ? `<p class="rp-mday-flag bad">${escapeHtml(flags.join(". "))}.</p>` : ""}
+            </article>`;
+        }).join("");
+    }
+}
+
+function onReportMonthChanged(value) {
+    if (!/^\d{4}-\d{2}$/.test(value || "")) return;
+    reportMonth = value;
+    reportMonthPinned = true;
+    void loadReportMonth(false);
+}
+
+function stepReportMonth(delta) {
+    const base = reportMonth || reportDefaultMonth();
+    const y = Number(base.slice(0, 4)), m = Number(base.slice(5, 7)) - 1 + delta;
+    const d = new Date(y, m, 1);
+    onReportMonthChanged(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+}
+
+function closeMonthCsvMenu() {
+    const menu = document.getElementById("rp-month-csv-menu");
+    const toggle = document.getElementById("rp-month-csv-toggle");
+    if (menu) menu.hidden = true;
+    if (toggle) toggle.setAttribute("aria-expanded", "false");
+}
+
+function toggleMonthCsvMenu(event) {
+    if (event) event.stopPropagation();
+    const menu = document.getElementById("rp-month-csv-menu");
+    const toggle = document.getElementById("rp-month-csv-toggle");
+    if (!menu) return;
+    const open = menu.hidden;
+    menu.hidden = !open;
+    if (toggle) toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+        const closeHandler = (e) => {
+            if (e.type === "keydown" && e.key !== "Escape") return;
+            closeMonthCsvMenu();
+            document.removeEventListener("click", closeHandler);
+            document.removeEventListener("keydown", closeHandler);
+        };
+        setTimeout(() => {
+            document.addEventListener("click", closeHandler);
+            document.addEventListener("keydown", closeHandler);
+        }, 10);
+    }
+}
+
+/** Download one month as CSV; a failure shows a plain message, never the server's text. */
+function downloadMonthCsv(section, event) {
+    if (event) event.preventDefault();
+    closeMonthCsvMenu();
+    const month = reportMonth || reportDefaultMonth();
+    const sec = ["all", "daily", "orders", "pairs", "stock"].includes(section) ? section : "all";
+    const url = `/api/reports/monthly/export/?month=${encodeURIComponent(month)}&section=${sec}`;
+    const fail = () => {
+        const text = `Could not download ${reportMonthLabel(month)}. Try again.`;
+        if (typeof showToast === "function") showToast(text, "error"); else alert(text);
+    };
+    (async () => {
+        try {
+            const resp = await fetch(url, { credentials: "same-origin" });
+            if (!resp.ok) {
+                if (resp.status === 401 || resp.status === 403) {
+                    const text = "Exports are not open to your role.";
+                    if (typeof showToast === "function") showToast(text, "error"); else alert(text);
+                } else {
+                    fail();
+                }
+                return;
+            }
+            let filename = `CLOSE_Monthly_Report_${month}${sec === "all" ? "" : `_${sec}`}.csv`;
+            const disp = resp.headers.get("Content-Disposition") || "";
+            const m = /filename="?([^";]+)"?/.exec(disp);
+            if (m) filename = m[1].trim();
+            const blob = await resp.blob();
+            const href = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = href;
+            a.download = filename;
+            a.style.display = "none";
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => { URL.revokeObjectURL(href); a.remove(); }, 1000);
+            if (typeof showToast === "function") showToast(`Downloaded ${filename}`, "success");
+        } catch (err) {
+            console.warn("Monthly export failed:", err);
+            fail();
+        }
+    })();
+    return false;
+}
+
+// The month follows the working day until someone picks another month.
+window.addEventListener("shiftDateChanged", () => {
+    if (reportMonthPinned) return;
+    const next = reportDefaultMonth();
+    if (next === reportMonth) return;
+    reportMonth = next;
+    if (reportMonthVisible()) void loadReportMonth(false);
+});
+
+window.loadReportMonth = loadReportMonth;
+window.renderReportMonth = renderReportMonth;
+window.onReportMonthChanged = onReportMonthChanged;
+window.stepReportMonth = stepReportMonth;
+window.toggleMonthCsvMenu = toggleMonthCsvMenu;
+window.downloadMonthCsv = downloadMonthCsv;
 
 if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initReportView);

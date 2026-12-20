@@ -715,6 +715,24 @@ function renderItmsDetailsHtml(order, isKit, isArchive) {
     ].join("");
 }
 
+function updateItmsModalFlagButton(order, isKit) {
+    const flagBtn = document.getElementById("btn-modal-itms-flag");
+    if (!flagBtn) return;
+    const details = (order && order.order_details) || {};
+    const kitMode = Boolean(isKit || (order && order.is_kit) || details.is_kit);
+    const targetId = details.id || (order && order.id) || (kitMode ? (order && (order.kit_code || order.kit_uuid)) : (order && order.order_number)) || "";
+    const label = (order && (order.registration_number || order.kit_code || order.order_number)) || details.registration_number || "";
+    if (targetId && typeof window.openFlagModal === "function") {
+        flagBtn.style.display = "inline-flex";
+        flagBtn.onclick = () => {
+            window.openFlagModal(kitMode ? "KIT" : "ORDER", targetId, label);
+        };
+    } else {
+        flagBtn.style.display = "none";
+        flagBtn.onclick = null;
+    }
+}
+
 function openItmsOrderDetailsModal(order) {
     if (!order) return;
     const isKit = (itmsCurrentSubview === "KITS" || (order.kit_code && !order.vin));
@@ -803,6 +821,8 @@ function openItmsOrderDetailsModal(order) {
             const qNote = document.getElementById("itms-modal-quick-note"); if (qNote) qNote.style.display = "none";
         }
     }
+
+    updateItmsModalFlagButton(order, isKit);
 
     openModal("modal-itms-order-details");
 }
@@ -925,6 +945,8 @@ async function selectItmsOrder(order, idx) {
         if (selectedItmsOrder !== order) return; // another record was picked meanwhile
         if (data.success && data.order) {
             const o = data.order;
+            if (o.id && !order.id) order.id = o.id;
+            if (data.is_kit !== undefined) order.is_kit = Boolean(data.is_kit);
             order.order_details = o;
             order.photos = o.photos || [];
             order.hardware = o.hardware || {};
@@ -943,6 +965,8 @@ async function selectItmsOrder(order, idx) {
 
             const modalCont = document.getElementById("itms-modal-insp-details-container");
             if (modalCont) modalCont.innerHTML = renderItmsDetailsHtml(order, isKit, isArchive);
+
+            updateItmsModalFlagButton(order, isKit || Boolean(data.is_kit));
 
             if (!isKit) {
                 const photoCardsHtml = renderItmsPhotoCards(o.photos || [], false);

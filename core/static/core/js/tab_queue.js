@@ -5,6 +5,121 @@
  */
 
 let currentQueueBatchFilter = "ACTIVE";
+let _queuePairsLoaded = false;
+let _queueSearchDebounceTimer = null;
+const _QUEUE_RENDER_CHUNK = 80;
+let _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+let _queueScrollListenerBound = false;
+const _pairDetailCache = new Map();
+const _PAIR_DETAIL_CACHE_TTL_MS = 30000;
+
+function invalidatePairDetailCache(pairId = null) {
+    if (pairId === null || pairId === undefined) {
+        _pairDetailCache.clear();
+    } else {
+        _pairDetailCache.delete(Number(pairId));
+        _pairDetailCache.delete(pairId);
+    }
+}
+
+function _cachePairDetail(pairObj) {
+    if (!pairObj || !pairObj.id) return;
+    if (_pairDetailCache.size >= 16) {
+        const oldestKey = _pairDetailCache.keys().next().value;
+        if (oldestKey !== undefined) _pairDetailCache.delete(oldestKey);
+    }
+    _pairDetailCache.set(Number(pairObj.id), { pair: pairObj, ts: Date.now() });
+}
+
+function _preloadImageUrl(url) {
+    if (!url) return;
+    const pre = new Image();
+    pre.decoding = "async";
+    pre.src = url;
+}
+
+function _prefetchAdjacentPair(currentPairId) {
+    const list = getFilteredQueuePairs();
+    const idx = list.findIndex(p => p.id === currentPairId);
+    if (idx === -1) return;
+    const neighbors = [list[idx + 1], list[idx - 1]].filter(Boolean);
+    neighbors.forEach(adj => {
+        const cached = _pairDetailCache.get(Number(adj.id));
+        if (cached && (Date.now() - cached.ts) < _PAIR_DETAIL_CACHE_TTL_MS) {
+            const fp = cached.pair.front || cached.pair.front_image;
+            const rp = cached.pair.rear || cached.pair.rear_image;
+            if (fp) _preloadImageUrl(fp.preview_url || fp.thumb_url || fp.url);
+            if (rp) _preloadImageUrl(rp.preview_url || rp.thumb_url || rp.url);
+            return;
+        }
+        fetch(`/api/pairs/${adj.id}/`)
+            .then(r => (r.ok ? r.json() : null))
+            .then(d => {
+                if (d && d.success && d.pair) {
+                    _cachePairDetail(d.pair);
+                    const fp = d.pair.front || d.pair.front_image;
+                    const rp = d.pair.rear || d.pair.rear_image;
+                    if (fp) _preloadImageUrl(fp.preview_url || fp.thumb_url || fp.url);
+                    if (rp) _preloadImageUrl(rp.preview_url || rp.thumb_url || rp.url);
+                }
+            })
+            .catch(() => {});
+    });
+}
+
+function _syncQueueCardSelection(pairId) {
+    const container = document.getElementById("queue-cards-container");
+    if (!container) return false;
+    const prev = container.querySelector(".rv-row.selected");
+    if (prev && Number(prev.dataset.pairId) !== Number(pairId)) {
+        prev.classList.remove("selected");
+        prev.removeAttribute("aria-current");
+    }
+    const target = container.querySelector(`.rv-row[data-pair-id="${pairId}"]`);
+    if (!target) return false;
+    target.classList.add("selected");
+    target.setAttribute("aria-current", "true");
+    return true;
+}
+
+function _updateQueueBadgeCountsFromLocal() {
+    if (!Array.isArray(pairsData)) return;
+    let review = 0, approved = 0, issues = 0, done = 0;
+    for (const p of pairsData) {
+        const st = p.verification_status;
+        const hasOrder = !!(p.order || p.order_number);
+        if (st === "PENDING_REVIEW" && hasOrder) review++;
+        if (st === "APPROVED") { approved++; done++; }
+        else if (st === "SUBMITTED") done++;
+        if (["INCOMPLETE", "CONFLICT", "FAILED", "UNREGISTERED", "OFFLINE_OUTBOX"].includes(st) || !hasOrder) issues++;
+    }
+    setText("qcount-all", String(pairsData.length));
+    setText("qcount-review", String(review));
+    setText("qcount-approved", String(approved));
+    setText("qcount-issues", String(issues));
+    setText("qcount-done", String(done));
+}
+
+function showMoreQueueCards() {
+    _queueRenderLimit += _QUEUE_RENDER_CHUNK;
+    renderQueueCards();
+}
+window.showMoreQueueCards = showMoreQueueCards;
+
+function _bindQueueScrollLoader(container) {
+    if (_queueScrollListenerBound || !container) return;
+    const scrollHost = container.closest(".rv-list") || container;
+    _queueScrollListenerBound = true;
+    scrollHost.addEventListener("scroll", () => {
+        const remaining = scrollHost.scrollHeight - scrollHost.scrollTop - scrollHost.clientHeight;
+        if (remaining < 180) {
+            const totalFiltered = getFilteredQueuePairs().length;
+            if (_queueRenderLimit < totalFiltered) {
+                showMoreQueueCards();
+            }
+        }
+    }, { passive: true });
+}
 
 /* ---------- Small display helpers (Review only) ---------- */
 
@@ -105,10 +220,20 @@ function onQueueSearchInput(val) {
     if (clearBtn) {
         clearBtn.style.display = (val && val.trim().length > 0) ? "inline-flex" : "none";
     }
-    filterWorkQueue();
+    if (_queueSearchDebounceTimer) clearTimeout(_queueSearchDebounceTimer);
+    if (!val || !val.trim()) {
+        _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+        filterWorkQueue();
+        return;
+    }
+    _queueSearchDebounceTimer = setTimeout(() => {
+        _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+        filterWorkQueue();
+    }, 120);
 }
 
 function clearQueueSearch() {
+    if (_queueSearchDebounceTimer) clearTimeout(_queueSearchDebounceTimer);
     const input = document.getElementById("queue-search-input");
     const clearBtn = document.getElementById("queue-search-clear");
     if (input) {
@@ -118,6 +243,7 @@ function clearQueueSearch() {
     if (clearBtn) {
         clearBtn.style.display = "none";
     }
+    _queueRenderLimit = _QUEUE_RENDER_CHUNK;
     filterWorkQueue();
 }
 
@@ -154,9 +280,9 @@ async function fetchPairs(shiftDate = null) {
     try {
         const currentShiftDate = shiftDate || (window.activeShiftDateInfo && (window.activeShiftDateInfo.date || window.activeShiftDateInfo.suffix)) || "";
         const batchParam = currentQueueBatchFilter || "ACTIVE";
-        const statusParam = currentQueueFilter || "ALL";
 
-        let url = `/api/pairs/?batch=${encodeURIComponent(batchParam)}&status=${encodeURIComponent(statusParam)}`;
+        // Always load compact full-batch rows so status pills filter instantly in memory with 0 extra network round-trips.
+        let url = `/api/pairs/?batch=${encodeURIComponent(batchParam)}&status=ALL&compact=1`;
         if (currentShiftDate && currentShiftDate !== "ALL") {
             url += `&date=${encodeURIComponent(currentShiftDate)}`;
         }
@@ -164,6 +290,9 @@ async function fetchPairs(shiftDate = null) {
         const data = await res.json();
         if (data.success) {
             pairsData = data.pairs || [];
+            _queuePairsLoaded = true;
+            _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+            invalidatePairDetailCache();
 
             // Batch choices
             const select = document.getElementById("queue-batch-select");
@@ -243,7 +372,12 @@ function setWorkQueueFilter(filter) {
         p.classList.toggle("active", on);
         p.setAttribute("aria-selected", on ? "true" : "false");
     });
-    fetchPairs();
+    _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+    if (!_queuePairsLoaded) {
+        fetchPairs();
+    } else {
+        renderQueueCards();
+    }
 }
 
 function filterWorkQueue() {
@@ -291,6 +425,7 @@ function rvEmptyState(title, text, actionHtml = "") {
 function renderQueueCards() {
     const container = document.getElementById("queue-cards-container");
     if (!container) return;
+    _bindQueueScrollLoader(container);
     const filtered = getFilteredQueuePairs();
 
     if (filtered.length === 0) {
@@ -327,7 +462,14 @@ function renderQueueCards() {
         return;
     }
 
-    container.innerHTML = filtered.map(p => {
+    const selectedIdx = filtered.findIndex(p => p.id === selectedPairId);
+    if (selectedIdx >= _queueRenderLimit) {
+        _queueRenderLimit = selectedIdx + _QUEUE_RENDER_CHUNK;
+    }
+    const visible = filtered.slice(0, _queueRenderLimit);
+    const remaining = filtered.length - visible.length;
+
+    container.innerHTML = visible.map(p => {
         const isSelected = p.id === selectedPairId;
         const st = rvPairStatus(p, p.open_flags || 0);
         const orderNo = p.order ? p.order.order_number : (p.order_number || "");
@@ -341,7 +483,9 @@ function renderQueueCards() {
             </span>
             ${p.open_flags ? `<span class="rv-row-flag" title="Open flags hold this pair back from ITMS">${icon("flag")}<span class="sr-only">Flagged</span></span>` : ""}
         </button>`;
-    }).join("");
+    }).join("") + (remaining > 0
+        ? `<div class="rv-more-wrap" style="padding:10px 8px; text-align:center;"><button type="button" class="c-btn sm" onclick="showMoreQueueCards()" style="width:100%;">Show ${remaining} more pair${remaining === 1 ? "" : "s"}</button></div>`
+        : "");
     rvUpdatePosition();
 }
 
@@ -426,9 +570,127 @@ function rvKeepRowInView(pairId) {
     else if (r.bottom + rowH > viewH) window.scrollBy({ top: r.bottom + rowH - viewH, behavior: "instant" });
 }
 
+function _applySelectedPairDetail(p) {
+    selectedPairDetail = p;
+
+    document.getElementById("queue-studio-empty").style.display = "none";
+    document.getElementById("queue-studio-content").style.display = "flex";
+
+    // Plate chip (yellow for PMO orders)
+    const plateEl = document.getElementById("qdetail-plate");
+    if (plateEl) {
+        const raw = p.registration_number_detected || "";
+        const unread = !raw || /^(PAIR-|MISSING-)/.test(raw) || raw === "UNREAD" || raw === "UNKNOWN";
+        plateEl.innerText = unread ? "No plate" : rvPlateText(raw);
+        plateEl.className = `plate lg${rvIsYellowPlate(p) ? " pmo" : ""}${unread ? " bad" : ""}`;
+    }
+    rvSetDetailStatus(p);
+    rvUpdatePosition();
+
+    // No order / conflict alert
+    const hasOrder = !!p.order;
+    const isConflict = p.verification_status === "CONFLICT" || !hasOrder;
+    const conflictBanner = document.getElementById("qdetail-conflict-banner");
+    if (conflictBanner) {
+        if (isConflict) {
+            conflictBanner.style.display = "flex";
+            let displayNote = p.operator_note || "";
+            if (displayNote.includes(" | Order Conflict:")) {
+                displayNote = displayNote.split(" | ")[0];
+            }
+            setText("qdetail-conflict-title", p.conflict_reason || (p.order ? "Plate and order do not agree" : "No order linked"));
+            setText("qdetail-conflict-msg", displayNote || (!p.order
+                ? "Every new pair starts without an order. Link it to its ITMS order before you approve it."
+                : "Check the plate against the order, then fix the plate or link the right order."));
+        } else {
+            conflictBanner.style.display = "none";
+        }
+    }
+
+    // Batch line
+    const batchEl = document.getElementById("qdetail-batch-badge");
+    if (batchEl) {
+        const batchLabel = p.batch_id || "";
+        batchEl.className = "muted";
+        if (p.is_latest_batch) batchEl.innerText = batchLabel ? `Latest batch, ${batchLabel}` : "Latest batch";
+        else if (p.is_today) batchEl.innerText = batchLabel ? `Today, ${batchLabel}` : "Today";
+        else if (p.is_carryover) batchEl.innerText = batchLabel ? `From an earlier batch, ${batchLabel}` : "From an earlier batch";
+        else batchEl.innerText = batchLabel ? `Batch ${batchLabel}` : "";
+    }
+
+    const deltaSec = p.time_delta_sec ?? p.timestamp_delta_seconds;
+    setText("qdetail-delta", deltaSec !== null && deltaSec !== undefined ? `${deltaSec.toFixed(1)} s` : "Not known");
+
+    // Order line
+    const orderEl = document.getElementById("qdetail-order-no");
+    const btnQuickUnlink = document.getElementById("btn-quick-unlink-order");
+    const btnQuickLink = document.getElementById("btn-quick-link-order");
+    if (p.order) {
+        const service = p.order.service_type ? `, ${p.order.service_type}` : "";
+        if (orderEl) orderEl.innerText = `Order ${p.order.order_number}${service}.`;
+        if (btnQuickUnlink) btnQuickUnlink.style.display = "inline";
+        if (btnQuickLink) btnQuickLink.innerText = "Change order";
+    } else {
+        if (orderEl) orderEl.innerText = "No order linked.";
+        if (btnQuickUnlink) btnQuickUnlink.style.display = "none";
+        if (btnQuickLink) btnQuickLink.innerText = "Link order";
+    }
+
+    // Order, plates and trackers
+    const hw = p.hardware || (p.order ? {
+        service_type: p.order.service_type,
+        vin: p.order.vin,
+        old_registration_number: p.order.old_registration_number,
+        registration_number: p.order.registration_number,
+        front_plate: p.order.front_plate_serial,
+        rear_plate: p.order.rear_plate_serial,
+        gps_tracker: p.order.gps_tracker_id,
+        front_beacon: p.order.front_beacon_id,
+        rear_beacon: p.order.rear_beacon_id,
+    } : {});
+
+    setText("hw-service-type", hw.service_type || "First Time Registration");
+    setText("hw-vin", hw.vin || "—");
+    setText("hw-old-plate", hw.old_registration_number || "—");
+    setText("hw-reg-num", rvPlateText(hw.registration_number || p.registration_number_detected) || "—");
+    setText("hw-front-plate", hw.front_plate || (p.kit && p.kit.front_plate) || "—");
+    setText("hw-rear-plate", hw.rear_plate || (p.kit && p.kit.rear_plate) || "—");
+    setText("hw-gps-tracker", hw.gps_tracker || (p.kit && p.kit.gps_tracker) || "—");
+    setText("hw-front-beacon", hw.front_beacon || (p.kit && p.kit.front_tracker) || "—");
+    setText("hw-rear-beacon", hw.rear_beacon || (p.kit && p.kit.rear_tracker) || "—");
+
+    // Photos
+    rvShowPhoto("front", p.front || p.front_image);
+    rvShowPhoto("rear", p.rear || p.rear_image);
+
+    // Plate check
+    const detected = rvPlateText(p.registration_number_detected) || "---";
+    const orderPlate = p.order ? rvPlateText(p.order.registration_number) : "";
+    setText("qcomp-detected", detected);
+    setText("qcomp-order-plate", orderPlate || "No order");
+    const plateMismatch = !!(orderPlate && detected !== orderPlate);
+    const detEl = document.getElementById("qcomp-detected");
+    if (detEl) detEl.classList.toggle("bad", plateMismatch);
+    const viaWords = { VISION: "by plate reading", ORDER_PRIOR: "guided by the order", MANUAL: "typed by hand", REPAIR: "re-paired by hand", MOBILE_CONVEYOR: "paired on the phone" };
+    const via = viaWords[p.matched_via] || (p.match_type || p.matched_via || "");
+    setText("qcomp-score", p.match_score !== null && p.match_score !== undefined ? `${p.match_score.toFixed(0)}%${via ? ", " + via : ""}` : "Not matched");
+    setText("hw-vin", p.order ? (p.order.vin || "—") : "—");
+    setText("qcomp-warehouse", p.order ? (p.order.warehouse_name || "Uganda Hub") : "—");
+    setText("qcomp-officer", p.order ? (p.order.installation_officer || "Station Officer") : "—");
+    setText("qcomp-complete", p.is_complete ? "Front and rear" : "One photo missing");
+    const compEl = document.getElementById("qcomp-complete");
+    if (compEl) compEl.classList.toggle("bad", !p.is_complete);
+    setText("qcomp-batch", p.batch_id || (p.batch ? p.batch.batch_id : "—"));
+    // The match strategy is shown inside #qcomp-score ("86%, by chassis number").
+}
+
 async function selectPair(pairId, opts = {}) {
     selectedPairId = pairId;
-    renderQueueCards();
+    if (!_syncQueueCardSelection(pairId)) {
+        renderQueueCards();
+    } else {
+        rvUpdatePosition();
+    }
     rvKeepRowInView(pairId);
 
     // Moving on to the next pair (approve): show it from the top, photos first.
@@ -445,122 +707,21 @@ async function selectPair(pairId, opts = {}) {
         openQueueMobileInspector();
     }
 
+    const cached = !opts.forceRefresh ? _pairDetailCache.get(Number(pairId)) : null;
+    if (cached && (Date.now() - cached.ts) < _PAIR_DETAIL_CACHE_TTL_MS) {
+        _applySelectedPairDetail(cached.pair);
+        _prefetchAdjacentPair(pairId);
+        return;
+    }
+
     try {
         const res = await fetch(`/api/pairs/${pairId}/`);
         const data = await res.json();
+        if (selectedPairId !== pairId) return;
         if (data.success && data.pair) {
-            selectedPairDetail = data.pair;
-            const p = data.pair;
-
-            document.getElementById("queue-studio-empty").style.display = "none";
-            document.getElementById("queue-studio-content").style.display = "flex";
-
-            // Plate chip (yellow for PMO orders)
-            const plateEl = document.getElementById("qdetail-plate");
-            if (plateEl) {
-                const raw = p.registration_number_detected || "";
-                const unread = !raw || /^(PAIR-|MISSING-)/.test(raw) || raw === "UNREAD" || raw === "UNKNOWN";
-                plateEl.innerText = unread ? "No plate" : rvPlateText(raw);
-                plateEl.className = `plate lg${rvIsYellowPlate(p) ? " pmo" : ""}${unread ? " bad" : ""}`;
-            }
-            rvSetDetailStatus(p);
-            rvUpdatePosition();
-
-            // No order / conflict alert
-            const hasOrder = !!p.order;
-            const isConflict = p.verification_status === "CONFLICT" || !hasOrder;
-            const conflictBanner = document.getElementById("qdetail-conflict-banner");
-            if (conflictBanner) {
-                if (isConflict) {
-                    conflictBanner.style.display = "flex";
-                    let displayNote = p.operator_note || "";
-                    if (displayNote.includes(" | Order Conflict:")) {
-                        displayNote = displayNote.split(" | ")[0];
-                    }
-                    setText("qdetail-conflict-title", p.conflict_reason || (p.order ? "Plate and order do not agree" : "No order linked"));
-                    setText("qdetail-conflict-msg", displayNote || (!p.order
-                        ? "Every new pair starts without an order. Link it to its ITMS order before you approve it."
-                        : "Check the plate against the order, then fix the plate or link the right order."));
-                } else {
-                    conflictBanner.style.display = "none";
-                }
-            }
-
-            // Batch line
-            const batchEl = document.getElementById("qdetail-batch-badge");
-            if (batchEl) {
-                const batchLabel = p.batch_id || "";
-                batchEl.className = "muted";
-                if (p.is_latest_batch) batchEl.innerText = batchLabel ? `Latest batch, ${batchLabel}` : "Latest batch";
-                else if (p.is_today) batchEl.innerText = batchLabel ? `Today, ${batchLabel}` : "Today";
-                else if (p.is_carryover) batchEl.innerText = batchLabel ? `From an earlier batch, ${batchLabel}` : "From an earlier batch";
-                else batchEl.innerText = batchLabel ? `Batch ${batchLabel}` : "";
-            }
-
-            const deltaSec = p.time_delta_sec ?? p.timestamp_delta_seconds;
-            setText("qdetail-delta", deltaSec !== null && deltaSec !== undefined ? `${deltaSec.toFixed(1)} s` : "Not known");
-
-            // Order line
-            const orderEl = document.getElementById("qdetail-order-no");
-            const btnQuickUnlink = document.getElementById("btn-quick-unlink-order");
-            const btnQuickLink = document.getElementById("btn-quick-link-order");
-            if (p.order) {
-                const service = p.order.service_type ? `, ${p.order.service_type}` : "";
-                if (orderEl) orderEl.innerText = `Order ${p.order.order_number}${service}.`;
-                if (btnQuickUnlink) btnQuickUnlink.style.display = "inline";
-                if (btnQuickLink) btnQuickLink.innerText = "Change order";
-            } else {
-                if (orderEl) orderEl.innerText = "No order linked.";
-                if (btnQuickUnlink) btnQuickUnlink.style.display = "none";
-                if (btnQuickLink) btnQuickLink.innerText = "Link order";
-            }
-
-            // Order, plates and trackers
-            const hw = p.hardware || (p.order ? {
-                service_type: p.order.service_type,
-                vin: p.order.vin,
-                old_registration_number: p.order.old_registration_number,
-                registration_number: p.order.registration_number,
-                front_plate: p.order.front_plate_serial,
-                rear_plate: p.order.rear_plate_serial,
-                gps_tracker: p.order.gps_tracker_id,
-                front_beacon: p.order.front_beacon_id,
-                rear_beacon: p.order.rear_beacon_id,
-            } : {});
-
-            setText("hw-service-type", hw.service_type || "First Time Registration");
-            setText("hw-vin", hw.vin || "—");
-            setText("hw-old-plate", hw.old_registration_number || "—");
-            setText("hw-reg-num", rvPlateText(hw.registration_number || p.registration_number_detected) || "—");
-            setText("hw-front-plate", hw.front_plate || (p.kit && p.kit.front_plate) || "—");
-            setText("hw-rear-plate", hw.rear_plate || (p.kit && p.kit.rear_plate) || "—");
-            setText("hw-gps-tracker", hw.gps_tracker || (p.kit && p.kit.gps_tracker) || "—");
-            setText("hw-front-beacon", hw.front_beacon || (p.kit && p.kit.front_tracker) || "—");
-            setText("hw-rear-beacon", hw.rear_beacon || (p.kit && p.kit.rear_tracker) || "—");
-
-            // Photos
-            rvShowPhoto("front", p.front || p.front_image);
-            rvShowPhoto("rear", p.rear || p.rear_image);
-
-            // Plate check
-            const detected = rvPlateText(p.registration_number_detected) || "---";
-            const orderPlate = p.order ? rvPlateText(p.order.registration_number) : "";
-            setText("qcomp-detected", detected);
-            setText("qcomp-order-plate", orderPlate || "No order");
-            const plateMismatch = !!(orderPlate && detected !== orderPlate);
-            const detEl = document.getElementById("qcomp-detected");
-            if (detEl) detEl.classList.toggle("bad", plateMismatch);
-            const viaWords = { VISION: "by plate reading", ORDER_PRIOR: "guided by the order", MANUAL: "typed by hand", REPAIR: "re-paired by hand", MOBILE_CONVEYOR: "paired on the phone" };
-            const via = viaWords[p.matched_via] || (p.match_type || p.matched_via || "");
-            setText("qcomp-score", p.match_score !== null && p.match_score !== undefined ? `${p.match_score.toFixed(0)}%${via ? ", " + via : ""}` : "Not matched");
-            setText("hw-vin", p.order ? (p.order.vin || "—") : "—");
-            setText("qcomp-warehouse", p.order ? (p.order.warehouse_name || "Uganda Hub") : "—");
-            setText("qcomp-officer", p.order ? (p.order.installation_officer || "Station Officer") : "—");
-            setText("qcomp-complete", p.is_complete ? "Front and rear" : "One photo missing");
-            const compEl = document.getElementById("qcomp-complete");
-            if (compEl) compEl.classList.toggle("bad", !p.is_complete);
-            setText("qcomp-batch", p.batch_id || (p.batch ? p.batch.batch_id : "—"));
-            // The match strategy is shown inside #qcomp-score ("86%, by chassis number").
+            _cachePairDetail(data.pair);
+            _applySelectedPairDetail(data.pair);
+            _prefetchAdjacentPair(pairId);
         }
     } catch (err) {
         console.warn("Error selecting pair:", err);
@@ -661,6 +822,7 @@ async function executePairAction(action) {
         renderQueueSubmitButton(shiftApprovedCount, currentShiftDate);
 
         // Immediate DOM update and auto-advance
+        _updateQueueBadgeCountsFromLocal();
         renderQueueCards();
         if (nextPair && nextPair.id !== pairIdToApprove) {
             selectPair(nextPair.id, { advance: true });
@@ -678,6 +840,7 @@ async function executePairAction(action) {
         showToast(`Approved ${rvPlateText(plate)}.`, "success");
 
         // Background fetch to backend
+        invalidatePairDetailCache(pairIdToApprove);
         try {
             const res = await fetch(`/api/pairs/${pairIdToApprove}/action/`, {
                 method: "POST",
@@ -691,9 +854,10 @@ async function executePairAction(action) {
                 if (selectedPairDetail && selectedPairDetail.id === pairIdToApprove) {
                     selectedPairDetail.verification_status = prevStatus;
                 }
+                _updateQueueBadgeCountsFromLocal();
                 renderQueueCards();
                 showToast(data.error || "Failed to approve pair on server.", "error");
-                selectPair(pairIdToApprove);
+                selectPair(pairIdToApprove, { forceRefresh: true });
             } else {
                 fetchStats();
             }
@@ -705,7 +869,7 @@ async function executePairAction(action) {
             }
             renderQueueCards();
             showToast("Network error approving pair: " + err, "error");
-            selectPair(pairIdToApprove);
+            selectPair(pairIdToApprove, { forceRefresh: true });
         }
         return;
     }
@@ -713,6 +877,7 @@ async function executePairAction(action) {
     if (action === "swap") {
         if (!selectedPairDetail) return;
         const pairIdToSwap = selectedPairId;
+        invalidatePairDetailCache(pairIdToSwap);
 
         // Optimistic DOM and memory swap
         const origFront = selectedPairDetail.front || selectedPairDetail.front_image;
@@ -787,9 +952,10 @@ async function executePairAction(action) {
 
         if (data.success) {
             showToast(data.message, "success");
+            invalidatePairDetailCache(selectedPairId);
             fetchStats();
-            fetchPairs();
-            selectPair(selectedPairId);
+            await fetchPairs();
+            selectPair(selectedPairId, { forceRefresh: true });
         } else {
             showToast(data.error || "Action failed", "error");
         }
@@ -943,8 +1109,9 @@ async function submitUnifiedLinkOrder(confirmSibling = false) {
         const data = await res.json();
         if (data.success) {
             showToast(data.message || "Pair updated successfully!", "success");
+            invalidatePairDetailCache(selectedPairId);
             closeModal("modal-edit-plate");
-            await selectPair(selectedPairId);
+            await selectPair(selectedPairId, { forceRefresh: true });
             fetchStats();
             fetchPairs();
             if (typeof fetchBatchesList === "function") {
@@ -978,7 +1145,8 @@ async function unlinkOrderFromSelectedPair() {
         const data = await res.json();
         if (data.success) {
             showToast("Order unlinked successfully.", "info");
-            await selectPair(selectedPairId);
+            invalidatePairDetailCache(selectedPairId);
+            await selectPair(selectedPairId, { forceRefresh: true });
             updateLinkerBanner();
             fetchStats();
             fetchPairs();
@@ -1083,8 +1251,9 @@ async function linkOrderToPair(orderId, confirmSibling = false) {
         const data = await res.json();
         if (data.success) {
             showToast(data.message || "Order linked successfully!", "success");
+            invalidatePairDetailCache(selectedPairId);
             closeModal("modal-edit-plate");
-            await selectPair(selectedPairId);
+            await selectPair(selectedPairId, { forceRefresh: true });
             updateLinkerBanner();
             fetchStats();
             fetchPairs();
@@ -1117,7 +1286,13 @@ function closeQueueMobileInspector() {
 
 function exportQueueCSV() {
     const scope = currentQueueDateScope || "ALL";
-    window.location.href = `/api/pairs/export/csv/?scope=${encodeURIComponent(scope)}`;
+    const activeInfo = window.activeShiftDateInfo || {};
+    const dateVal = window.currentShiftDate || activeInfo.date || activeInfo.suffix || (scope === "ALL" ? "ALL" : "");
+    let url = `/api/pairs/export/csv/?scope=${encodeURIComponent(scope)}`;
+    if (dateVal) {
+        url += `&date=${encodeURIComponent(dateVal)}`;
+    }
+    window.location.href = url;
 }
 
 /**
@@ -1135,14 +1310,14 @@ function openDeletePairModal() {
     setText("delete-pair-plate-label", plate);
     setText("delete-pair-id-label", selectedPairId);
     const purgeChk = document.getElementById("delete-pair-purge-files");
-    if (purgeChk) purgeChk.checked = true;
+    if (purgeChk) purgeChk.checked = false;
     openModal("modal-delete-pair");
 }
 
 async function confirmDeletePair() {
     if (!selectedPairId) return;
     const pairIdToDelete = selectedPairId;
-    const purgeFiles = document.getElementById("delete-pair-purge-files")?.checked !== false;
+    const purgeFiles = Boolean(document.getElementById("delete-pair-purge-files")?.checked);
     const btn = document.getElementById("btn-confirm-delete-pair");
     const origText = btn ? btn.innerHTML : "Delete";
     if (btn) {
@@ -1160,6 +1335,7 @@ async function confirmDeletePair() {
         if (data.success) {
             closeModal("modal-delete-pair");
             showToast(data.message || "Pair deleted successfully", "success");
+            invalidatePairDetailCache(pairIdToDelete);
 
             // Optimistically remove pair from local pairsData array
             const removedIndex = pairsData.findIndex(p => p.id === pairIdToDelete);
@@ -1167,6 +1343,7 @@ async function confirmDeletePair() {
                 pairsData.splice(removedIndex, 1);
             }
 
+            _updateQueueBadgeCountsFromLocal();
             renderQueueCards();
             if (typeof fetchStats === "function") fetchStats();
 
@@ -1246,6 +1423,8 @@ function openReplaceImageModal(side) {
 
     clearReplaceFileSelection();
     activeReplaceContext.selectedCandidateId = null;
+    const purgeOldChk = document.getElementById("replace-purge-old-chk");
+    if (purgeOldChk) purgeOldChk.checked = false;
 
     const orientSelect = document.getElementById("replace-batch-filter-orient");
     if (orientSelect) {
@@ -1282,6 +1461,8 @@ function openReplaceBatchImageModal(imageId, batchId, orientation, fileName) {
     }
 
     clearReplaceFileSelection();
+    const purgeOldChk = document.getElementById("replace-purge-old-chk");
+    if (purgeOldChk) purgeOldChk.checked = false;
     switchReplaceModalTab("upload");
     openModal("modal-replace-image");
 }
@@ -1448,7 +1629,7 @@ function updateReplaceSubmitButtonState() {
 async function submitReplaceImage() {
     const btn = document.getElementById("btn-submit-replace-image");
     const origText = btn ? btn.innerHTML : "Replace Photo";
-    const purgeOld = document.getElementById("replace-purge-old-chk")?.checked !== false;
+    const purgeOld = Boolean(document.getElementById("replace-purge-old-chk")?.checked);
 
     if (btn) {
         btn.disabled = true;

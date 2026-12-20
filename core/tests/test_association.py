@@ -249,10 +249,10 @@ class SiblingPlateCollisionTests(TestCase):
             verification_status=VehicleInstallationPair.VerificationStatus.CONFLICT,
         )
 
-        # 1. Unconfirmed link should return requires_confirmation: True
+        # 1. Unconfirmed plate query link should return requires_confirmation: True
         resp = client.post(
             f"/api/pairs/{pair.id}/action/",
-            data=json.dumps({"action": "link_order", "order_id": ord_target.id}),
+            data=json.dumps({"action": "link_order", "query": "UMA496QV"}),
             content_type="application/json",
         )
         data = json.loads(resp.content)
@@ -264,7 +264,7 @@ class SiblingPlateCollisionTests(TestCase):
         # 2. Confirmed link with confirm_sibling=True should succeed
         resp_conf = client.post(
             f"/api/pairs/{pair.id}/action/",
-            data=json.dumps({"action": "link_order", "order_id": ord_target.id, "confirm_sibling": True}),
+            data=json.dumps({"action": "link_order", "query": "UMA496QV", "confirm_sibling": True}),
             content_type="application/json",
         )
         data_conf = json.loads(resp_conf.content)

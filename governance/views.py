@@ -7,11 +7,13 @@ from governance.services import authz
 
 @require_GET
 def api_me_capabilities(request: HttpRequest) -> JsonResponse:
+    from governance import support_session
     user = getattr(request, "user", None)
     if not (user and user.is_authenticated):
         return JsonResponse({"success": False, "error": "Authentication required."}, status=401)
     summary = authz.capability_summary(user)
-    summary.update({"success": True, "username": user.username})
+    sup = support_session.get_active_support_session(request)
+    summary.update({"success": True, "username": user.username, "support_session": sup})
     return JsonResponse(summary)
 
 
@@ -113,4 +115,31 @@ def api_me_device_info(request: HttpRequest) -> JsonResponse:
         return JsonResponse({"success": False, "error": "Unknown device."}, status=404)
     clean = device_info_service.record_client_report(device, payload)
     return JsonResponse({"success": True, "recorded": sorted(clean)})
+
+
+@require_GET
+def api_support_status(request: HttpRequest) -> JsonResponse:
+    """Return active audited support session metadata (if any) for the operator UI banner."""
+    from governance import support_session
+
+    user = getattr(request, "real_user", None) or getattr(request, "user", None)
+    if not (user and getattr(user, "is_authenticated", False)):
+        return JsonResponse({"success": False, "error": "Authentication required."}, status=401)
+    sup = support_session.get_active_support_session(request)
+    return JsonResponse({"success": True, "active": bool(sup), "support_session": sup})
+
+
+def api_support_stop(request: HttpRequest) -> JsonResponse:
+    """End an active audited support session from the operator UI banner and return the backoffice URL."""
+    from governance import support_session
+
+    if request.method != "POST":
+        return JsonResponse({"success": False, "error": "POST required."}, status=405)
+    user = getattr(request, "real_user", None) or getattr(request, "user", None)
+    if not (user and getattr(user, "is_authenticated", False)):
+        return JsonResponse({"success": False, "error": "Authentication required."}, status=401)
+    ended = support_session.stop_support_session(request, ended_reason="operator_banner_exit")
+    target_id = ended.get("target_id") if ended else None
+    redirect_url = f"/backoffice/people/{target_id}/" if target_id else "/backoffice/"
+    return JsonResponse({"success": True, "ended": bool(ended), "redirect_url": redirect_url})
 

@@ -31,6 +31,11 @@ from .dashboard import (
     api_history_list,
 )
 
+from .monthly_reports import (
+    api_reports_monthly,
+    api_reports_monthly_export,
+)
+
 from .pairs import (
     api_pairs_list,
     api_pair_detail,
@@ -143,6 +148,8 @@ __all__ = [
     "api_pair_detail",
     "api_pairs_list",
     "api_pipeline_status",
+    "api_reports_monthly",
+    "api_reports_monthly_export",
     "api_reports_totals",
     "api_run_pipeline",
     "api_seed_orders",

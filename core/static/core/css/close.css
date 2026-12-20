@@ -562,3 +562,28 @@ body.close-ui ::-webkit-scrollbar-thumb:hover { background: var(--c-faint); }
 /* Short labels on narrow screens (e.g. "Deliveries" for "Deliveries and transfers") */
 .short-label { display: none; }
 @media (max-width: 600px) { .long-label { display: none; } .short-label { display: inline; } }
+
+/* ============================================================================
+   Support session banner (core/base.html, mobile_companion.html).
+   Inverted bar: ink background, high contrast in both themes. Sits in the page
+   flow above the content, so it never covers the day bar or the bottom tabs.
+   ============================================================================ */
+.support-banner { flex: none; position: sticky; top: 0; z-index: 950; display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px 8px 16px; background: var(--c-ink); color: var(--c-ink-on); font-family: var(--f-sans); font-size: 14px; line-height: 1.35; }
+.support-banner > .ico { flex: none; width: 20px; height: 20px; }
+.support-banner .sb-text { flex: 1; min-width: 0; margin: 0; }
+.support-banner .sb-text strong { font-weight: 700; }
+.support-banner .sb-left { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.support-banner .sb-exit { flex: none; margin: 0; }
+.support-banner .sb-btn { min-height: 40px; padding: 0 14px; border: 1px solid var(--c-surface); border-radius: var(--r-md);
+    background: var(--c-surface); color: var(--c-ink); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; white-space: nowrap;
+    transition: background-color var(--ease); }
+.support-banner .sb-btn:hover { background: var(--c-ground); }
+.support-banner .sb-btn:focus-visible { outline: 2px solid var(--c-ink-on); outline-offset: 2px; }
+.support-banner .sb-btn:disabled { opacity: 0.7; cursor: progress; }
+@media (max-width: 600px) {
+    .support-banner { padding: 6px 8px 6px 12px; font-size: 13px; gap: 8px; }
+    .support-banner > .ico { display: none; }
+    .support-banner .sb-text { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .support-banner .sb-btn { min-height: 36px; padding: 0 10px; font-size: 13px; }
+}

@@ -7,7 +7,7 @@
     <title>{% block title %}Backoffice{% endblock %} - CLOSE Copilot</title>
     <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
     <script>(function(){try{var t=localStorage.getItem("close-theme");document.documentElement.dataset.theme=(t==="light"?"light":"dark");}catch(e){document.documentElement.dataset.theme="dark";}})();</script>
-    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r3">
     <link rel="stylesheet" href="{% static 'backoffice/backoffice.css' %}?v=r10">
     <meta name="theme-color" content="#0E1013">
     <script src="{% static 'core/js/theme.js' %}?v=r2" defer></script>
@@ -55,6 +55,13 @@
     </aside>
     <main class="bo-main">
         {% if managed_edge %}<div class="bo-msg info">{% icon "lock" %}Read-only: this install is managed by {{ enrollment.central_url }}. Make changes there.</div>{% endif %}
+        {% if support_session and support_session.active %}
+        <div class="bo-support-chip" role="status">
+            {% icon "eye" %}<span class="txt">Resume or end support for <strong>{{ support_session.target_username }}</strong> <span class="bo-muted">({{ support_session.bond_code|default:"no bond" }}, {% if support_session.is_read_only %}read-only{% else %}assist and fix{% endif %}, {{ support_session.minutes_left }} min left)</span></span>
+            <span class="acts"><a class="bo-btn small primary" href="/">Resume</a>
+            <form method="post" action="{% url 'backoffice:support_stop' %}">{% csrf_token %}<button class="bo-btn small danger">End</button></form></span>
+        </div>
+        {% endif %}
         {% if step_up_fresh %}<p class="bo-stepup">{% icon "lock" %}Confirmed. No password needed for the next {{ step_up_minutes }} minute{{ step_up_minutes|pluralize }}.</p>{% endif %}
         {% for m in messages %}<div class="bo-msg {{ m.tags }}">{{ m }}</div>{% endfor %}
         {% block content %}{% endblock %}

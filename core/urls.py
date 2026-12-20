@@ -48,6 +48,8 @@ urlpatterns = [
 
     # REST APIs for Operator Workflow & Reports
     path("api/reports/totals/", views.api_reports_totals, name="api_reports_totals"),
+    path("api/reports/monthly/", views.api_reports_monthly, name="api_reports_monthly"),
+    path("api/reports/monthly/export/", views.api_reports_monthly_export, name="api_reports_monthly_export"),
     path("api/stats/", views.api_stats, name="api_stats"),
     path("api/pairs/", views.api_pairs_list, name="api_pairs_list"),
     path("api/pairs/create/", views.api_pair_create, name="api_pair_create"),
@@ -66,6 +68,7 @@ urlpatterns = [
     path("api/flags/raise/", views.api_flag_raise, name="api_flag_raise"),
     path("api/flags/<int:flag_id>/resolve/", views.api_flag_resolve, name="api_flag_resolve"),
     path("api/pairs/batch-submit/", views.api_batch_submit, name="api_pairs_batch_submit"),
+    path("api/pairs/export/csv/", views.api_export_report, name="api_pairs_export_csv"),
     path("api/export/report/", views.api_export_report, name="api_export_report"),
     path("api/history/export/", views.api_export_report, name="api_export_history_csv"),
     path("api/settings/", views.api_settings, name="api_settings"),

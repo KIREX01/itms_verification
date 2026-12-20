@@ -130,10 +130,11 @@ async function fetchBatchesList(shiftDate = null) {
         if (data.success && data.batches) {
             batchesData = data.batches;
             const photoTotal = batchesData.reduce((sum, b) => sum + (Number(b.ingested_count) || 0), 0);
-            if (countBadge) {
-                countBadge.innerText = batchesData.length
-                    ? `${_batchPlural(batchesData.length, "batch", "batches")}, ${_batchPlural(photoTotal, "photo")} on this day`
-                    : "No photos on this day yet";
+            lastBatchesCountSummary = batchesData.length
+                ? `${_batchPlural(batchesData.length, "batch", "batches")}, ${_batchPlural(photoTotal, "photo")} on this day`
+                : "No photos on this day yet";
+            if (countBadge && currentBatchesMode === "batches") {
+                countBadge.innerText = lastBatchesCountSummary;
             }
 
             if (batchesData.length === 0) {
@@ -1058,4 +1059,349 @@ window.addEventListener("shiftDateChanged", (e) => {
         void fetchBatchesList(sfx);
     }
 });
+
+/* ============================================================================
+   ALL SERVER PHOTOS GALLERY (GET /api/images/ + #modal-server-photo-lightbox)
+   ============================================================================ */
+let currentBatchesMode = "batches";
+let lastBatchesCountSummary = "Loading batches...";
+let serverPhotosSearchTimer = null;
+const serverPhotosState = {
+    page: 1,
+    pageSize: 60,
+    total: 0,
+    totalPages: 1,
+    images: [],
+    accounts: [],
+    facilities: [],
+    loadedOnce: false,
+    lightboxIndex: -1,
+};
+
+function switchBatchesMode(mode) {
+    const nextMode = mode === "server" ? "server" : "batches";
+    currentBatchesMode = nextMode;
+    const isServer = nextMode === "server";
+
+    const btnBatches = document.getElementById("btn-batches-mode-batches");
+    const btnServer = document.getElementById("btn-batches-mode-server");
+    const viewBatches = document.getElementById("batches-mode-batches-view");
+    const viewServer = document.getElementById("batches-mode-server-view");
+    const countBadge = document.getElementById("batches-count-badge");
+
+    if (btnBatches) {
+        btnBatches.classList.toggle("active", !isServer);
+        btnBatches.setAttribute("aria-selected", !isServer ? "true" : "false");
+    }
+    if (btnServer) {
+        btnServer.classList.toggle("active", isServer);
+        btnServer.setAttribute("aria-selected", isServer ? "true" : "false");
+    }
+    if (viewBatches) viewBatches.style.display = isServer ? "none" : "flex";
+    if (viewServer) viewServer.style.display = isServer ? "flex" : "none";
+
+    if (isServer) {
+        if (countBadge) {
+            countBadge.innerText = serverPhotosState.loadedOnce
+                ? `${_batchPlural(serverPhotosState.total, "server photo")}`
+                : "Loading server photos...";
+        }
+        void fetchServerPhotos(serverPhotosState.loadedOnce ? serverPhotosState.page : 1);
+    } else if (countBadge) {
+        countBadge.innerText = lastBatchesCountSummary;
+    }
+}
+
+function onServerPhotosFilterInput() {
+    clearTimeout(serverPhotosSearchTimer);
+    serverPhotosSearchTimer = setTimeout(() => {
+        void fetchServerPhotos(1);
+    }, 280);
+}
+
+function _populateServerPhotoSelect(selectEl, values, allLabel) {
+    if (!selectEl || !Array.isArray(values)) return;
+    const prev = selectEl.value || "ALL";
+    const opts = [`<option value="ALL">${escapeHtml(allLabel)}</option>`];
+    values.forEach(v => {
+        const val = String(v || "").trim();
+        if (!val) return;
+        opts.push(`<option value="${escapeHtml(val)}">${escapeHtml(val)}</option>`);
+    });
+    if (prev !== "ALL" && !values.includes(prev)) {
+        opts.push(`<option value="${escapeHtml(prev)}">${escapeHtml(prev)}</option>`);
+    }
+    selectEl.innerHTML = opts.join("");
+    selectEl.value = prev;
+}
+
+function _spStatusTone(status) {
+    const s = String(status || "").toUpperCase();
+    if (s === "SUBMITTED" || s === "MATCHED" || s === "READY" || s === "PLATE_DETECTED") return "is-good";
+    if (s === "FAILED" || s === "INCOMPLETE" || s === "PRUNED" || s === "NEEDS_REVIEW") return "is-bad";
+    return "";
+}
+
+function _updateServerPhotosPagination(total, page, pageSize, totalPages, countOnPage) {
+    const start = total === 0 ? 0 : ((page - 1) * pageSize) + 1;
+    const end = total === 0 ? 0 : Math.min(total, start + countOnPage - 1);
+    const summary = total === 0
+        ? "0 server photos match these filters"
+        : `Showing ${start}–${end} of ${total} server photo${total === 1 ? "" : "s"}`;
+    const pageLabel = `Page ${page} of ${totalPages}`;
+
+    setText("sp-summary-text", summary);
+    setText("sp-summary-text-bottom", summary);
+    setText("sp-page-info", pageLabel);
+    setText("sp-page-info-bottom", pageLabel);
+
+    const hasPrev = page > 1;
+    const hasNext = page < totalPages;
+    ["sp-btn-prev", "sp-btn-prev-bottom"].forEach(id => {
+        const b = document.getElementById(id);
+        if (b) b.disabled = !hasPrev;
+    });
+    ["sp-btn-next", "sp-btn-next-bottom"].forEach(id => {
+        const b = document.getElementById(id);
+        if (b) b.disabled = !hasNext;
+    });
+
+    const foot = document.getElementById("sp-pager-bottom");
+    if (foot) foot.style.display = total > 0 ? "flex" : "none";
+
+    const countBadge = document.getElementById("batches-count-badge");
+    if (countBadge && currentBatchesMode === "server") {
+        countBadge.innerText = `${_batchPlural(total, "server photo")}`;
+    }
+}
+
+async function fetchServerPhotos(requestedPage = null) {
+    const grid = document.getElementById("server-photos-grid");
+    if (!grid) return;
+
+    const targetPage = requestedPage !== null ? Math.max(1, Number(requestedPage) || 1) : serverPhotosState.page;
+    const q = (document.getElementById("sp-filter-q")?.value || "").trim();
+    const accountEmail = document.getElementById("sp-filter-account")?.value || "ALL";
+    const facility = document.getElementById("sp-filter-facility")?.value || "ALL";
+    const status = document.getElementById("sp-filter-status")?.value || "ALL";
+    const orientation = document.getElementById("sp-filter-orientation")?.value || "ALL";
+    const dateVal = (document.getElementById("sp-filter-date")?.value || "").trim();
+    const includePruned = document.getElementById("sp-filter-include-pruned")?.checked !== false;
+
+    const params = new URLSearchParams();
+    params.set("page", String(targetPage));
+    params.set("page_size", String(serverPhotosState.pageSize));
+    if (q) params.set("q", q);
+    if (accountEmail && accountEmail !== "ALL") params.set("account_email", accountEmail);
+    if (facility && facility !== "ALL") params.set("facility", facility);
+    if (status && status !== "ALL") params.set("status", status);
+    if (orientation && orientation !== "ALL") params.set("orientation", orientation);
+    if (dateVal) params.set("date", dateVal);
+    params.set("include_pruned", includePruned ? "1" : "0");
+
+    grid.innerHTML = `<div class="bt-empty"><span class="muted">Loading server photos...</span></div>`;
+
+    try {
+        const res = await fetch(`/api/images/?${params.toString()}`);
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+            throw new Error(json.error || `HTTP ${res.status}`);
+        }
+        const payload = json.data || json;
+        const images = Array.isArray(payload.images) ? payload.images : [];
+
+        serverPhotosState.loadedOnce = true;
+        serverPhotosState.page = Number(payload.page) || targetPage;
+        serverPhotosState.pageSize = Number(payload.page_size) || serverPhotosState.pageSize;
+        serverPhotosState.total = Number(payload.total) || 0;
+        serverPhotosState.totalPages = Math.max(1, Number(payload.total_pages) || 1);
+        serverPhotosState.images = images;
+        serverPhotosState.accounts = Array.isArray(payload.accounts) ? payload.accounts : [];
+        serverPhotosState.facilities = Array.isArray(payload.facilities) ? payload.facilities : [];
+
+        _populateServerPhotoSelect(document.getElementById("sp-filter-account"), serverPhotosState.accounts, "All accounts");
+        _populateServerPhotoSelect(document.getElementById("sp-filter-facility"), serverPhotosState.facilities, "All facilities");
+        _updateServerPhotosPagination(
+            serverPhotosState.total,
+            serverPhotosState.page,
+            serverPhotosState.pageSize,
+            serverPhotosState.totalPages,
+            images.length
+        );
+
+        if (images.length === 0) {
+            grid.innerHTML = `
+                <div class="bt-empty">
+                    <span class="bt-empty-icon">${icon("image", "ico-lg")}</span>
+                    <h2>No server photos found</h2>
+                    <p class="muted">Try clearing one or more filters, or include pruned photos.</p>
+                    <button type="button" class="c-btn sm" onclick="resetServerPhotosFilters()">Reset filters</button>
+                </div>
+            `;
+            return;
+        }
+
+        grid.innerHTML = images.map((img, idx) => {
+            const thumbSrc = img.thumb_url || img.preview_url || img.url || "";
+            const side = _batchSideLabel(img.orientation);
+            const plate = img.detected_plate || img.order_guided_plate || "";
+            const plateHtml = plate ? _batchPlateChip(plate) : `<span class="muted">No plate</span>`;
+            const statusText = img.status || "NEW";
+            const statusTone = _spStatusTone(statusText);
+            const confText = (img.ocr_confidence !== null && img.ocr_confidence !== undefined) ? ` · ${img.ocr_confidence}%` : "";
+            const facilityBatch = [img.facility_code, img.batch_id].filter(Boolean).join(" · ");
+            const whenText = img.ingested_at || "";
+
+            return `
+                <div class="bt-sp-card" role="button" tabindex="0" onclick="openServerPhotoLightbox(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openServerPhotoLightbox(${idx});}" aria-label="Inspect photo ${escapeHtml(img.file_name || img.id)}">
+                    <div class="bt-sp-thumb">
+                        <img src="${escapeHtml(thumbSrc)}" alt="${escapeHtml(side)} photo ${escapeHtml(img.file_name || '')}" loading="lazy" onerror="photoMissingFallback(this)">
+                        <div class="bt-sp-badges">
+                            <span class="bt-sp-side">${escapeHtml(side)}</span>
+                            ${img.is_file_pruned ? `<span class="bt-sp-pruned">Pruned</span>` : ""}
+                        </div>
+                    </div>
+                    <div class="bt-sp-cap">
+                        <div class="bt-sp-top">
+                            ${plateHtml}
+                            <span class="bt-sp-status ${statusTone}">${escapeHtml(statusText)}</span>
+                        </div>
+                        <div class="bt-sp-meta tnum">
+                            <span title="${escapeHtml(img.file_name || '')}"><strong>${escapeHtml(img.file_name || "Unnamed")}</strong></span>
+                            ${facilityBatch ? `<span title="${escapeHtml(facilityBatch)}">${escapeHtml(facilityBatch)}${escapeHtml(confText)}</span>` : ""}
+                            ${whenText ? `<span>${escapeHtml(whenText)}</span>` : ""}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join("");
+    } catch (err) {
+        console.warn("Server photos fetch error:", err);
+        grid.innerHTML = `
+            <div class="bt-empty">
+                <h2>Could not load server photos</h2>
+                <p class="muted">${escapeHtml(String(err.message || err))}</p>
+                <button type="button" class="c-btn sm" onclick="fetchServerPhotos()">${icon("refresh")} Try again</button>
+            </div>
+        `;
+    }
+}
+
+function changeServerPhotosPage(delta) {
+    const next = Math.min(serverPhotosState.totalPages, Math.max(1, serverPhotosState.page + delta));
+    if (next !== serverPhotosState.page) {
+        void fetchServerPhotos(next);
+    }
+}
+
+function resetServerPhotosFilters() {
+    const qEl = document.getElementById("sp-filter-q");
+    const accEl = document.getElementById("sp-filter-account");
+    const facEl = document.getElementById("sp-filter-facility");
+    const stEl = document.getElementById("sp-filter-status");
+    const oriEl = document.getElementById("sp-filter-orientation");
+    const dtEl = document.getElementById("sp-filter-date");
+    const prEl = document.getElementById("sp-filter-include-pruned");
+
+    if (qEl) qEl.value = "";
+    if (accEl) accEl.value = "ALL";
+    if (facEl) facEl.value = "ALL";
+    if (stEl) stEl.value = "ALL";
+    if (oriEl) oriEl.value = "ALL";
+    if (dtEl) dtEl.value = "";
+    if (prEl) prEl.checked = true;
+    void fetchServerPhotos(1);
+}
+
+function _renderServerPhotoLightbox(index) {
+    const imgs = serverPhotosState.images;
+    if (!Array.isArray(imgs) || imgs.length === 0) return;
+    const clamped = Math.max(0, Math.min(imgs.length - 1, index));
+    serverPhotosState.lightboxIndex = clamped;
+    const img = imgs[clamped];
+
+    const imgEl = document.getElementById("sp-lb-img");
+    const fullSrc = img.url || img.preview_url || img.thumb_url || "";
+    const displaySrc = img.preview_url || img.url || img.thumb_url || "";
+    if (imgEl) {
+        imgEl.src = displaySrc || PHOTO_MISSING_SRC;
+        imgEl.alt = `${_batchSideLabel(img.orientation)} photo ${img.file_name || ""}`;
+    }
+
+    const prunedNote = document.getElementById("sp-lb-pruned-note");
+    if (prunedNote) {
+        prunedNote.style.display = img.is_file_pruned ? "block" : "none";
+    }
+
+    setText("sp-lb-title", img.detected_plate ? _batchPlateText(img.detected_plate) : (img.file_name || "Server photo"));
+    setText("sp-lb-pos", `${clamped + 1} / ${imgs.length}`);
+
+    setText("sp-lb-plate", img.detected_plate ? _batchPlateText(img.detected_plate) : "—");
+    setText("sp-lb-order-plate", img.order_guided_plate ? _batchPlateText(img.order_guided_plate) : "—");
+    const confStr = (img.ocr_confidence !== null && img.ocr_confidence !== undefined) ? ` (${img.ocr_confidence}% confidence)` : "";
+    setText("sp-lb-side", `${_batchSideLabel(img.orientation)}${confStr}`);
+    setText("sp-lb-status", `${img.status || "—"}${img.is_file_pruned ? " (Pruned)" : ""}`);
+    setText("sp-lb-batch", img.batch_id || "—");
+    setText("sp-lb-source", img.source_label || "—");
+    setText("sp-lb-facility", img.facility_code || "—");
+    setText("sp-lb-account", img.account_email || "—");
+    setText("sp-lb-filename", img.file_name || "—");
+    setText("sp-lb-ingested", img.ingested_at || "—");
+    setText("sp-lb-submitted", img.submitted_at || "—");
+    setText("sp-lb-id", img.id || "—");
+
+    const openOrig = document.getElementById("sp-lb-open-original");
+    if (openOrig) {
+        if (fullSrc && !img.is_file_pruned) {
+            openOrig.href = fullSrc;
+            openOrig.style.display = "inline-flex";
+        } else {
+            openOrig.href = "#";
+            openOrig.style.display = "none";
+        }
+    }
+
+    const atStart = clamped <= 0;
+    const atEnd = clamped >= imgs.length - 1;
+    ["sp-lb-prev-btn", "sp-lb-prev-btn-foot"].forEach(id => {
+        const b = document.getElementById(id);
+        if (b) b.disabled = atStart;
+    });
+    ["sp-lb-next-btn", "sp-lb-next-btn-foot"].forEach(id => {
+        const b = document.getElementById(id);
+        if (b) b.disabled = atEnd;
+    });
+}
+
+function openServerPhotoLightbox(index) {
+    if (!serverPhotosState.images || serverPhotosState.images.length === 0) return;
+    _renderServerPhotoLightbox(index);
+    openModal("modal-server-photo-lightbox");
+}
+
+function stepServerPhotoLightbox(delta) {
+    const next = serverPhotosState.lightboxIndex + delta;
+    if (next < 0 || next >= serverPhotosState.images.length) return;
+    _renderServerPhotoLightbox(next);
+}
+
+document.addEventListener("keydown", (e) => {
+    const lb = document.getElementById("modal-server-photo-lightbox");
+    if (!lb || !lb.classList.contains("active")) return;
+    if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        stepServerPhotoLightbox(-1);
+    } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        stepServerPhotoLightbox(1);
+    }
+});
+
+window.switchBatchesMode = switchBatchesMode;
+window.onServerPhotosFilterInput = onServerPhotosFilterInput;
+window.fetchServerPhotos = fetchServerPhotos;
+window.changeServerPhotosPage = changeServerPhotosPage;
+window.resetServerPhotosFilters = resetServerPhotosFilters;
+window.openServerPhotoLightbox = openServerPhotoLightbox;
+window.stepServerPhotoLightbox = stepServerPhotoLightbox;
 

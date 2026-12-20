@@ -44,7 +44,14 @@ def _log(
     if operator is None and pair and pair.operator:
         operator = pair.operator
     op_user = operator if (operator and getattr(operator, "is_authenticated", False)) else None
-    op_name = (op_user.get_full_name().strip() or op_user.username) if op_user else (str(operator) if operator else "System")
+    support_actor = getattr(op_user, "_support_actor", None) if op_user else None
+    if support_actor:
+        op_name = f"{support_actor.username} (assisting {op_user.username})"
+        sup_reason = getattr(op_user, "_support_reason", "")
+        if sup_reason and "[Support:" not in message:
+            message = f"{message} [Support: {sup_reason}]"
+    else:
+        op_name = (op_user.get_full_name().strip() or op_user.username) if op_user else (str(operator) if operator else "System")
     op_email = op_user.email.strip() if (op_user and getattr(op_user, "email", None)) else (pair.account_email if pair else "")
     return SubmissionAuditLog.objects.create(
         pair=pair,
@@ -334,24 +341,24 @@ def submit_pair(
 
     try:
         step = itms_service.lookup_order(order.order_number)
-        _log(pair, SubmissionAuditLog.Action.ORDER_LOOKUP, SubmissionAuditLog.ResultStatus.SUCCESS, f"[{backend_mode.upper()}] {step.message}")
+        _log(pair, SubmissionAuditLog.Action.ORDER_LOOKUP, SubmissionAuditLog.ResultStatus.SUCCESS, f"[{backend_mode.upper()}] {step.message}", operator=effective_operator)
 
         step = itms_service.verify_serial(order.order_number, order.plate_serial, order.tracker_id)
-        _log(pair, SubmissionAuditLog.Action.SERIAL_VERIFY, SubmissionAuditLog.ResultStatus.SUCCESS, f"[{backend_mode.upper()}] {step.message}")
+        _log(pair, SubmissionAuditLog.Action.SERIAL_VERIFY, SubmissionAuditLog.ResultStatus.SUCCESS, f"[{backend_mode.upper()}] {step.message}", operator=effective_operator)
 
         step = itms_service.upload_front_photo(order.order_number, pair.front_image.vault_file)
-        _log(pair, SubmissionAuditLog.Action.UPLOAD_FRONT, SubmissionAuditLog.ResultStatus.SUCCESS, f"[{backend_mode.upper()}] {step.message}")
+        _log(pair, SubmissionAuditLog.Action.UPLOAD_FRONT, SubmissionAuditLog.ResultStatus.SUCCESS, f"[{backend_mode.upper()}] {step.message}", operator=effective_operator)
 
         step = itms_service.upload_rear_photo(order.order_number, pair.rear_image.vault_file)
-        _log(pair, SubmissionAuditLog.Action.UPLOAD_REAR, SubmissionAuditLog.ResultStatus.SUCCESS, f"[{backend_mode.upper()}] {step.message}")
+        _log(pair, SubmissionAuditLog.Action.UPLOAD_REAR, SubmissionAuditLog.ResultStatus.SUCCESS, f"[{backend_mode.upper()}] {step.message}", operator=effective_operator)
 
         step = itms_service.validate_and_finalize(order.order_number)
-        _log(pair, SubmissionAuditLog.Action.SUBMIT, SubmissionAuditLog.ResultStatus.SUCCESS, f"[{backend_mode.upper()}] {step.message}", token=step.token or "")
+        _log(pair, SubmissionAuditLog.Action.SUBMIT, SubmissionAuditLog.ResultStatus.SUCCESS, f"[{backend_mode.upper()}] {step.message}", token=step.token or "", operator=effective_operator)
 
     except itms_mock.ITMSError as exc:
-        _log(pair, SubmissionAuditLog.Action.SUBMIT, SubmissionAuditLog.ResultStatus.FAILURE, f"[{backend_mode.upper()}] {exc}")
+        _log(pair, SubmissionAuditLog.Action.SUBMIT, SubmissionAuditLog.ResultStatus.FAILURE, f"[{backend_mode.upper()}] {exc}", operator=effective_operator)
         _log(pair, SubmissionAuditLog.Action.FALLBACK, SubmissionAuditLog.ResultStatus.INFO,
-             "Automation halted. Manual operator fallback required for this order.")
+             "Automation halted. Manual operator fallback required for this order.", operator=effective_operator)
         pair.verification_status = VehicleInstallationPair.VerificationStatus.FAILED
         pair.save(update_fields=["verification_status"])
         order.status = InstallationOrder.Status.FAILED

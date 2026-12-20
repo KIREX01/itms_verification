@@ -83,6 +83,12 @@ class GovernanceMiddleware:
                 return redirect("/backoffice/")
             return None
 
+        # 2b. Active audited support session: SupportSessionMiddleware already enforced read_only/assist
+        # and credential boundaries; permit listed non-admin operator views without redirecting to /backoffice/.
+        support_actor = getattr(user, "_support_actor", None)
+        if support_actor and authz.is_platform_admin(support_actor) and spec is not None and spec != enforcement.ADMIN:
+            return None
+
         if spec == enforcement.PUBLIC:
             return None
         if not authz.enforcement_enabled():

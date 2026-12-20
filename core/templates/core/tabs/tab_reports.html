@@ -45,6 +45,7 @@
         <div class="c-seg rp-views" role="tablist" aria-label="Show">
             <button type="button" role="tab" id="rp-tab-day" aria-controls="rp-view-day" aria-selected="true" onclick="setReportView('day')">This day</button>
             <button type="button" role="tab" id="rp-tab-totals" aria-controls="rp-view-totals" aria-selected="false" onclick="setReportView('totals')">Totals</button>
+            <button type="button" role="tab" id="rp-tab-month" aria-controls="rp-view-month" aria-selected="false" onclick="setReportView('month')">Month</button>
         </div>
 
         <!-- ===================== View: this day ===================== -->
@@ -293,6 +294,117 @@
                             </tbody>
                         </table>
                     </div>
+                </section>
+            </div>
+        </div>
+
+        <!-- ===================== View: month ===================== -->
+        <div class="rp-view" id="rp-view-month" role="tabpanel" aria-labelledby="rp-tab-month" hidden>
+
+            <div class="rp-month-bar">
+                <div class="rp-month-pick">
+                    <button type="button" class="c-btn icon" onclick="stepReportMonth(-1)" title="Previous month" aria-label="Previous month">{% icon "chevron-left" %}</button>
+                    <label class="sr-only" for="rp-month-select">Month</label>
+                    <select class="c-select" id="rp-month-select" onchange="onReportMonthChanged(this.value)"></select>
+                    <button type="button" class="c-btn icon" onclick="stepReportMonth(1)" title="Next month" aria-label="Next month">{% icon "chevron-right" %}</button>
+                </div>
+                <div class="rp-menu-wrap rp-month-export" id="rp-month-export" data-cap="reports.export">
+                    <a class="c-btn" id="rp-month-export-all" href="/api/reports/monthly/export/?section=all" onclick="return downloadMonthCsv('all', event)" title="Download the whole month as one spreadsheet">
+                        {% icon "download" %}<span>Export month (CSV)</span>
+                    </a>
+                    <button type="button" class="c-btn icon" id="rp-month-csv-toggle" onclick="toggleMonthCsvMenu(event)" aria-haspopup="true" aria-expanded="false" aria-controls="rp-month-csv-menu" title="Export one part of the month" aria-label="Export one part of the month">{% icon "chevron-down" %}</button>
+                    <div id="rp-month-csv-menu" class="rp-menu rp-month-menu" role="menu" hidden>
+                        <a href="/api/reports/monthly/export/?section=all" role="menuitem" data-section="all" onclick="return downloadMonthCsv('all', event)">Whole month, every part</a>
+                        <a href="/api/reports/monthly/export/?section=daily" role="menuitem" data-section="daily" onclick="return downloadMonthCsv('daily', event)">Day by day</a>
+                        <a href="/api/reports/monthly/export/?section=orders" role="menuitem" data-section="orders" onclick="return downloadMonthCsv('orders', event)">Orders</a>
+                        <a href="/api/reports/monthly/export/?section=pairs" role="menuitem" data-section="pairs" onclick="return downloadMonthCsv('pairs', event)">Photo pairs and submissions</a>
+                        <a href="/api/reports/monthly/export/?section=stock" role="menuitem" data-section="stock" onclick="return downloadMonthCsv('stock', event)">Stock movements</a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="c-panel rp-month-msg" id="rp-month-msg" role="status">
+                <span id="rp-month-msg-text">Pick a month to see its totals.</span>
+                <button type="button" class="c-btn sm" id="rp-month-retry" onclick="loadReportMonth(true)" hidden>Try again</button>
+            </div>
+
+            <div class="rp-month-body" id="rp-month-body" hidden>
+                <section class="c-panel" aria-labelledby="rp-m-h">
+                    <div class="c-panel-head">
+                        <h2 id="rp-m-h">Month</h2>
+                        <span class="rp-scope" id="rp-month-scope"></span>
+                    </div>
+                    <div class="rp-grid rp-month-grid">
+                        <div class="rp-total">
+                            <span class="rp-total-name">Total orders</span>
+                            <span class="rp-total-n tnum" id="rp-m-orders">0</span>
+                            <span class="rp-total-sub" id="rp-m-orders-sub"></span>
+                        </div>
+                        <div class="rp-total">
+                            <span class="rp-total-name">Installed</span>
+                            <span class="rp-total-n tnum" id="rp-m-installed">0</span>
+                            <span class="rp-total-sub tnum" id="rp-m-installed-sub"></span>
+                        </div>
+                        <div class="rp-total">
+                            <span class="rp-total-name">Pending</span>
+                            <span class="rp-total-n tnum" id="rp-m-pending">0</span>
+                            <span class="rp-total-sub">Not installed yet</span>
+                        </div>
+                        <div class="rp-total">
+                            <span class="rp-total-name">Pairs submitted</span>
+                            <span class="rp-total-n tnum" id="rp-m-submitted">0</span>
+                            <span class="rp-total-sub tnum" id="rp-m-submitted-sub"></span>
+                        </div>
+                        <div class="rp-total">
+                            <span class="rp-total-name">Plates received</span>
+                            <span class="rp-total-n tnum" id="rp-m-received">0</span>
+                            <span class="rp-total-sub tnum" id="rp-m-received-sub"></span>
+                        </div>
+                        <div class="rp-total">
+                            <span class="rp-total-name">Transfers in / out</span>
+                            <span class="rp-total-n tnum" id="rp-m-transfers">0 / 0</span>
+                            <span class="rp-total-sub">Between bonds</span>
+                        </div>
+                        <div class="rp-total">
+                            <span class="rp-total-name">Dispatched / returned</span>
+                            <span class="rp-total-n tnum" id="rp-m-dispatched">0 / 0</span>
+                            <span class="rp-total-sub">Taken to the line, brought back</span>
+                        </div>
+                        <div class="rp-total">
+                            <span class="rp-total-name">Opening to closing stock</span>
+                            <span class="rp-total-n tnum" id="rp-m-stock">0 → 0</span>
+                            <span class="rp-total-sub tnum" id="rp-m-stock-sub"></span>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="c-panel" aria-labelledby="rp-md-h">
+                    <div class="c-panel-head">
+                        <h2 id="rp-md-h">Day by day</h2>
+                        <span class="rp-scope" id="rp-month-days"></span>
+                    </div>
+                    <p class="rp-foot muted rp-month-nodays" id="rp-month-nodays" hidden>No day of this month has its own records yet.</p>
+                    <div class="c-scroll rp-month-table-wrap" id="rp-month-table-wrap">
+                        <table class="c-table rp-month-table">
+                            <thead>
+                                <tr class="rp-mt-group">
+                                    <th scope="col" rowspan="2">Day</th>
+                                    <th scope="colgroup" colspan="3">Orders</th>
+                                    <th scope="colgroup" colspan="3">Photo pairs</th>
+                                    <th scope="col" rowspan="2" class="rp-mt-sep">Photos</th>
+                                    <th scope="colgroup" colspan="9">Stock</th>
+                                </tr>
+                                <tr>
+                                    <th scope="col" class="rp-mt-sep">Total</th><th scope="col">Installed</th><th scope="col">Pending</th>
+                                    <th scope="col" class="rp-mt-sep">Made</th><th scope="col">Submitted</th><th scope="col">Issues</th>
+                                    <th scope="col" class="rp-mt-sep">Opening</th><th scope="col">Received</th><th scope="col">In</th><th scope="col">Out</th>
+                                    <th scope="col">Dispatched</th><th scope="col">Returned</th><th scope="col">Closing</th><th scope="col">Counted</th><th scope="col">Variance</th>
+                                </tr>
+                            </thead>
+                            <tbody id="rp-month-tbody"></tbody>
+                        </table>
+                    </div>
+                    <div class="rp-month-cards" id="rp-month-cards"></div>
                 </section>
             </div>
         </div>

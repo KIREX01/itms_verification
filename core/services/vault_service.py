@@ -844,13 +844,12 @@ def link_or_create_conveyor_pair(
     Guarantees pairwise symmetry (1 Front + 1 Rear) and preserves the source of truth.
     Returns: (pair, is_now_complete)
     """
+    from core.matcher.association import _resolve_images_ownership
     from core.models import VehicleInstallationPair
-    from core.services.itms_web_client import fallback_itms_account
 
     clean_id = str(bike_client_id).strip()
     placeholder_plate = f"BIKE-{clean_id[-8:].upper()}" if len(clean_id) >= 4 else f"CONVEYOR-#{sequence_num:03d}"
-    batch = getattr(image, "batch", None)
-    curr_acc = (getattr(batch, "account_email", "") or "").strip() or fallback_itms_account()
+    pair_facility, pair_operator, curr_acc = _resolve_images_ownership([image])
 
     # Search for an existing pair created under this bike_client_id or image reference
     pair = None
@@ -860,10 +859,13 @@ def link_or_create_conveyor_pair(
         pair = VehicleInstallationPair.objects.filter(rear_image=image).first()
 
     if not pair:
-        # Search for pair with this operator note or placeholder
-        pair = VehicleInstallationPair.objects.filter(
+        # Search for pair with this operator note or placeholder (scoped to same facility)
+        cand_qs = VehicleInstallationPair.objects.filter(
             operator_note__contains=f"bike_id:{clean_id}"
-        ).first()
+        )
+        if pair_facility:
+            cand_qs = cand_qs.filter(facility_code=pair_facility)
+        pair = cand_qs.first()
 
     if not pair:
         # If no pair exists yet for this bike, create one
@@ -871,12 +873,18 @@ def link_or_create_conveyor_pair(
             registration_number_detected=image.detected_plate or placeholder_plate,
             verification_status=VehicleInstallationPair.VerificationStatus.INCOMPLETE,
             matched_via=VehicleInstallationPair.MatchedVia.MOBILE_CONVEYOR,
+            facility_code=pair_facility,
+            operator=pair_operator,
             account_email=curr_acc,
-            # The person who captured it always sees it (even before their ITMS account is known).
-            operator_id=getattr(batch, "operator_id", None),
-            **({"facility_code": batch.facility_code} if getattr(batch, "facility_code", "") else {}),
             operator_note=f"Mobile On-Conveyor (Bike #{sequence_num} | bike_id:{clean_id})",
         )
+    else:
+        if pair_facility and pair.facility_code != pair_facility:
+            pair.facility_code = pair_facility
+        if pair_operator and not pair.operator_id:
+            pair.operator = pair_operator
+        if curr_acc and not pair.account_email:
+            pair.account_email = curr_acc
 
     # Attach the image to the appropriate orientation slot
     is_front = (orientation.upper() == EvidenceImage.Orientation.FRONT)

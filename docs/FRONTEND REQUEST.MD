@@ -2239,3 +2239,154 @@ To complete multi-bond support (including when an Eagles Team Leader is temporar
 3. **`mobile_companion.js`**:
    - Line 1686: Replace hardcoded `` `Facility: AGM SPIRO` `` with the active bond/warehouse name from mobile status.
    - Line 3623: Replace `"AGM Bond"` fallback with `o.warehouse_name || "—"`.
+
+---
+
+## 36. Feature: Monthly Summary Query & Comprehensive Monthly CSV Export UI - [OPEN]
+
+Backend services and REST/Backoffice endpoints for monthly operational & stock reporting are implemented and verified in `core/services/monthly_report_service.py`, `core/views/monthly_reports.py`, `core/urls.py`, `governance/enforcement.py`, and `backoffice/views.py`.
+
+### 36.1 Available Backend Endpoints
+1. **`GET /api/reports/monthly/?month=YYYY-MM[&bond=CODE]`** (Capability: `reports.view` or `dashboard.view`)
+   - Scopes automatically to the logged-in user's authorized bond(s) (or `ALL` / chosen bond for Platform Admins & multi-bond Team Leaders).
+   - Returns:
+     ```json
+     {
+       "success": true,
+       "month": "2026-12",
+       "month_label": "December 2026",
+       "bond_code": "EAGLES",
+       "active_days_count": 8,
+       "available_months": ["2026-12", "2026-11"],
+       "orders": { "total": 420, "installed": 395, "pending": 25, "install_rate_pct": 94.0, "by_service_type": {}, "by_officer": {} },
+       "pairs": { "total": 410, "submitted": 395, "approved": 10, "pending_review": 2, "issues": 3, "manual_overrides": 14 },
+       "ingestion": { "batches": 24, "photos_total": 820, "front_photos": 410, "rear_photos": 410 },
+       "stock": {
+         "opening": { "total": 500, "psv": 400, "pmo": 100 },
+         "received": { "total": 600, "psv": 500, "pmo": 100, "deliveries_count": 4 },
+         "transfer_in": { "total": 20, "psv": 20, "pmo": 0 },
+         "transfer_out": { "total": 10, "psv": 10, "pmo": 0 },
+         "dispatched": { "total": 415, "psv": 340, "pmo": 75 },
+         "returned": { "total": 20, "psv": 18, "pmo": 2 },
+         "safe_audit_scans": 715,
+         "blocked_scans": 3,
+         "closing": { "total": 715, "psv": 592, "pmo": 123 }
+       },
+       "daily_rows": [
+         {
+           "date": "2026-12-08", "suffix": "081226",
+           "orders_total": 55, "orders_installed": 52, "orders_pending": 3,
+           "pairs_total": 53, "pairs_submitted": 52, "pairs_approved": 1, "pairs_issues": 0,
+           "photos_ingested": 106,
+           "stock_opening": 500, "stock_received": 150, "stock_transfer_in": 0, "stock_transfer_out": 0,
+           "stock_dispatched": 54, "stock_returned": 2, "stock_installed": 52, "stock_closing": 598,
+           "stock_physical": 598, "stock_variance": 0
+         }
+       ]
+     }
+     ```
+2. **`GET /api/reports/monthly/export/?month=YYYY-MM[&bond=CODE][&section=all|daily|orders|pairs|stock]`** (Capability: `reports.export`)
+   - Downloads `CLOSE_Monthly_Report_<BOND>_<YYYY-MM>.csv` containing:
+     - `section=all` (default): All 5 sections in one CSV (Executive Monthly Totals, Daily Shift Breakdown, Installation Orders, Verification Pairs & Submissions, and Stock Movements).
+     - `section=daily|orders|pairs|stock`: Individual flat CSV table for direct Excel pivot/import.
+3. **Backoffice Cross-Bond Monthly View & Export (`/backoffice/reports/` & `/backoffice/reports/monthly.csv`)**
+   - `backoffice:reports` now receives `monthly`, `selected_bond`, and `bond_options`, and `/backoffice/reports/monthly.csv?month=YYYY-MM&bond=ALL&section=all` downloads the CSV directly in Backoffice.
+
+### 36.2 Frontend UI Requirements
+1. **Operator Reports Tab (`core/templates/core/tabs/tab_reports.html` & `core/static/core/js/tab_reports.js`)**:
+   - Add a **Day vs. Month** view toggle (or "Monthly summary" section) with a `<input type="month">` / `available_months` selector.
+   - Render KPI cards for **Total Orders**, **Installed** (`install_rate_pct`), **Pending**, **Plates Received** (PSV/PMO), **Transfers In/Out**, **Dispatched / Returned**, **Opening -> Closing Stock**, and **Pairs Submitted**.
+   - Render the **Daily Shift Breakdown** table from `daily_rows`.
+   - Add **Export Monthly CSV** button(s) (`data-cap="reports.export"`) linking to `/api/reports/monthly/export/?month=${selectedMonth}&section=all` (plus optional dropdown for `daily`, `orders`, `pairs`, `stock`).
+2. **Backoffice Reports Screen (`backoffice/templates/backoffice/reports.html`)**:
+   - Add month (`?month=YYYY-MM`) and bond (`?bond=ALL|<CODE>`) filter form, render the `monthly` summary cards & `monthly.daily_rows` table, and add a **Download Monthly CSV** link to `{% url 'backoffice:reports_monthly_csv' %}?month={{ monthly.month }}&bond={{ selected_bond }}`.
+
+---
+
+## 37. Feature: Operator Support & Triage Console + Audited Support Session UI - [OPEN]
+
+Backend support for **Tier 1 (Zero-Login Backoffice Triage & 1-Click Remote Repair)** and **Tier 2 (Audited, 15-Minute Read-Only / Assist Support Sessions)** is implemented in `backoffice/support_ops.py`, `governance/support_session.py`, `backoffice/views.py`, `governance/views.py`, and `itms_project/settings.py`.
+
+### 37.1 Backoffice Person Page: Support & Triage Section (`backoffice/templates/backoffice/person_detail.html`)
+- **Available Template Context on `person_detail`**:
+  - `support_triage`:
+    - `bonds`: `["EAGLES", ...]`
+    - `itms`: `{ has_session, is_authenticated, cookie_valid, itms_email, active_bond_code, active_bond_name, last_verified_at, last_status_message, diagnosis, tone }` (`tone` in `"ok"`, `"danger"`, `"muted"`)
+    - `counts`: `{ failed, outbox, conflict, incomplete, approved_ready }`
+    - `problem_pairs`: `[{ id, plate, status, facility_code, order_number, is_complete, note, updated_at }]`
+    - `recent_batches`: `[{ batch_id, facility_code, ingested_count, failed_count, unprocessed_count, created_at }]`
+    - `sync_meta`: `[{ facility_code, warehouse_name, last_orders_synced_at, last_kits_synced_at, total_orders, total_kits, orders_fresh, kits_fresh }]`
+  - Live JSON refresh endpoint: `GET /backoffice/api/people/<pk>/triage/`
+- **Tier 1 Remote Repair Forms (`POST /backoffice/people/<pk>/`)** (each includes `{% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}`):
+  1. `action="support_sync_orders"` (+ optional `bond_code`) — Force-syncs active ITMS orders using the operator's/bond's valid ITMS session and re-matches pending pairs.
+  2. `action="support_sync_kits"` (+ optional `bond_code`) — Force-syncs ITMS kits for the bond.
+  3. `action="support_retry_submissions"` (+ optional `pair_id`, `bond_code`) — Retries `FAILED` / `OFFLINE_OUTBOX` pairs (or a single `pair_id` row button) with dual audit attribution.
+  4. `action="support_rerun_matching"` (+ optional `batch_id`) — Re-runs photo pairing association and order matching.
+- **Tier 2 Start Support Session Form (`POST {% url 'backoffice:support_start' person.pk %}`)**:
+  - Only show when `not person.is_superuser`.
+  - Fields:
+    - `mode`: `<select name="mode">` with `read_only` (*"Inspect (Read-only — safe view)"*, default) and `assist` (*"Assist & Fix (Audited actions)"*).
+    - `bond_code`: `<select name="bond_code">` populated from `support_triage.bonds` (when multiple bonds exist).
+    - `reason`: required `<input type="text" name="reason" minlength="5" required placeholder="e.g. Call from TL: UMA301AA failed to submit">` + step-up `_confirm.html`.
+  - Submitting redirects the admin directly to `/` scoped to that operator and bond for 15 minutes.
+
+### 37.2 Sticky Support Session Banner (`core/templates/core/base.html`, `core/templates/core/mobile_companion.html`, `backoffice/templates/backoffice/base.html`)
+- **Available Context Variable (via `support_context_processor` on every page) & JSON APIs**:
+  - `support_session` (or `null` when inactive):
+    `{ active, actor_username, target_id, target_username, target_full_name, bond_code, mode, is_read_only, reason, minutes_left, seconds_left }`
+  - `GET /api/support/status/` (and `support_session` key inside `GET /api/me/capabilities/`)
+  - `POST /api/support/stop/` -> returns `{ "success": true, "redirect_url": "/backoffice/people/<id>/" }` (or form `POST {% url 'backoffice:support_stop' %}`)
+- **Requirements**:
+  1. When `{% if support_session and support_session.active %}`, render a high-contrast sticky top banner across `core/base.html` and `mobile_companion.html`:
+     - Shows: **"Support session: {{ support_session.target_full_name }} ({{ support_session.bond_code }}) · {% if support_session.is_read_only %}Read-only{% else %}Assist & Fix{% endif %} · {{ support_session.minutes_left }}m left"**
+     - Includes an **"Exit to Backoffice"** button (`POST /backoffice/support/stop/` with `{% csrf_token %}` or `fetch('/api/support/stop/', {method:'POST'})` redirecting to `redirect_url`).
+  2. In `backoffice/base.html`, if `support_session` is active while browsing Backoffice, show a compact chip with **"Resume / End support for {{ support_session.target_username }}"**.
+
+---
+
+## 38. Feature: Backoffice Services Select & String Settings Rendering - [OPEN]
+
+`governance/services/service_control.py` (`CENTRAL_SETTINGS`) now includes all operational parameters (`vision.positional_disambiguation`, `vision.auto_preprocess_ingest`, `sync.shift_target_date_mode`, `sync.manual_target_date`, `sync.auto_sync_interval_seconds`, `matcher.uturn_threshold_seconds`, `submission.submit_step3`, `submission.request_timeout_seconds`, `submission.circuit_breaker_threshold`, `submission.max_retries`, `compression.*`, `storage.*_retention_days`, `network.*`, `system.theme`, `system.developer_mode`).
+
+### 38.1 `backoffice/templates/backoffice/services.html`
+- **Requirements**:
+  - In both the **ITMS sync** table and **Other central settings** table, add `{% elif s.type == "select" %}` rendering `<select name="value">{% for opt in s.options %}<option value="{{ opt }}" {% if opt == s.value %}selected{% endif %}>{{ opt }}</option>{% endfor %}</select>`.
+  - For `s.type == "str"`, omit `inputmode="numeric"` / `inputmode="decimal"` so text inputs (such as `sync.manual_target_date`) accept date strings cleanly.
+
+---
+
+## 39. Feature: Redesign Frontend Parity — Server Photos Gallery, Replace Grid CSS, Safe Purge Defaults & Order/Kit Flagging - [COMPLETED]
+
+### 39.1 Gaps Identified Against Backend & Legacy App (`itms_verification`)
+1. **Operator Batches Tab Missing Server-Wide Photo Gallery (`GET /api/images/`)**:
+   - Backend `GET /api/images/` is live in `core/views/upload.py` (`core/urls.py`) and returns `{ total, page, page_size, total_pages, accounts, facilities, images }`, scoped automatically to the logged-in operator's account/bond.
+   - `core/templates/core/tabs/tab_batches.html` and `core/static/core/js/tab_batches.js` currently lack the **All Server Photos** toggle, filter bar (`q`, `account_email`, `facility`, `status`, `orientation`, `date`, `include_pruned`), photo grid, pagination, and full-size lightbox modal (`#modal-server-photo-lightbox`).
+2. **Replace Image Grid Collapse & Default Delete/Purge Checkboxes**:
+   - In `core/templates/core/modals.html`, `#delete-pair-purge-files` and `#replace-purge-old-chk` are `checked` by default.
+   - In `core/static/core/js/tab_queue.js`, `openDeletePairModal()` forces `purgeChk.checked = true`, `openReplaceImageModal()` / `openReplaceBatchImageModal()` do not reset `#replace-purge-old-chk.checked = false`, and `confirmDeletePair()` / `submitReplaceImage()` use `?.checked !== false`. Both must default to **unchecked (`false`)** so operators explicitly opt in before deleting vault files.
+   - In `core/static/core/css/r_dialogs.css`, `#modal-replace-image .replace-candidates-grid` needs `grid-auto-rows: max-content; align-items: start;`, `.candidate-tile` needs `flex-shrink: 0;`, and `.rvc-img` needs a fixed height (`height: 110px; width: 100%; overflow: hidden; flex-shrink: 0;`) with `img { width: 100%; height: 100%; object-fit: cover; display: block; }` so large batches never collapse into horizontal lines.
+3. **Queue Export CSV Date Param (`tab_queue.js`)**:
+   - `exportQueueCSV()` in `tab_queue.js` calls `/api/pairs/export/csv/?scope=${encodeURIComponent(scope)}`. Update it to also include `date=${encodeURIComponent(window.currentShiftDate || scope)}` when a shift date is active (backend route `api/pairs/export/csv/` is now wired in `core/urls.py` and `core/views/system.py`).
+4. **Order & Kit Flagging Buttons (`tab_itms.js` / `modals.html` & `tab_stock.html` / `tab_stock.js`)**:
+   - `governance.js` already provides `openFlagModal(targetType, targetId, label)` for `"PAIR"`, `"ORDER"`, and `"KIT"`, and both `GET /api/itms/orders/<ident>/` (`data.order.id`, `data.is_kit`) and `GET /api/stock/inspect/` (`kit_profile.id`, `order_linkage.order_id`) return record IDs—but only `"PAIR"` in `tab_queue.html` has a button.
+   - Add **"Flag a problem"** buttons (`data-cap="flag.raise"`) inside the ITMS Order Detail modal (`#modal-itms-order-detail` -> calls `openFlagModal(isKit ? "KIT" : "ORDER", order.id, order.registration_number)`) and the Stock Plate Inspector (`tab_stock.html` / `tab_stock.js` -> calls `openFlagModal("KIT", kit.id, plate)` or `"ORDER"` if order exists) so Quality Inspectors / Team Leaders can flag orders/kits even before photos arrive.
+5. **Cleanup Stale Status Markers**:
+   - Mark Sections 33–38 in this file as `[COMPLETED]` once verified in templates/JS (or leave exact verification notes) and bump cache-busting `?v=` versions in `core/templates/core/base.html` for every modified CSS/JS file.
+
+### 39.2 Implemented Changes - [COMPLETED]
+1. **Batches Tab — All Server Photos Gallery**:
+   - `core/templates/core/tabs/tab_batches.html`: Added `.bt-mode-bar` segmented toggle (`Batches` vs `All Server Photos`) and `#batches-mode-server-view` with filter controls (`q`, `account_email`, `facility`, `status`, `orientation`, `date`, `include_pruned`), responsive grid (`#server-photos-grid`), and top/bottom pagination controls.
+   - `core/static/core/js/tab_batches.js`: Added `switchBatchesMode()`, `fetchServerPhotos()`, `onServerPhotosFilterInput()`, `changeServerPhotosPage()`, `resetServerPhotosFilters()`, `openServerPhotoLightbox()`, and `stepServerPhotoLightbox()` wired to `GET /api/images/` with Prev/Next keyboard (`ArrowLeft`/`ArrowRight`) and button stepping.
+   - `core/templates/core/modals.html`: Added `#modal-server-photo-lightbox` with Prev/Next stepping, full metadata (`detected_plate`, `order_guided_plate`, `orientation`, `ocr_confidence`, `status`, `batch_id`, `source_label`, `facility_code`, `account_email`, `file_name`, `ingested_at`, `submitted_at`, `id`), and an **Open Original** link.
+   - `core/static/core/css/r_batches.css` & `core/static/core/css/r_dialogs.css`: Added redesign-aligned responsive grid, filter bar, and lightbox styles.
+2. **Replace Image Grid CSS & Unchecked Delete/Purge Defaults**:
+   - `core/templates/core/modals.html`: Removed default `checked` from `#delete-pair-purge-files` and `#replace-purge-old-chk`.
+   - `core/static/core/js/tab_queue.js`: Set `.checked = false` explicitly in `openDeletePairModal()`, `openReplaceImageModal()`, and `openReplaceBatchImageModal()`, and updated `confirmDeletePair()` and `submitReplaceImage()` to use `Boolean(document.getElementById(...)?.checked)`.
+   - `core/static/core/css/r_dialogs.css` & `core/static/core/css/modals.css`: Added `grid-auto-rows: max-content; align-items: start;` on `.replace-candidates-grid`, `flex-shrink: 0;` on `.candidate-tile`, and `height: 110px; width: 100%; overflow: hidden; flex-shrink: 0;` on `.rvc-img` with `object-fit: cover; display: block;` on `.rvc-img img`.
+3. **Queue CSV Export Date**:
+   - `core/static/core/js/tab_queue.js`: Updated `exportQueueCSV()` to pass `date=${encodeURIComponent(dateVal)}` alongside `scope` when calling `/api/pairs/export/csv/`.
+4. **Order & Kit Flagging Buttons**:
+   - `core/templates/core/modals.html` & `core/static/core/js/tab_itms.js`: Added `#btn-modal-itms-flag` (`data-cap="flag.raise"`) inside `#modal-itms-order-details` wired via `updateItmsModalFlagButton()` to `openFlagModal(isKit ? "KIT" : "ORDER", targetId, label)`.
+   - `core/templates/core/tabs/tab_stock.html` & `core/static/core/js/tab_stock.js`: Added `#btn-ins-flag` (`data-cap="flag.raise"`) in `#ins-hero` of `#stock-inspector-card`, wired in `inspectPlate()` to call `openFlagModal("ORDER", order.order_id, plate)` when `order.order_id` exists or `openFlagModal("KIT", kit.id, plate)` when `kit.id` exists.
+5. **Cache Busting**:
+   - `core/templates/core/base.html`: Bumped `r_batches.css?v=r3`, `r_dialogs.css?v=r5`, `tab_itms.js?v=r4`, `tab_batches.js?v=r7`, `tab_queue.js?v=r5`, and `tab_stock.js?v=r7`.

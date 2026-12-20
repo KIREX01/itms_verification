@@ -69,8 +69,24 @@ def api_stats(request: HttpRequest) -> JsonResponse:
 
     today = date_service.get_active_shift_date()  # the person's working day
 
-    total_orders = InstallationOrder.objects.count()
-    pending_orders = InstallationOrder.objects.filter(status=InstallationOrder.Status.PENDING).count()
+    from core.views.pairs import _request_facility, _scope_pairs_to_facility
+    facility_code = _request_facility(request)
+
+    orders_base = InstallationOrder.objects.all()
+    batches_base = IngestionBatch.objects.all()
+    if facility_code:
+        orders_base = orders_base.filter(facility_code__iexact=facility_code)
+        batches_base = batches_base.filter(facility_code__iexact=facility_code)
+    # EvidenceImage has no AccountScopedManager, so scope through visible batches
+    images_base = EvidenceImage.objects.filter(batch__in=batches_base)
+    pairs_base = _scope_pairs_to_facility(
+        VehicleInstallationPair.objects.filter(is_deleted=False), facility_code
+    )
+    if facility_code:
+        pairs_base = VehicleInstallationPair.objects.filter(id__in=pairs_base.values("id"))
+
+    total_orders = orders_base.count()
+    pending_orders = orders_base.filter(status=InstallationOrder.Status.PENDING).count()
     issue_filter = Q(
         verification_status__in=[
             VehicleInstallationPair.VerificationStatus.INCOMPLETE,
@@ -80,7 +96,7 @@ def api_stats(request: HttpRequest) -> JsonResponse:
             VehicleInstallationPair.VerificationStatus.OFFLINE_OUTBOX,
         ]
     )
-    pair_counts = VehicleInstallationPair.objects.filter(is_deleted=False).aggregate(
+    pair_counts = pairs_base.aggregate(
         total=Count("id"),
         pending_review=Count("id", filter=Q(verification_status=VehicleInstallationPair.VerificationStatus.PENDING_REVIEW)),
         approved=Count("id", filter=Q(verification_status=VehicleInstallationPair.VerificationStatus.APPROVED)),
@@ -92,10 +108,10 @@ def api_stats(request: HttpRequest) -> JsonResponse:
     approved = pair_counts["approved"]
     submitted = pair_counts["submitted"]
     issues = pair_counts["issues"]
-    total_photos = EvidenceImage.objects.count()
-    batches_count = IngestionBatch.objects.count()
+    total_photos = images_base.count()
+    batches_count = batches_base.count()
 
-    today_pairs_qs = VehicleInstallationPair.objects.filter(is_deleted=False).filter(
+    today_pairs_qs = pairs_base.filter(
         Q(created_at__date=today) |
         Q(front_image__batch__created_at__date=today) |
         Q(rear_image__batch__created_at__date=today)
@@ -114,8 +130,8 @@ def api_stats(request: HttpRequest) -> JsonResponse:
         "approved": today_counts["approved"],
         "submitted": today_counts["submitted"],
         "issues": today_counts["issues"],
-        "batches_count": IngestionBatch.objects.filter(created_at__date=today).count(),
-        "total_photos": EvidenceImage.objects.filter(
+        "batches_count": batches_base.filter(created_at__date=today).count(),
+        "total_photos": images_base.filter(
             Q(ingested_at__date=today) | Q(batch__created_at__date=today)
         ).count(),
     }
@@ -203,13 +219,21 @@ def api_history_list(request: HttpRequest) -> JsonResponse:
     flt = request.GET.get("filter", "ALL").strip().upper()
     date_scope = request.GET.get("date_scope", "TODAY").strip().upper()
 
+    from core.views.pairs import _pair_facility_q, _request_facility
+    facility_code = _request_facility(request)
+
     history_items = []
 
-    # 1. Direct SubmissionAuditLog entries
+    # 1. Direct SubmissionAuditLog entries (scoped to visible pairs for this account & bond)
     logs_qs = (
         SubmissionAuditLog.objects.select_related("pair", "pair__order", "pair__front_image", "pair__rear_image")
         .order_by("-timestamp")
     )
+    visible_pairs = VehicleInstallationPair.objects.filter(is_deleted=False)
+    if facility_code:
+        visible_pairs = visible_pairs.filter(_pair_facility_q(facility_code))
+    visible_pair_ids = visible_pairs.values("id")
+    logs_qs = logs_qs.filter(Q(pair_id__in=visible_pair_ids) | Q(pair__isnull=True, operator=request.user))
     if date_scope == "TODAY":
         logs_qs = logs_qs.filter(timestamp__date=today)
 
@@ -294,6 +318,8 @@ def api_history_list(request: HttpRequest) -> JsonResponse:
         VehicleInstallationPair.objects.select_related("order", "front_image", "rear_image")
         .order_by("-updated_at")
     )
+    if facility_code:
+        pairs_qs = pairs_qs.filter(id__in=visible_pair_ids)
     if date_scope == "TODAY":
         pairs_qs = pairs_qs.filter(
             Q(submitted_at__date=today) |

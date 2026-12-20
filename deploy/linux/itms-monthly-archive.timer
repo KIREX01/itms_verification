@@ -1,0 +1,11 @@
+[Unit]
+Description=Run CLOSE Copilot Monthly Evidence Vault Archive on the 1st of each month
+
+[Timer]
+OnCalendar=*-*-01 02:30:00
+RandomizedDelaySec=300
+Persistent=true
+Unit=itms-monthly-archive.service
+
+[Install]
+WantedBy=timers.target

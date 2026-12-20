@@ -177,6 +177,93 @@
     #pane-reports .rp-wh tbody td.muted { grid-column: 1 / -1; }
 }
 
+/* ===================== Month view ===================== */
+#pane-reports .rp-month-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+#pane-reports .rp-month-pick { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#pane-reports .rp-month-pick .c-select { min-width: 190px; font-weight: 600; }
+#pane-reports .rp-month-export { display: flex; gap: 0; }
+#pane-reports .rp-month-export > .c-btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; text-decoration: none; }
+#pane-reports .rp-month-export > .c-btn.icon { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
+#pane-reports .rp-month-export.is-off > .c-btn { opacity: 0.5; pointer-events: none; }
+#pane-reports .rp-month-menu { position: absolute; right: 0; top: 100%; margin-top: 6px; z-index: 100; min-width: 260px;
+    background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-md);
+    box-shadow: var(--shadow-pop); overflow: hidden; padding: 4px 0; }
+#pane-reports .rp-month-menu[hidden] { display: none; }
+#pane-reports .rp-month-menu a { display: flex; align-items: center; min-height: 44px; padding: 0 16px; box-sizing: border-box;
+    color: var(--c-ink); text-decoration: none; font-size: 15px; transition: background-color var(--ease); }
+#pane-reports .rp-month-menu a:hover,
+#pane-reports .rp-month-menu a:focus-visible { background: var(--c-line-soft); color: var(--c-ink); }
+
+#pane-reports .rp-month-msg { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+    padding: 16px 18px; font-size: 15px; color: var(--c-muted); }
+#pane-reports .rp-month-msg[hidden], #pane-reports #rp-month-retry[hidden] { display: none; }
+#pane-reports .rp-month-msg.is-bad { color: var(--c-bad); }
+#pane-reports .rp-month-body { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+#pane-reports .rp-month-body[hidden] { display: none; }
+
+#pane-reports .rp-month-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#pane-reports .rp-month-grid .rp-total-n.bad { color: var(--c-bad); }
+
+/* Day by day table */
+#pane-reports .rp-month-table-wrap[hidden] { display: none; }
+#pane-reports .rp-month-table { min-width: 1000px; font-size: 13px; }
+#pane-reports .rp-month-table th, #pane-reports .rp-month-table td { padding: 8px 7px; white-space: nowrap; }
+#pane-reports .rp-month-table tr > *:last-child { padding-right: 18px; }
+#pane-reports .rp-month-table td, #pane-reports .rp-month-table thead tr:last-child th { text-align: right; }
+#pane-reports .rp-month-table thead th { font-size: 12px; }
+#pane-reports .rp-month-table thead .rp-mt-group th { text-align: left; border-bottom: 1px solid var(--c-line-soft); }
+#pane-reports .rp-month-table thead .rp-mt-group th:first-child { text-align: left; vertical-align: bottom; }
+#pane-reports .rp-month-table thead .rp-mt-group th[rowspan] { vertical-align: bottom; border-bottom: 1px solid var(--c-line); }
+#pane-reports .rp-month-table thead .rp-mt-group th[rowspan]:not(:first-child) { text-align: right; }
+#pane-reports .rp-month-table tbody th[scope="row"] { font-weight: 600; text-align: left; padding-left: 18px; }
+#pane-reports .rp-month-table thead .rp-mt-group th:first-child { padding-left: 18px; }
+#pane-reports .rp-month-table .rp-mt-sep,
+#pane-reports .rp-month-table thead .rp-mt-group th:not(:first-child) { border-left: 1px solid var(--c-line-soft); }
+#pane-reports .rp-month-table .rp-mt-strong { font-weight: 650; }
+#pane-reports .rp-month-table td.bad { color: var(--c-bad); font-weight: 600; }
+#pane-reports .rp-month-table tbody tr:last-child > * { border-bottom: none; }
+#pane-reports .rp-month-nodays { border-top: none; }
+#pane-reports .rp-month-nodays[hidden] { display: none; }
+
+/* Day cards (phones only) */
+#pane-reports .rp-month-cards { display: none; }
+#pane-reports .rp-mday { padding: 12px 14px; border-bottom: 1px solid var(--c-line-soft); }
+#pane-reports .rp-mday:last-child { border-bottom: none; }
+#pane-reports .rp-mday-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 15px; }
+#pane-reports .rp-mday-head .muted { font-size: 13px; }
+#pane-reports .rp-mday-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; }
+#pane-reports .rp-mday-cell { display: flex; flex-direction: column; min-width: 0; }
+#pane-reports .rp-mday-cell > span { font-size: 12px; color: var(--c-muted); }
+#pane-reports .rp-mday-cell > strong { font-size: 15px; font-weight: 650; }
+#pane-reports .rp-mday-cell.bad > strong { color: var(--c-bad); }
+#pane-reports .rp-mday-flag { margin: 8px 0 0; font-size: 13px; font-weight: 600; }
+
+@media (min-width: 601px) and (max-width: 900px) {
+    #pane-reports .rp-month-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    #pane-reports .rp-month-grid .rp-total-n { font-size: 20px; }
+}
+
+@media (max-width: 600px) {
+    #pane-reports .rp-month-bar { flex-direction: column; align-items: stretch; gap: 8px; }
+    #pane-reports .rp-month-pick .c-select { flex: 1 1 auto; min-width: 0; }
+    #pane-reports .rp-month-export > .c-btn:first-child { flex: 1 1 auto; }
+    #pane-reports .rp-month-menu { left: 0; right: 0; min-width: 0; }
+    #pane-reports .rp-month-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #pane-reports .rp-month-grid .rp-total-n { font-size: 20px; }
+    #pane-reports .rp-month-msg { padding: 14px; }
+    #pane-reports .rp-month-body { gap: 14px; }
+    #pane-reports .rp-month-table-wrap { display: none; }
+    #pane-reports .rp-month-cards { display: block; }
+}
+@media (max-width: 900px) {
+    #pane-reports .rp-month-export { flex: 0 1 auto; }
+    #pane-reports .rp-month-export > .c-btn:first-child { flex: 1 1 auto; }
+    #pane-reports .rp-month-export > .c-btn.icon { flex: none; }
+}
+@media (max-width: 600px) {
+    #pane-reports .rp-month-export { flex: 1 1 auto; }
+}
+
 /* Unallocated: why (not on ITMS stock / skipped by MVR) */
 .close-ui .rp-reasons { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--c-line); }
 .close-ui .rp-reasons-h { font-size: 15px; font-weight: 700; margin: 0 0 8px; }
@@ -190,3 +277,16 @@
 .close-ui .rp-reason-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; max-height: 260px; overflow: auto; }
 .close-ui .rp-reason-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 @media (max-width: 720px) { .close-ui .rp-reason-grid { grid-template-columns: 1fr; } }
+
+/* Spacing fixes: the reasons block sits in a panel body without padding (the table runs edge to edge),
+   so it needs its own inset; the empty-table message must wrap; on phones the four list buttons wrap 2 x 2. */
+#pane-reports .rp-reasons { margin-top: 0; padding: 14px 18px 18px; border-top: 1px solid var(--c-line-soft); }
+#pane-reports .rp-reasons-note { margin: 0 0 10px; font-size: 14px; }
+#pane-reports .rp-list td[colspan] { white-space: normal; }
+@media (max-width: 900px) {
+    #pane-reports .rp-reasons { padding: 12px 14px 14px; }
+}
+@media (max-width: 600px) {
+    #pane-reports .rp-problems:not(.is-empty) .c-panel-head .c-actions.rp-list-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    #pane-reports .rp-list-actions .c-btn { min-height: 40px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}

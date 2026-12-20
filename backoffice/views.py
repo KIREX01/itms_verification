@@ -319,7 +319,8 @@ def person_detail(request: HttpRequest, pk: int) -> HttpResponse:
         reason = request.POST.get("reason", "").strip()
         dangerous = {"suspend", "burn", "assign_role", "remove_role", "set_roles", "set_person_roles", "add_manual_bond",
                      "remove_manual_bond", "reinstate", "attach_company_email",
-                     "revoke_company_email", "force_logout", "end_session", "reset_2fa"}
+                     "revoke_company_email", "force_logout", "end_session", "reset_2fa",
+                     "support_sync_orders", "support_sync_kits", "support_retry_submissions", "support_rerun_matching"}
         if action in dangerous and not _step_up_ok(request, always_password=(action == "burn")):
             return redirect("backoffice:person_detail", pk=pk)
         try:
@@ -422,6 +423,26 @@ def person_detail(request: HttpRequest, pk: int) -> HttpResponse:
                                  target_id=person.pk, target_label=person.username, before=before,
                                  after={"status": link.status}, reason=reason, request=request)
                     messages.success(request, "Company email revoked; company roles are inactive until a new one is attached.")
+            elif action in ("support_sync_orders", "support_sync_kits", "support_retry_submissions", "support_rerun_matching"):
+                from backoffice import support_ops
+                bond_arg = (request.POST.get("bond_code") or "").strip().upper()
+                sup_reason = reason or f"Backoffice remote repair ({action})"
+                if action == "support_sync_orders":
+                    res = support_ops.force_sync_orders(person, request.user, sup_reason, bond_code=bond_arg)
+                elif action == "support_sync_kits":
+                    res = support_ops.force_sync_kits(person, request.user, sup_reason, bond_code=bond_arg)
+                elif action == "support_retry_submissions":
+                    raw_pid = (request.POST.get("pair_id") or "").strip()
+                    pid = int(raw_pid) if raw_pid.isdigit() else None
+                    res = support_ops.retry_failed_submissions(person, request.user, sup_reason, pair_id=pid, bond_code=bond_arg)
+                else:
+                    res = support_ops.rerun_batch_matching(person, request.user, sup_reason, batch_id=request.POST.get("batch_id", ""))
+                audit.record(
+                    request.user, f"support.{action}", target_type="user",
+                    target_id=person.pk, target_label=person.username,
+                    reason=sup_reason, after=res, request=request,
+                )
+                (messages.success if res.get("ok") else messages.error)(request, res.get("message", "Done."))
             else:
                 messages.error(request, "Unknown action.")
         except (accounts.AccountLifecycleError, memberships.MembershipError, ValueError,
@@ -429,6 +450,7 @@ def person_detail(request: HttpRequest, pk: int) -> HttpResponse:
             messages.error(request, str(exc))
         return redirect("backoffice:person_detail", pk=pk)
 
+    from backoffice import support_ops
     from core.models import AuthorizedDevice
     company = CompanyEmailLink.objects.filter(user=person).first()
     return render(request, "backoffice/person_detail.html", _ctx(
@@ -444,7 +466,87 @@ def person_detail(request: HttpRequest, pk: int) -> HttpResponse:
         sessions=_sessions_for(person),
         signins=LoginAttempt.objects.filter(username=person.username.lower())[:20],
         signin_locked=login_guard.lock_status(person.username)[0],
+        support_triage=support_ops.get_person_triage(person),
     ))
+
+
+@admin_required
+@require_POST
+def support_start(request: HttpRequest, pk: int) -> HttpResponse:
+    """Start an audited, 15-minute support session (read_only or assist) for `person` and open `/`."""
+    from governance import support_session
+
+    person = get_object_or_404(User, pk=pk)
+    if not _step_up_ok(request):
+        return redirect("backoffice:person_detail", pk=pk)
+    mode = (request.POST.get("mode") or "read_only").strip().lower()
+    reason = (request.POST.get("reason") or "").strip()
+    bond_code = (request.POST.get("bond_code") or "").strip().upper()
+    try:
+        support_session.start_support_session(
+            request,
+            actor=request.user,
+            target=person,
+            mode=mode,
+            reason=reason,
+            bond_code=bond_code,
+        )
+        return redirect("/")
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("backoffice:person_detail", pk=pk)
+
+
+@admin_required
+@require_POST
+def support_stop(request: HttpRequest) -> HttpResponse:
+    """Exit an active support session and return to the person's backoffice page."""
+    from governance import support_session
+
+    ended = support_session.stop_support_session(request, ended_reason="backoffice_stop")
+    if ended and ended.get("target_id"):
+        messages.info(request, f"Ended support session for {ended.get('target_username')}.")
+        return redirect("backoffice:person_detail", pk=ended["target_id"])
+    return redirect("backoffice:overview")
+
+
+@admin_required
+def api_person_triage(request: HttpRequest, pk: int) -> HttpResponse:
+    """JSON diagnostic snapshot for live triage refresh in Backoffice."""
+    from django.http import JsonResponse
+    from backoffice import support_ops
+
+    person = get_object_or_404(User, pk=pk)
+    data = support_ops.get_person_triage(person)
+    # Serialize datetimes cleanly for JSON
+    itms = dict(data["itms"])
+    if itms.get("last_verified_at"):
+        itms["last_verified_at"] = itms["last_verified_at"].isoformat()
+    pairs = [
+        {**p, "updated_at": p["updated_at"].isoformat() if p.get("updated_at") else ""}
+        for p in data["problem_pairs"]
+    ]
+    batches = [
+        {**b, "created_at": b["created_at"].isoformat() if b.get("created_at") else ""}
+        for b in data["recent_batches"]
+    ]
+    sync_meta = [
+        {
+            **m,
+            "last_orders_synced_at": m["last_orders_synced_at"].isoformat() if m.get("last_orders_synced_at") else "",
+            "last_kits_synced_at": m["last_kits_synced_at"].isoformat() if m.get("last_kits_synced_at") else "",
+        }
+        for m in data["sync_meta"]
+    ]
+    return JsonResponse({
+        "success": True,
+        "bonds": data["bonds"],
+        "itms": itms,
+        "counts": data["counts"],
+        "problem_pairs": pairs,
+        "recent_batches": batches,
+        "sync_meta": sync_meta,
+    })
 
 
 def _sessions_for(person):
@@ -622,7 +724,8 @@ def devices(request: HttpRequest) -> HttpResponse:
 # ---------------------------------------------------------------------------
 @admin_required
 def reports(request: HttpRequest) -> HttpResponse:
-    from core.models import QualityFlag, VehicleInstallationPair
+    from core.models import QualityFlag, VehicleInstallationPair, Warehouse
+    from core.services import monthly_report_service
 
     try:
         days = max(1, min(90, int(request.GET.get("days", 1))))
@@ -641,9 +744,41 @@ def reports(request: HttpRequest) -> HttpResponse:
     statuses = ["PENDING_REVIEW", "CONFLICT", "APPROVED", "SUBMITTED", "FAILED"]
     rows = [{"bond": b, "counts": [table[b].get(s, 0) for s in statuses], "flags": flags_by_bond.get(b, 0)}
             for b in sorted(table)]
+
+    try:
+        m_year, m_month, _, _ = monthly_report_service.parse_month_param(request.GET.get("month"))
+    except ValueError:
+        today = timezone.localdate()
+        m_year, m_month = today.year, today.month
+    selected_bond = (request.GET.get("bond") or "").strip().upper()
+    if selected_bond in ("ALL", "*"):
+        selected_bond = ""
+    monthly = monthly_report_service.get_monthly_summary(m_year, m_month, bond_code=selected_bond)
+    bond_options = sorted(set(Warehouse.objects.values_list("code", flat=True)) - {""})
     return render(request, "backoffice/reports.html", _ctx(
         request, "reports", rows=rows, statuses=statuses, days=days,
+        monthly=monthly, selected_bond=selected_bond or "ALL", bond_options=bond_options,
     ))
+
+
+@admin_required
+def reports_monthly_csv(request: HttpRequest) -> HttpResponse:
+    from core.services import monthly_report_service
+
+    try:
+        m_year, m_month, _, _ = monthly_report_service.parse_month_param(request.GET.get("month"))
+        selected_bond = (request.GET.get("bond") or "").strip().upper()
+        if selected_bond in ("ALL", "*"):
+            selected_bond = ""
+        filename, csv_text = monthly_report_service.generate_monthly_csv(
+            m_year, m_month, bond_code=selected_bond, section=request.GET.get("section", "all"),
+        )
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("backoffice:reports")
+    resp = HttpResponse(csv_text, content_type="text/csv; charset=utf-8")
+    resp["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return resp
 
 
 # ---------------------------------------------------------------------------

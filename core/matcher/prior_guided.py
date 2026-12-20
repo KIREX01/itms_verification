@@ -30,14 +30,22 @@ _CONFUSIONS = {
 }
 
 
-def get_active_orders_cache(account_email: Optional[str] = None, exclude_pair_id: Optional[int] = None) -> List[Dict[str, Any]]:
+def get_active_orders_cache(
+    account_email: Optional[str] = None,
+    exclude_pair_id: Optional[int] = None,
+    facility_code: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     """
     Returns active orders awaiting installation evidence from the local database.
     Only includes orders that are strictly PENDING on ITMS and not yet completed, claimed, or archived.
-    Filters by the active authenticated ITMS account to preserve multi-tenant isolation.
+    Filters by the active authenticated ITMS account / operating bond to preserve multi-tenant isolation.
     """
     from core.matcher.order_matcher import get_pending_orders_queryset
-    qs = get_pending_orders_queryset(account_email=account_email, exclude_pair_id=exclude_pair_id)
+    qs = get_pending_orders_queryset(
+        account_email=account_email,
+        exclude_pair_id=exclude_pair_id,
+        facility_code=facility_code,
+    )
     orders = qs.values(
         "id",
         "order_number",
@@ -46,6 +54,7 @@ def get_active_orders_cache(account_email: Optional[str] = None, exclude_pair_id
         "order_status",
         "itms_stage",
         "account_email",
+        "facility_code",
     )
     return list(orders)
 

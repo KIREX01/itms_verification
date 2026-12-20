@@ -1,0 +1,12 @@
+[Unit]
+Description=CLOSE Copilot Monthly Evidence Vault Archive
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/itms
+ExecStart=/bin/bash /opt/itms/deploy/linux/archive_monthly_vault.sh
+StandardOutput=journal
+StandardError=journal

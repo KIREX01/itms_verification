@@ -96,3 +96,21 @@ def device_label(user_agent):
 def plain(text):
     """Strip terminal colour markup such as '[bold green]SQLite[/bold green]' from text shared with the TUI."""
     return re.sub(r"\[/?[a-z ]+\]", "", str(text or "")).strip()
+
+
+_STATUS = {
+    "PENDING_REVIEW": "Waiting for review",
+    "CONFLICT": "Plate does not match",
+    "APPROVED": "Approved",
+    "SUBMITTED": "On ITMS",
+    "FAILED": "Failed",
+    "INCOMPLETE": "Missing a photo",
+    "OFFLINE_OUTBOX": "Waiting to send",
+}
+
+
+@register.filter
+def status_words(code):
+    """A pair status code in plain words: 'PENDING_REVIEW' -> 'Waiting for review'."""
+    code = (code or "").strip()
+    return _STATUS.get(code.upper(), code.replace("_", " ").capitalize())

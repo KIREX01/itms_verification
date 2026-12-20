@@ -157,8 +157,8 @@ class QueueOrderLinkingSearchTest(TestCase):
 
     def test_pairs_list_orders_chronologically_by_created_at_not_scrambled_by_updates(self):
         """
-        Pairs in the queue must follow a stable chronological order (created_at, id),
-        so operators advance predictably top-to-bottom even after updating later pairs.
+        Pairs in the queue follow a stable (-created_at, -id) order,
+        so updating an older pair does not jump it ahead of newer pairs.
         """
         pair1 = VehicleInstallationPair.objects.create(
             registration_number_detected="UMA 101AA",
@@ -170,13 +170,12 @@ class QueueOrderLinkingSearchTest(TestCase):
             front_image=self.front_img,
             is_complete=True,
         )
-        # Update pair1 to bump updated_at
+        # Update pair1 to bump updated_at; pair2 (newer created_at/id) must still precede pair1
         VehicleInstallationPair.objects.filter(id=pair1.id).update(verification_status=VehicleInstallationPair.VerificationStatus.APPROVED)
 
         res = self.client.get(reverse("core:api_pairs_list"))
         self.assertEqual(res.status_code, 200)
         data = res.json()
         pair_ids = [p["id"] for p in data["pairs"]]
-        # pair1 was created before pair2, so pair1 must precede pair2 despite pair1 having a newer updated_at
-        self.assertLess(pair_ids.index(pair1.id), pair_ids.index(pair2.id))
+        self.assertLess(pair_ids.index(pair2.id), pair_ids.index(pair1.id))
 

@@ -201,6 +201,12 @@ def api_export_report(request: HttpRequest) -> HttpResponse:
     from core.services import report_service, stock_monitoring_service
 
     target_date = request.GET.get("date") or request.GET.get("date_suffix") or request.GET.get("suffix")
+    if not target_date:
+        scope_param = (request.GET.get("scope") or "").strip().upper()
+        if scope_param == "ALL":
+            target_date = "ALL"
+        elif scope_param in ("SHIFT", "TODAY"):
+            target_date = date_service.get_active_shift_suffix()
     export_type = (request.GET.get("type") or request.GET.get("category") or "master").lower().strip()
 
     is_all = (target_date or "").strip().upper() == "ALL"

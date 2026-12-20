@@ -393,3 +393,7 @@ button.scanner-stat-card { cursor: pointer; }
 .stock-last-scan #mobile-ins-status.badge-green { background: transparent; border: 1px solid var(--c-good); color: var(--c-good); }
 .stock-last-desc { margin: 6px 0 0; font-size: 14px; color: var(--c-muted); }
 .stock-last-desc:empty { display: none; }
+
+/* Support session banner: first row of the phone frame, so it takes the notch inset and the header no longer needs it. */
+.mc-app > .support-banner { padding-top: calc(6px + env(safe-area-inset-top, 0px)); }
+.mc-app > .support-banner + .mc-header { padding-top: 12px; }

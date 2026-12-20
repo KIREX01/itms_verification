@@ -1,15 +1,117 @@
 {% extends "backoffice/base.html" %}
+{% load bo_text %}
+{% load close_ui %}
 {% block title %}Reports{% endblock %}
 {% block content %}
 <div class="bo-head"><div><h1>Reports</h1><p>Vehicle pairs by bond and status, updated in the last {{ days }} day{{ days|pluralize }}.</p></div>
     <div class="bo-filters">
-        <a class="{% if days == 1 %}on{% endif %}" href="?days=1">24 hours</a>
-        <a class="{% if days == 7 %}on{% endif %}" href="?days=7">7 days</a>
-        <a class="{% if days == 30 %}on{% endif %}" href="?days=30">30 days</a></div></div>
+        <a class="{% if days == 1 %}on{% endif %}" href="?days=1&amp;month={{ monthly.month|urlencode }}&amp;bond={{ selected_bond|urlencode }}">24 hours</a>
+        <a class="{% if days == 7 %}on{% endif %}" href="?days=7&amp;month={{ monthly.month|urlencode }}&amp;bond={{ selected_bond|urlencode }}">7 days</a>
+        <a class="{% if days == 30 %}on{% endif %}" href="?days=30&amp;month={{ monthly.month|urlencode }}&amp;bond={{ selected_bond|urlencode }}">30 days</a></div></div>
 <div class="bo-card bo-scroll"><table class="bo-table">
-    <tr><th>Bond</th>{% for s in statuses %}<th>{{ s|title }}</th>{% endfor %}<th>Flags raised</th></tr>
+    <tr><th>Bond</th>{% for s in statuses %}<th>{{ s|status_words }}</th>{% endfor %}<th>Flags raised</th></tr>
     {% for r in rows %}<tr><td><strong>{{ r.bond }}</strong></td>{% for n in r.counts %}<td>{{ n }}</td>{% endfor %}<td>{{ r.flags }}</td></tr>
     {% empty %}<tr><td colspan="7" class="bo-muted">No activity in this period.</td></tr>{% endfor %}
 </table></div>
-<p class="bo-muted">Detailed shift reports, CSV exports and stock reports stay in the operator app for Team Leaders and Supervisors.</p>
+
+{# ---------------- Monthly summary ---------------- #}
+<section class="bo-month" aria-labelledby="bo-month-h">
+    <div class="bo-card bo-month-filter">
+        <div class="bo-card-head"><h2 id="bo-month-h">Monthly summary</h2></div>
+        <form method="get" class="bo-inline">
+            <input type="hidden" name="days" value="{{ days }}">
+            <div class="bo-field">
+                <label for="bo-month-input">Month</label>
+                <input type="month" id="bo-month-input" name="month" value="{{ monthly.month }}" required>
+            </div>
+            <div class="bo-field">
+                <label for="bo-month-bond">Bond</label>
+                <select id="bo-month-bond" name="bond">
+                    <option value="ALL"{% if selected_bond == "ALL" %} selected{% endif %}>All bonds</option>
+                    {% for b in bond_options %}<option value="{{ b }}"{% if selected_bond == b %} selected{% endif %}>{{ b }}</option>{% endfor %}
+                </select>
+            </div>
+            <button type="submit" class="bo-btn">Show</button>
+        </form>
+    </div>
+
+    {% if monthly.daily_rows or monthly.orders.total or monthly.pairs.total or monthly.ingestion.photos_total or monthly.stock.received.total or monthly.stock.dispatched.total or monthly.stock.closing.total %}
+    <div class="bo-month-title">
+        <div>
+            <h2>{{ monthly.month_label }}</h2>
+            <p class="bo-muted">{% if selected_bond == "ALL" %}All bonds{% else %}Bond {{ selected_bond }}{% endif %}, {{ monthly.active_days_count }} working day{{ monthly.active_days_count|pluralize }}</p>
+        </div>
+        <div class="bo-month-export">
+            <a class="bo-btn primary" href="{% url 'backoffice:reports_monthly_csv' %}?month={{ monthly.month|urlencode }}&amp;bond={{ selected_bond|urlencode }}">{% icon "download" %}<span>Download monthly CSV</span></a>
+            <details class="bo-month-more">
+                <summary class="bo-btn">One part only</summary>
+                <div class="bo-month-menu">
+                    <a href="{% url 'backoffice:reports_monthly_csv' %}?month={{ monthly.month|urlencode }}&amp;bond={{ selected_bond|urlencode }}&amp;section=daily">Day by day</a>
+                    <a href="{% url 'backoffice:reports_monthly_csv' %}?month={{ monthly.month|urlencode }}&amp;bond={{ selected_bond|urlencode }}&amp;section=orders">Orders</a>
+                    <a href="{% url 'backoffice:reports_monthly_csv' %}?month={{ monthly.month|urlencode }}&amp;bond={{ selected_bond|urlencode }}&amp;section=pairs">Photo pairs and submissions</a>
+                    <a href="{% url 'backoffice:reports_monthly_csv' %}?month={{ monthly.month|urlencode }}&amp;bond={{ selected_bond|urlencode }}&amp;section=stock">Stock movements</a>
+                </div>
+            </details>
+        </div>
+    </div>
+
+    <div class="bo-grid bo-month-grid">
+        <div class="bo-stat"><span class="l">Total orders</span><span class="n">{{ monthly.orders.total }}</span></div>
+        <div class="bo-stat"><span class="l">Installed</span><span class="n">{{ monthly.orders.installed }}</span><span class="l">{{ monthly.orders.install_rate_pct }}% of the orders</span></div>
+        <div class="bo-stat"><span class="l">Pending</span><span class="n">{{ monthly.orders.pending }}</span><span class="l">Not installed yet</span></div>
+        <div class="bo-stat"><span class="l">Pairs submitted</span><span class="n">{{ monthly.pairs.submitted }}</span><span class="l">Of {{ monthly.pairs.total }} pairs{% if monthly.pairs.issues %}, {{ monthly.pairs.issues }} with problems{% endif %}</span></div>
+        <div class="bo-stat"><span class="l">Plates received</span><span class="n">{{ monthly.stock.received.total }}</span><span class="l">PSV {{ monthly.stock.received.psv }}, PMO {{ monthly.stock.received.pmo }}{% if monthly.stock.received.deliveries_count %}, {{ monthly.stock.received.deliveries_count }} deliver{{ monthly.stock.received.deliveries_count|pluralize:"y,ies" }}{% endif %}</span></div>
+        <div class="bo-stat"><span class="l">Transfers in / out</span><span class="n">{{ monthly.stock.transfer_in.total }} / {{ monthly.stock.transfer_out.total }}</span><span class="l">Between bonds</span></div>
+        <div class="bo-stat"><span class="l">Dispatched / returned</span><span class="n">{{ monthly.stock.dispatched.total }} / {{ monthly.stock.returned.total }}</span><span class="l">Taken to the line, brought back</span></div>
+        <div class="bo-stat"><span class="l">Opening to closing stock</span><span class="n">{{ monthly.stock.opening.total }} &rarr; {{ monthly.stock.closing.total }}</span><span class="l">At close: PSV {{ monthly.stock.closing.psv }}, PMO {{ monthly.stock.closing.pmo }}</span></div>
+    </div>
+
+    <div class="bo-card bo-month-days">
+        <div class="bo-card-head"><h2>Day by day</h2></div>
+        {% if monthly.daily_rows %}
+        <div class="bo-scroll bo-month-table-wrap"><table class="bo-table bo-month-table">
+            <thead>
+                <tr><th>Day</th><th>Orders</th><th>Installed</th><th>Pending</th><th>Pairs</th><th>Submitted</th><th>Issues</th><th>Photos</th>
+                    <th>Opening</th><th>Received</th><th>In</th><th>Out</th><th>Dispatched</th><th>Returned</th><th>Closing</th><th>Counted</th><th>Variance</th></tr>
+            </thead>
+            <tbody>
+            {% for r in monthly.daily_rows %}<tr>
+                <td><strong>{{ r.date }}</strong></td>
+                <td>{{ r.orders_total }}</td><td>{{ r.orders_installed }}</td><td>{{ r.orders_pending }}</td>
+                <td>{{ r.pairs_total }}</td><td>{{ r.pairs_submitted }}</td><td{% if r.pairs_issues %} class="bo-bad"{% endif %}>{{ r.pairs_issues }}</td>
+                <td>{{ r.photos_ingested }}</td>
+                <td>{{ r.stock_opening }}</td><td>{{ r.stock_received }}</td><td>{{ r.stock_transfer_in }}</td><td>{{ r.stock_transfer_out }}</td>
+                <td>{{ r.stock_dispatched }}</td><td>{{ r.stock_returned }}</td><td><strong>{{ r.stock_closing }}</strong></td>
+                <td>{% if r.stock_physical == "" or r.stock_physical is None %}<span class="bo-muted">-</span>{% else %}{{ r.stock_physical }}{% endif %}</td>
+                <td{% if r.stock_variance %} class="bo-bad"{% else %} class="bo-muted"{% endif %}>{{ r.stock_variance }}</td>
+            </tr>{% endfor %}
+            </tbody>
+        </table></div>
+        <div class="bo-month-cards">
+            {% for r in monthly.daily_rows %}<article class="bo-mday">
+                <div class="bo-mday-head"><strong>{{ r.date }}</strong><span class="bo-muted">{{ r.orders_installed }} of {{ r.orders_total }} installed</span></div>
+                <dl class="bo-mday-grid">
+                    <div><dt>Pending</dt><dd>{{ r.orders_pending }}</dd></div>
+                    <div><dt>Submitted</dt><dd>{{ r.pairs_submitted }}</dd></div>
+                    <div><dt>Photos</dt><dd>{{ r.photos_ingested }}</dd></div>
+                    <div><dt>Opening</dt><dd>{{ r.stock_opening }}</dd></div>
+                    <div><dt>Received</dt><dd>{{ r.stock_received }}</dd></div>
+                    <div><dt>Closing</dt><dd>{{ r.stock_closing }}</dd></div>
+                    <div><dt>In / out</dt><dd>{{ r.stock_transfer_in }} / {{ r.stock_transfer_out }}</dd></div>
+                    <div><dt>Dispatched</dt><dd>{{ r.stock_dispatched }}</dd></div>
+                    <div><dt>Returned</dt><dd>{{ r.stock_returned }}</dd></div>
+                </dl>
+                {% if r.pairs_issues or r.stock_variance %}<p class="bo-mday-flag bo-bad">{% if r.pairs_issues %}{{ r.pairs_issues }} pair{{ r.pairs_issues|pluralize }} with problems. {% endif %}{% if r.stock_variance %}Stock off by {{ r.stock_variance }}.{% endif %}</p>{% endif %}
+            </article>{% endfor %}
+        </div>
+        {% else %}
+        <p class="bo-muted bo-month-none">No day of this month has its own records yet.</p>
+        {% endif %}
+    </div>
+    {% else %}
+    <div class="bo-card"><p class="bo-muted bo-month-none">Nothing was recorded in {{ monthly.month_label }}{% if selected_bond != "ALL" %} for bond {{ selected_bond }}{% endif %}.</p></div>
+    {% endif %}
+</section>
+
+<p class="bo-muted">Detailed shift reports and day exports stay in the operator app for Team Leaders and Supervisors.</p>
 {% endblock %}

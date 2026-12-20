@@ -254,6 +254,16 @@
     background: rgba(234, 179, 8, 0.06) !important;
 }
 
+.replace-candidates-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    grid-auto-rows: max-content;
+    align-items: start;
+    gap: 12px;
+    max-height: 460px;
+    overflow-y: auto;
+}
+
 .candidate-tile {
     cursor: pointer;
     border: 2px solid var(--ug-border);
@@ -262,8 +272,23 @@
     background: var(--ug-black-card);
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
     position: relative;
     transition: all 0.15s ease;
+}
+
+.rvc-img {
+    height: 110px;
+    width: 100%;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.rvc-img img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
 }
 
 .candidate-tile:hover {

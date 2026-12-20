@@ -35,6 +35,8 @@ VIEW_CAPABILITIES: Dict[str, Dict[str, Spec]] = {
     "api_me_capabilities": {"GET": PUBLIC},
     "api_me_profile": {"GET": PUBLIC},
     "api_me_device_info": {"POST": PUBLIC},  # any signed-in device describes itself
+    "api_support_status": {"GET": PUBLIC},
+    "api_support_stop": {"POST": PUBLIC},
     "install_view": {"GET": PUBLIC, "POST": PUBLIC},  # self-protecting: administrator-only POST
     "device_access_view": {"GET": PUBLIC, "POST": PUBLIC},  # unknown devices request access
 
@@ -55,6 +57,8 @@ VIEW_CAPABILITIES: Dict[str, Dict[str, Spec]] = {
 
     # --- dashboard / reports / history ---
     "api_reports_totals": {"GET": (C.REPORTS_VIEW, C.DASHBOARD_VIEW)},
+    "api_reports_monthly": {"GET": (C.REPORTS_VIEW, C.DASHBOARD_VIEW)},
+    "api_reports_monthly_export": {"GET": C.REPORTS_EXPORT},
     "api_stats": {"GET": (C.DASHBOARD_VIEW, C.CAPTURE_UPLOAD)},
     "api_stream_events": {"GET": ANY_MEMBER},
     "api_export_report": {"GET": C.REPORTS_EXPORT},

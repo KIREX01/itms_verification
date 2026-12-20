@@ -272,22 +272,54 @@ def run_action(action: str, triggered_by: str = "", install=None, args: Optional
 # Central settings (pushed to every machine as flags "setting.<config key>")
 # ---------------------------------------------------------------------------
 CENTRAL_SETTINGS: Dict[str, Dict[str, Any]] = {
+    # --- Sync, Crawl & Matching ---
     "sync.auto_sync_enabled": {"label": "Automatic ITMS sync", "type": "bool"},
+    "sync.auto_sync_interval_seconds": {"label": "Background sync cycle (seconds)", "type": "int", "min": 15, "max": 3600},
     "sync.order_sync_interval_seconds": {"label": "Order sync interval (seconds)", "type": "int", "min": 120, "max": 86400},
     "sync.kit_sync_interval_seconds": {"label": "Kit sync interval (seconds)", "type": "int", "min": 600, "max": 172800},
     "sync.archive_sync_interval_seconds": {"label": "Archive sync interval (seconds)", "type": "int", "min": 120, "max": 86400},
+    "sync.shift_target_date_mode": {
+        "label": "Shift date mode", "type": "select", "options": ["today", "yesterday", "manual", "all"],
+    },
+    "sync.manual_target_date": {"label": "Manual shift date (DD.MM.YYYY)", "type": "str", "max_len": 32},
     "crawl.max_active_pages": {"label": "Active orders: pages per sync", "type": "int", "min": 1, "max": 1000},
     "crawl.max_archive_pages": {"label": "Archive orders: pages per sync", "type": "int", "min": 1, "max": 1000},
     "crawl.max_kit_pages": {"label": "Kits: pages per sync", "type": "int", "min": 1, "max": 1000},
-    "outbox.auto_sync_interval_seconds": {"label": "Outbox retry interval (seconds)", "type": "int", "min": 10, "max": 3600},
+    "matcher.uturn_threshold_seconds": {"label": "U-Turn pairing window (seconds)", "type": "int", "min": 60, "max": 14400},
+
+    # --- Vision & ALPR ---
     "vision.use_direct_character_reader": {"label": "Use the Ugandan character reader", "type": "bool"},
     "vision.direct_char_min_confidence": {"label": "Character reader minimum confidence", "type": "float", "min": 0.05, "max": 0.99},
     "vision.min_ocr_confidence": {"label": "OCR minimum confidence", "type": "float", "min": 0.05, "max": 0.99},
     "vision.detector_conf_threshold": {"label": "Plate detector confidence threshold", "type": "float", "min": 0.05, "max": 0.99},
     "vision.use_paddleocr": {"label": "PaddleOCR fallback", "type": "bool"},
     "vision.adaptive_ensemble_voting": {"label": "Ensemble voting", "type": "bool"},
+    "vision.positional_disambiguation": {"label": "Positional disambiguation", "type": "bool"},
+    "vision.auto_preprocess_ingest": {"label": "Auto-preprocess on ingest", "type": "bool"},
     "vision.yolo_weights": {"label": "Plate detector model", "type": "choice", "dir": "models", "suffixes": (".pt", ".onnx")},
     "vision.character_model_weights": {"label": "Character reader model", "type": "choice", "dir": "models", "suffixes": (".pt", ".onnx")},
+
+    # --- Submission & Outbox ---
+    "submission.submit_step3": {"label": "Auto-finalize Step 3 on ITMS", "type": "bool"},
+    "submission.request_timeout_seconds": {"label": "Submission request timeout (seconds)", "type": "int", "min": 5, "max": 120},
+    "submission.circuit_breaker_threshold": {"label": "Circuit breaker failure threshold", "type": "int", "min": 1, "max": 20},
+    "submission.max_retries": {"label": "Submission max retries", "type": "int", "min": 0, "max": 10},
+    "outbox.auto_sync_interval_seconds": {"label": "Outbox retry interval (seconds)", "type": "int", "min": 10, "max": 3600},
+
+    # --- Compression, Storage & Retention ---
+    "compression.enabled": {"label": "Compress multipart uploads", "type": "bool"},
+    "compression.max_dimension": {"label": "Upload max image dimension (px)", "type": "int", "min": 640, "max": 4096},
+    "compression.jpeg_quality": {"label": "Upload JPEG quality", "type": "int", "min": 40, "max": 98},
+    "storage.vault_retention_days": {"label": "Vault photo retention (days)", "type": "int", "min": 1, "max": 365},
+    "storage.export_retention_days": {"label": "Export retention (days)", "type": "int", "min": 1, "max": 365},
+    "storage.crops_retention_days": {"label": "Crop retention (days)", "type": "int", "min": 1, "max": 365},
+
+    # --- Network & System ---
+    "network.http_timeout_seconds": {"label": "ITMS HTTP timeout (seconds)", "type": "int", "min": 5, "max": 120},
+    "network.pool_connections": {"label": "HTTP connection pool size", "type": "int", "min": 1, "max": 50},
+    "network.pool_maxsize": {"label": "HTTP max pool sockets", "type": "int", "min": 2, "max": 100},
+    "system.theme": {"label": "Default UI theme", "type": "select", "options": ["dark", "light", "high_contrast"]},
+    "system.developer_mode": {"label": "Developer mode", "type": "bool"},
 }
 
 
@@ -303,12 +335,24 @@ def model_choices() -> list:
 
 def parse_setting(key: str, raw: Any) -> Any:
     spec = CENTRAL_SETTINGS[key]
-    if spec["type"] == "bool":
+    stype = spec["type"]
+    if stype == "bool":
         return raw in (True, "on", "true", "1", 1)
-    if spec["type"] in ("int", "float"):
-        value = (int if spec["type"] == "int" else float)(raw)
+    if stype in ("int", "float"):
+        value = (int if stype == "int" else float)(raw)
         if not spec["min"] <= value <= spec["max"]:
             raise ValueError(f"{spec['label']} must be between {spec['min']} and {spec['max']}.")
+        return value
+    if stype == "select":
+        value = str(raw or "").strip()
+        if value not in spec["options"]:
+            raise ValueError(f"{spec['label']} must be one of: {', '.join(spec['options'])}.")
+        return value
+    if stype == "str":
+        value = str(raw or "").strip()
+        max_len = int(spec.get("max_len", 64))
+        if len(value) > max_len:
+            raise ValueError(f"{spec['label']} must be at most {max_len} characters.")
         return value
     value = str(raw).strip()
     if value not in model_choices():
@@ -353,6 +397,9 @@ def central_setting_values() -> list:
         local = config_service.get_setting(key)
         if local is None:  # older config files lack newer keys: show the built-in default
             local = (config_service.USER_SETTINGS_SCHEMA.get(key) or config_service.DEVELOPER_SETTINGS_SCHEMA.get(key) or {}).get("default")
+        if local is None and "." in key:
+            sec, sub = key.split(".", 1)
+            local = (config_service.DEFAULT_CONFIG.get(sec) or {}).get(sub)
         rows.append({"key": key, **spec, "value": central if central is not None else local,
                      "central": central is not None})
     return rows

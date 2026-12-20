@@ -34,14 +34,24 @@ class MatchOutcome:
     match_type: str  # VehicleInstallationPair.MatchType value
 
 
-def get_pending_orders_queryset(account_email: Optional[str] = None, exclude_pair_id: Optional[int] = None):
+def get_pending_orders_queryset(
+    account_email: Optional[str] = None,
+    exclude_pair_id: Optional[int] = None,
+    facility_code: Optional[str] = None,
+):
     """
     Returns only truly PENDING orders awaiting installation evidence.
     Orders that are SUBMITTED, INSTALLED, CANCELLED, archived, closed,
     or already claimed by an active unsubmitted or submitted pair are strictly excluded.
     """
     from core.services.itms_web_client import fallback_itms_account
-    curr_email = (account_email or fallback_itms_account() or "").strip().lower()
+    clean_fac = (facility_code or "").strip().upper()
+    if account_email is not None and str(account_email).strip():
+        curr_email = str(account_email).strip().lower()
+    elif not clean_fac:
+        curr_email = (fallback_itms_account() or "").strip().lower()
+    else:
+        curr_email = ""
 
     # 1 Order = Exactly 1 Active Pair (One-to-One Invariant)
     # Exclude orders already assigned to another active, non-deleted pair
@@ -67,15 +77,35 @@ def get_pending_orders_queryset(account_email: Optional[str] = None, exclude_pai
         id__in=claimed_order_ids
     )
 
-    if curr_email:
-        qs = qs.filter(Q(account_email__iexact=curr_email) | Q(account_email=""))
+    if curr_email and clean_fac:
+        qs = qs.filter(
+            Q(account_email__iexact=curr_email)
+            | Q(access__account_email__iexact=curr_email)
+            | (Q(account_email="") & (Q(facility_code__iexact=clean_fac) | Q(facility_code="")))
+        ).distinct()
+    elif curr_email:
+        qs = qs.filter(
+            Q(account_email__iexact=curr_email)
+            | Q(access__account_email__iexact=curr_email)
+            | Q(account_email="")
+        ).distinct()
+    elif clean_fac:
+        qs = qs.filter(Q(facility_code__iexact=clean_fac) | Q(facility_code=""))
 
     return qs
 
 
-def _active_registry(account_email: Optional[str] = None, exclude_pair_id: Optional[int] = None):
+def _active_registry(
+    account_email: Optional[str] = None,
+    exclude_pair_id: Optional[int] = None,
+    facility_code: Optional[str] = None,
+):
     """Orders still awaiting evidence -- bounded search space strictly containing PENDING and unclaimed orders."""
-    qs = get_pending_orders_queryset(account_email=account_email, exclude_pair_id=exclude_pair_id)
+    qs = get_pending_orders_queryset(
+        account_email=account_email,
+        exclude_pair_id=exclude_pair_id,
+        facility_code=facility_code,
+    )
     return list(qs.values_list("id", "registration_number"))
 
 
@@ -86,6 +116,7 @@ def find_best_match(
     order_map: Optional[Dict[int, InstallationOrder]] = None,
     exclude_pair_id: Optional[int] = None,
     account_email: Optional[str] = None,
+    facility_code: Optional[str] = None,
 ) -> MatchOutcome:
     if not detected_plate or detected_plate.startswith("PAIR-") or detected_plate.startswith("MISSING-") or detected_plate == "MANUAL_LINK":
         return MatchOutcome(order=None, score=0.0, match_type=VehicleInstallationPair.MatchType.NONE)
@@ -99,7 +130,11 @@ def find_best_match(
         order = (
             order_map.get(oid)
             if order_map is not None
-            else get_pending_orders_queryset(account_email=account_email, exclude_pair_id=exclude_pair_id)
+            else get_pending_orders_queryset(
+                account_email=account_email,
+                exclude_pair_id=exclude_pair_id,
+                facility_code=facility_code,
+            )
             .filter(id=oid)
             .first()
         )
@@ -118,7 +153,11 @@ def find_best_match(
         return MatchOutcome(order=None, score=0.0, match_type=VehicleInstallationPair.MatchType.NONE)
 
     if registry is None:
-        registry = _active_registry(account_email=account_email, exclude_pair_id=exclude_pair_id)
+        registry = _active_registry(
+            account_email=account_email,
+            exclude_pair_id=exclude_pair_id,
+            facility_code=facility_code,
+        )
     if not registry:
         return MatchOutcome(order=None, score=0.0, match_type=VehicleInstallationPair.MatchType.NONE)
 
@@ -143,7 +182,11 @@ def find_best_match(
         order = (
             order_map.get(order_id)
             if order_map is not None
-            else get_pending_orders_queryset(account_email=account_email, exclude_pair_id=exclude_pair_id)
+            else get_pending_orders_queryset(
+                account_email=account_email,
+                exclude_pair_id=exclude_pair_id,
+                facility_code=facility_code,
+            )
             .filter(id=order_id)
             .first()
         )
@@ -172,6 +215,17 @@ def _resolve_pair_account_email(pair: VehicleInstallationPair) -> str:
     return ""
 
 
+def _resolve_pair_facility_code(pair: VehicleInstallationPair) -> str:
+    """Resolves canonical facility_code from the pair's batch first, then explicit pair facility."""
+    for img in (pair.front_image, pair.rear_image):
+        batch = getattr(img, "batch", None) if img else None
+        if batch and batch.facility_code and str(batch.facility_code).strip():
+            return str(batch.facility_code).strip().upper()
+    if pair.facility_code and str(pair.facility_code).strip():
+        return str(pair.facility_code).strip().upper()
+    return ""
+
+
 def match_pair_to_order(
     pair: VehicleInstallationPair,
     active_orders: Optional[List[Dict]] = None,
@@ -188,24 +242,36 @@ def match_pair_to_order(
     if pair.verification_status == VehicleInstallationPair.VerificationStatus.SUBMITTED:
         return pair
 
+    effective_email = _resolve_pair_account_email(pair)
+    if effective_email and not pair.account_email:
+        pair.account_email = effective_email
+
+    effective_facility = _resolve_pair_facility_code(pair)
+    if effective_facility and pair.facility_code != effective_facility:
+        pair.facility_code = effective_facility
+
     # If pair is incomplete, keep INCOMPLETE status and clear order
     if not pair.is_complete:
         pair.verification_status = VehicleInstallationPair.VerificationStatus.INCOMPLETE
         pair.match_type = VehicleInstallationPair.MatchType.NONE
         pair.match_score = None
         pair.order = None
-        pair.save(update_fields=["verification_status", "match_type", "match_score", "order"])
+        pair.save(update_fields=["verification_status", "match_type", "match_score", "order", "facility_code", "account_email"])
         return pair
 
-    effective_email = _resolve_pair_account_email(pair)
-    if effective_email and not pair.account_email:
-        pair.account_email = effective_email
-
     if registry is None:
-        registry = _active_registry(account_email=effective_email, exclude_pair_id=pair.id)
+        registry = _active_registry(
+            account_email=effective_email,
+            exclude_pair_id=pair.id,
+            facility_code=effective_facility,
+        )
     if active_orders is None:
         from core.matcher.prior_guided import get_active_orders_cache
-        active_orders = get_active_orders_cache(account_email=effective_email, exclude_pair_id=pair.id)
+        active_orders = get_active_orders_cache(
+            account_email=effective_email,
+            exclude_pair_id=pair.id,
+            facility_code=effective_facility,
+        )
 
     outcome = find_best_match(
         pair.registration_number_detected,
@@ -214,6 +280,7 @@ def match_pair_to_order(
         order_map=order_map,
         exclude_pair_id=pair.id,
         account_email=effective_email,
+        facility_code=effective_facility,
     )
     pair.match_score = outcome.score
     pair.match_type = outcome.match_type
@@ -237,6 +304,8 @@ def match_pair_to_order(
         else:
             pair.order = outcome.order
             pair.verification_status = VehicleInstallationPair.VerificationStatus.PENDING_REVIEW
+            if not effective_facility and getattr(outcome.order, "facility_code", ""):
+                pair.facility_code = outcome.order.facility_code
             if outcome.order and pair.registration_number_detected != outcome.order.registration_number:
                 pair.matched_via = VehicleInstallationPair.MatchedVia.ORDER_PRIOR
                 pair.registration_number_detected = outcome.order.registration_number
@@ -292,9 +361,11 @@ def match_pair_to_order(
                 except Exception:
                     pass
 
+                prev = (pair.operator_note or "").strip()
+                prov = f" [{prev}]" if prev and not prev.startswith("Order Conflict:") else ""
                 pair.operator_note = (
                     f"Order Conflict: No pending installation order found for plate '{clean_plate}'{kit_note}. "
-                    f"Vehicle plate not in active pending order list."
+                    f"Vehicle plate not in active pending order list.{prov}"
                 )
 
     pair.save()

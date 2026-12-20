@@ -1552,6 +1552,7 @@ def api_stock_inspect(request: HttpRequest) -> JsonResponse:
             threading.Thread(target=bond_scope.carry(_bg_inspect_enrich), daemon=True).start()
 
     kit_profile = {
+        "id": getattr(kit, "id", None),
         "kit_code": getattr(kit, "kit_code", "") or f"IK-{display_p}",
         "warehouse": getattr(kit, "warehouse", "") or "AGM Bonded Warehouse",
         "gps_tracker": getattr(kit, "gps_tracker", "") or getattr(kit, "gps_tracker_id", "") or "—",
@@ -1565,6 +1566,7 @@ def api_stock_inspect(request: HttpRequest) -> JsonResponse:
 
     order_linkage = {
         "has_order": order is not None,
+        "order_id": getattr(order, "id", None),
         "order_number": getattr(order, "order_number", "") or "—",
         "order_status": getattr(order, "order_status", "") or getattr(order, "status", "") or "—",
         "owner_name": getattr(order, "owner_name", "") or "—",

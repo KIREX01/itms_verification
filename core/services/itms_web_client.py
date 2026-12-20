@@ -122,8 +122,18 @@ def resolve_dry_run(explicit_dry_run: Optional[bool] = None) -> bool:
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/120.0.0.0 Safari/537.36"
+    "Chrome/134.0.0.0 Safari/537.36 Edg/134.0.0.0"
 )
+
+BROWSER_BASE_HEADERS: Dict[str, str] = {
+    "User-Agent": USER_AGENT,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+    "Accept-Language": "en-US,en;q=0.9,en-GB;q=0.8",
+    "Connection": "keep-alive",
+    "sec-ch-ua": '"Chromium";v="134", "Not:A-Brand";v="24", "Microsoft Edge";v="134"',
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": '"Windows"',
+}
 
 
 def prepare_multipart_image_bytes(
@@ -831,12 +841,7 @@ class ITMSWebClient:
     def _create_requests_session(self) -> requests.Session:
         """Creates a newly configured requests.Session with connection pooling and retries."""
         s = requests.Session()
-        s.headers.update({
-            "User-Agent": USER_AGENT,
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9",
-            "Connection": "keep-alive",
-        })
+        s.headers.update(BROWSER_BASE_HEADERS)
 
         # Avoid compounding read timeouts inside urllib3 (read=0); _request_with_retry handles retries
         retry_strategy = Retry(
@@ -1335,11 +1340,7 @@ class ITMSWebClient:
         login_url = f"{safe_origin}/site/login" 
 
         s = requests.Session()
-        s.headers.update({
-            "User-Agent": USER_AGENT,
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9",
-        })
+        s.headers.update(BROWSER_BASE_HEADERS)
 
         try:
             # Step 1: Initial GET to acquire CSRF token
@@ -1773,11 +1774,19 @@ class ITMSWebClient:
         from django.utils import timezone
         from django.db import models
         from core.models import InstallationOrder, VehicleInstallationPair, SubmissionAuditLog, EvidenceImage
+        from core.services import bond_service
         from core.vision import normalizer
 
         created_count = 0
         updated_count = 0
         verified_installed_count = 0
+        wh_lookup = bond_service.build_warehouse_code_lookup()
+
+        session_obj = getattr(self.session_store, "session", None)
+        email_val = getattr(session_obj, "user_email", "")
+        uuid_val = getattr(session_obj, "user_uuid", "")
+        curr_email = email_val.strip().lower() if isinstance(email_val, str) else ""
+        curr_uuid = str(uuid_val) if isinstance(uuid_val, str) else ""
 
         for o in orders:
             order_num = o.get("order_number", "").strip()
@@ -1820,14 +1829,24 @@ class ITMSWebClient:
                 else:
                     stage = "STAGE_UNKNOWN"
 
+            wh_name = o.get("warehouse", "")
+            wh_id = o.get("warehouse_id", "")
+            resolved_facility = bond_service.resolve_facility_code(
+                warehouse_name=wh_name,
+                warehouse_id=wh_id,
+                account_email=curr_email,
+                lookup=wh_lookup,
+            )
+
             defaults = {
                 "registration_number": canonical_reg,
                 "sales_order": o.get("sales_order", ""),
                 "service_type": o.get("service_type", ""),
                 "vin": o.get("vin", ""),
                 "old_registration_number": o.get("old_registration_number", ""),
-                "warehouse_name": o.get("warehouse", ""),
-                "warehouse_id": o.get("warehouse_id", ""),
+                "warehouse_name": wh_name,
+                "warehouse_id": wh_id,
+                "facility_code": resolved_facility,
                 "order_status": order_status,
                 "registration_status": o.get("registration_status", ""),
                 "installation_officer": o.get("officer", ""),
@@ -1841,11 +1860,6 @@ class ITMSWebClient:
                 "last_synced_at": timezone.now(),
             }
 
-            session_obj = getattr(self.session_store, "session", None)
-            email_val = getattr(session_obj, "user_email", "")
-            uuid_val = getattr(session_obj, "user_uuid", "")
-            curr_email = email_val.strip().lower() if isinstance(email_val, str) else ""
-            curr_uuid = str(uuid_val) if isinstance(uuid_val, str) else ""
             # The first account that synced an order stays its owner; later accounts are recorded in
             # OrderAccess (by the decorator), so ownership never flips between accounts.
             create_defaults = dict(defaults)
@@ -3722,6 +3736,16 @@ class ITMSWebClient:
         uuid_val = getattr(session_obj, "user_uuid", "")
         curr_email = email_val.strip().lower() if isinstance(email_val, str) else ""
         curr_uuid = str(uuid_val) if isinstance(uuid_val, str) else ""
+
+        from core.services import bond_service
+        existing_order = InstallationOrder.all_accounts.filter(order_number=order_num).only("facility_code").first()
+        existing_fac = existing_order.facility_code if (existing_order and existing_order.facility_code and existing_order.facility_code != "AGM") else ""
+        defaults["facility_code"] = bond_service.resolve_facility_code(
+            warehouse_name=order_info.get("warehouse", ""),
+            account_email=curr_email,
+            fallback_code=existing_fac,
+        )
+
         create_defaults = dict(defaults)   # first account to sync an order stays its owner
         if curr_email:
             create_defaults["account_email"] = curr_email

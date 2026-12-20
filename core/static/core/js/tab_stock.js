@@ -463,6 +463,11 @@ async function inspectPlate(plate, fallbackError = null) {
     const errorBox = document.getElementById('ins-error-box');
     const content = document.getElementById('inspector-content');
     const card = document.getElementById('stock-inspector-card');
+    const flagBtn = document.getElementById('btn-ins-flag');
+    if (flagBtn) {
+        flagBtn.style.display = 'none';
+        flagBtn.onclick = null;
+    }
 
     try {
         const url = `/api/stock/inspect/?plate=${encodeURIComponent(cleanPlate)}&date_suffix=${currentStockDateSuffix}`;
@@ -515,6 +520,20 @@ async function inspectPlate(plate, fallbackError = null) {
             setTextSafe('ins-rplate', kit.rear_plate || '-');
 
             const order = data.order_linkage || {};
+            if (flagBtn) {
+                const hasOrderId = Boolean(order && order.order_id);
+                const hasKitId = Boolean(kit && kit.id);
+                if ((hasOrderId || hasKitId) && typeof window.openFlagModal === 'function') {
+                    const targetType = hasOrderId ? 'ORDER' : 'KIT';
+                    const targetId = hasOrderId ? order.order_id : kit.id;
+                    const flagLabel = data.plate || cleanPlate;
+                    flagBtn.style.display = 'inline-flex';
+                    flagBtn.onclick = () => window.openFlagModal(targetType, targetId, flagLabel);
+                } else {
+                    flagBtn.style.display = 'none';
+                    flagBtn.onclick = null;
+                }
+            }
             const orderBox = document.getElementById('ins-order-box');
             const unallocBox = document.getElementById('ins-unallocated-box');
             if (order.has_order) {

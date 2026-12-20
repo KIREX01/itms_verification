@@ -346,6 +346,51 @@
     <button type="button" class="c-btn icon lb-close modal-close" onclick="closeModal('modal-photo-lightbox')" aria-label="Close">{% icon "no" %}</button>
 </div>
 
+<!-- Server photo lightbox (All Server Photos gallery) -->
+<div class="modal-overlay c-dialog" id="modal-server-photo-lightbox" onclick="closeModal('modal-server-photo-lightbox')">
+    <div class="c-sheet w-xl" role="dialog" aria-modal="true" aria-labelledby="sp-lb-title" onclick="event.stopPropagation()">
+        <header class="c-sheet-head">
+            <h2 id="sp-lb-title">Server photo</h2>
+            <span class="badge tnum" id="sp-lb-pos">0 / 0</span>
+            <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-server-photo-lightbox')" aria-label="Close">{% icon "no" %}</button>
+        </header>
+        <div class="c-sheet-body">
+            <div class="sp-lb-stage">
+                <button type="button" class="c-btn icon sp-lb-nav" id="sp-lb-prev-btn" onclick="stepServerPhotoLightbox(-1)" aria-label="Previous photo" title="Previous (Left arrow)">{% icon "chevron-left" %}</button>
+                <div class="sp-lb-img-wrap">
+                    <img id="sp-lb-img" src="" alt="Server photo" onerror="photoMissingFallback(this)">
+                    <span class="sp-lb-pruned" id="sp-lb-pruned-note" style="display:none;">Original file pruned from storage</span>
+                </div>
+                <button type="button" class="c-btn icon sp-lb-nav" id="sp-lb-next-btn" onclick="stepServerPhotoLightbox(1)" aria-label="Next photo" title="Next (Right arrow)">{% icon "chevron-right" %}</button>
+            </div>
+            <dl class="c-kv sp-lb-meta" id="sp-lb-meta">
+                <dt>Plate detected</dt><dd id="sp-lb-plate">—</dd>
+                <dt>Order-guided plate</dt><dd id="sp-lb-order-plate">—</dd>
+                <dt>Side &amp; OCR</dt><dd id="sp-lb-side">—</dd>
+                <dt>Status</dt><dd id="sp-lb-status">—</dd>
+                <dt>Batch</dt><dd class="tnum" id="sp-lb-batch">—</dd>
+                <dt>Source label</dt><dd id="sp-lb-source">—</dd>
+                <dt>Facility</dt><dd id="sp-lb-facility">—</dd>
+                <dt>Account</dt><dd id="sp-lb-account">—</dd>
+                <dt>File name</dt><dd class="tnum" id="sp-lb-filename">—</dd>
+                <dt>Ingested at</dt><dd class="tnum" id="sp-lb-ingested">—</dd>
+                <dt>Submitted at</dt><dd class="tnum" id="sp-lb-submitted">—</dd>
+                <dt>Photo ID</dt><dd class="tnum" id="sp-lb-id">—</dd>
+            </dl>
+        </div>
+        <footer class="c-sheet-foot">
+            <div class="c-sheet-actions spread">
+                <div class="c-actions lead">
+                    <button type="button" class="c-btn" id="sp-lb-prev-btn-foot" onclick="stepServerPhotoLightbox(-1)">{% icon "chevron-left" %} Prev</button>
+                    <button type="button" class="c-btn" id="sp-lb-next-btn-foot" onclick="stepServerPhotoLightbox(1)">Next {% icon "chevron-right" %}</button>
+                </div>
+                <a id="sp-lb-open-original" href="#" target="_blank" rel="noopener noreferrer" class="c-btn">{% icon "external" %} Open Original</a>
+                <button type="button" class="c-btn primary" onclick="closeModal('modal-server-photo-lightbox')">Close</button>
+            </div>
+        </footer>
+    </div>
+</div>
+
 <!-- Open on phone -->
 <div class="modal-overlay c-dialog" id="modal-mobile-connect">
     <div class="c-sheet w-lg" role="dialog" aria-modal="true" aria-labelledby="modal-mobile-connect-h">
@@ -586,7 +631,7 @@
             </p>
             <p class="muted">The pair is removed from Review, and its ITMS order is unlinked.</p>
             <label class="c-check">
-                <input type="checkbox" id="delete-pair-purge-files" checked>
+                <input type="checkbox" id="delete-pair-purge-files">
                 <span><span class="t">Also delete the photo files</span><span class="d">Frees storage. The photos cannot be brought back.</span></span>
             </label>
         </div>
@@ -655,7 +700,7 @@
             </div>
 
             <label class="c-check">
-                <input type="checkbox" id="replace-purge-old-chk" checked>
+                <input type="checkbox" id="replace-purge-old-chk">
                 <span><span class="t">Delete the old photo file</span><span class="d">Only if no other pair uses it.</span></span>
             </label>
         </div>
@@ -703,6 +748,7 @@
         <footer class="c-sheet-foot">
             <div class="c-sheet-actions spread">
                 <a href="#" id="link-modal-itms-kit-web" target="_blank" rel="noopener noreferrer" class="c-btn lead" style="display:none;">{% icon "external" %} Open in ITMS</a>
+                <button type="button" class="c-btn" id="btn-modal-itms-flag" data-cap="flag.raise" style="display:none;" title="Flag a problem with this order or kit">{% icon "flag" %} Flag a problem</button>
                 <button type="button" class="c-btn" id="btn-modal-itms-jump-queue" style="display:none;">{% icon "review" %} Open in Review</button>
                 <button type="button" class="c-btn" onclick="closeModal('modal-itms-order-details')">Close</button>
                 <button type="button" class="c-btn primary" id="btn-modal-itms-quick-install" onclick="openCurrentOrderInInstallModal()" style="display:none;">{% icon "bolt" %} Record install</button>

@@ -34,6 +34,37 @@
 <body class="mc-body">
 <div class="mc-app">
 
+    {% if support_session and support_session.active %}
+    <!-- Audited support session: an administrator is looking at this person's screen. -->
+    <div class="support-banner" id="support-banner" role="status" data-seconds-left="{{ support_session.seconds_left }}">
+        {% icon "eye" %}
+        <p class="sb-text"><strong>Support session:</strong> {{ support_session.target_full_name }} ({{ support_session.bond_code|default:"no bond" }}), {% if support_session.is_read_only %}Read-only{% else %}Assist and fix{% endif %}, <span class="sb-left">{{ support_session.minutes_left }} min left</span></p>
+        <form method="post" action="{% url 'backoffice:support_stop' %}" class="sb-exit" id="support-banner-exit">{% csrf_token %}
+            <button type="submit" class="sb-btn">Exit to Backoffice</button></form>
+    </div>
+    <script>
+    (function () {
+        var bar = document.getElementById("support-banner"), form = document.getElementById("support-banner-exit");
+        var left = bar.querySelector(".sb-left"), endAt = Date.now() + (parseInt(bar.dataset.secondsLeft, 10) || 0) * 1000;
+        function tick() {
+            var s = Math.round((endAt - Date.now()) / 1000);
+            if (s <= 0) { left.textContent = "ended"; clearInterval(timer); setTimeout(function () { location.reload(); }, 1500); return; }
+            left.textContent = Math.ceil(s / 60) + " min left";
+        }
+        var timer = setInterval(tick, 15000);
+        form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            var btn = form.querySelector("button"); btn.disabled = true;
+            var token = (form.querySelector("[name=csrfmiddlewaretoken]") || {}).value || "";
+            fetch("/api/support/stop/", {method: "POST", credentials: "same-origin", headers: {"X-CSRFToken": token, "Accept": "application/json"}})
+                .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+                .then(function (d) { location.href = (d && d.redirect_url) || "/backoffice/"; })
+                .catch(function () { form.submit(); });
+        });
+    })();
+    </script>
+    {% endif %}
+
     <!-- Header: screen name, day, computer view, disconnect; capture style switch on the Capture tab -->
     <header class="mc-header">
         <div class="mc-head-row">

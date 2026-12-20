@@ -202,7 +202,12 @@ def resolve_orientation_consensus(
 
 
 def _character_level_consensus(
-    p_front: str, conf_front: float, p_rear: str, conf_rear: float
+    p_front: str,
+    conf_front: float,
+    p_rear: str,
+    conf_rear: float,
+    account_email: Optional[str] = None,
+    facility_code: Optional[str] = None,
 ) -> Tuple[str, float, str, List[str]]:
     """
     Merges character-level predictions using Uganda plate syntax constraints
@@ -221,7 +226,7 @@ def _character_level_consensus(
     # 2. Check open InstallationOrder records (Bayesian Prior & Disambiguation)
     try:
         from core.matcher.prior_guided import disambiguate_plate_with_orders, get_active_orders_cache
-        active_orders = get_active_orders_cache()
+        active_orders = get_active_orders_cache(account_email=account_email, facility_code=facility_code)
         if active_orders:
             # Check rear reading first (stamped metal reflective plates in Uganda)
             res_r = disambiguate_plate_with_orders(clean_r, clean_r, active_orders=active_orders) if clean_r else None
@@ -473,8 +478,21 @@ class DualStreamVisionEngine:
         rear_img.save()
 
         # ── 5. Multi-View Character Consensus & Conflict Resolution ──────
+        from core.matcher.association import _resolve_images_ownership
+        pair_facility, pair_operator, pair_email = _resolve_images_ownership([front_img, rear_img])
+        if pair is not None:
+            if not pair_email and pair.account_email:
+                pair_email = pair.account_email
+            if not pair_facility and pair.facility_code:
+                pair_facility = pair.facility_code
+
         consensus_plate, consensus_conf, recon_status, recon_details = _character_level_consensus(
-            raw_plate_f, conf_f, raw_plate_r, conf_r
+            raw_plate_f,
+            conf_f,
+            raw_plate_r,
+            conf_r,
+            account_email=pair_email or None,
+            facility_code=pair_facility or None,
         )
         details.extend(recon_details)
 
@@ -489,8 +507,19 @@ class DualStreamVisionEngine:
         if pair is None:
             pair, _ = VehicleInstallationPair.objects.get_or_create(
                 registration_number_detected=consensus_plate or "UNKNOWN",
-                defaults={"verification_status": VehicleInstallationPair.VerificationStatus.CONFLICT},
+                facility_code=pair_facility or "AGM",
+                defaults={
+                    "verification_status": VehicleInstallationPair.VerificationStatus.CONFLICT,
+                    "operator": pair_operator,
+                    "account_email": pair_email,
+                },
             )
+        if pair_facility and pair.facility_code != pair_facility:
+            pair.facility_code = pair_facility
+        if pair_operator and not pair.operator_id:
+            pair.operator = pair_operator
+        if pair_email and not pair.account_email:
+            pair.account_email = pair_email
 
         pair.front_image = front_img
         pair.rear_image = rear_img

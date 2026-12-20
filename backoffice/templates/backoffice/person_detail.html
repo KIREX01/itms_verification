@@ -24,6 +24,7 @@
 
 <nav class="bo-tabs-inline" role="tablist" aria-label="Sections">
     <a href="#access" role="tab" data-tab="access">Access</a>
+    {% with c=support_triage.counts %}<a href="#support" role="tab" data-tab="support">Support{% if c.failed or c.outbox or c.conflict or support_triage.itms.tone == 'danger' %} <span class="bo-dot-bad" aria-label="needs attention"></span>{% endif %}</a>{% endwith %}
     <a href="#signins" role="tab" data-tab="signins">Sign-ins and devices{% if signin_locked %} <span class="bo-dot-bad" aria-label="locked"></span>{% endif %}</a>
     {% if not person.is_superuser or person.pk != request.user.pk %}<a href="#account" role="tab" data-tab="account">Account</a>{% endif %}
     <a href="#history" role="tab" data-tab="history">History</a>
@@ -98,6 +99,149 @@
         {% endif %}{% endif %}
     </div>
 </section>
+
+{# ---------------- Support (triage, remote repair, support session) ---------------- #}
+{% with t=support_triage %}
+<section class="bo-tabpanel" id="support" role="tabpanel" data-triage-url="{% url 'backoffice:api_person_triage' person.pk %}">
+    <div class="bo-card">
+        <div class="bo-card-head">
+            <h2>Health check</h2>
+            <div class="bo-sup-refresh">
+                <span class="bo-muted" id="sup-checked" aria-live="polite">Checked {% now "H:i" %}</span>
+                <button type="button" class="bo-btn small" id="sup-refresh">{% icon "refresh" %}Refresh</button>
+            </div>
+        </div>
+        <div id="sup-triage">
+            <div class="bo-sup-itms">
+                <span class="pill {{ t.itms.tone }}">{% if t.itms.tone == 'ok' %}ITMS connected{% elif t.itms.tone == 'danger' %}ITMS needs attention{% else %}ITMS not connected{% endif %}</span>
+                <p>{{ t.itms.diagnosis }}</p>
+            </div>
+            {% if t.itms.has_session %}
+            <dl class="bo-kv bo-sup-kv">
+                <dt>ITMS email</dt><dd>{{ t.itms.itms_email|default:"Not known" }}</dd>
+                <dt>Bond in ITMS</dt><dd>{% if t.itms.active_bond_code %}{{ t.itms.active_bond_name|default:t.itms.active_bond_code }} <span class="bo-muted">{{ t.itms.active_bond_code }}</span>{% else %}<span class="bo-muted">None chosen</span>{% endif %}</dd>
+                <dt>Last checked</dt><dd>{{ t.itms.last_verified_at|date:"j M, H:i"|default:"Never" }}</dd>
+                {% if t.itms.last_status_message %}<dt>Last message</dt><dd>{{ t.itms.last_status_message }}</dd>{% endif %}
+            </dl>
+            {% endif %}
+
+            <ul class="bo-sup-counts" aria-label="Installs by state">
+                <li class="{% if t.counts.failed %}bad{% endif %}"><span class="n">{{ t.counts.failed }}</span><span class="l">Send failed</span></li>
+                <li class="{% if t.counts.outbox %}bad{% endif %}"><span class="n">{{ t.counts.outbox }}</span><span class="l">Waiting to send</span></li>
+                <li class="{% if t.counts.conflict %}bad{% endif %}"><span class="n">{{ t.counts.conflict }}</span><span class="l">Conflicts</span></li>
+                <li><span class="n">{{ t.counts.incomplete }}</span><span class="l">Incomplete</span></li>
+                <li><span class="n">{{ t.counts.approved_ready }}</span><span class="l">Approved, not sent</span></li>
+            </ul>
+
+            <h3 class="bo-sup-h">Installs with a problem</h3>
+            <ul class="bo-rows bo-sup-pairs">
+            {% for p in t.problem_pairs %}
+                <li>
+                    <div>
+                        <span class="plate pmo">{% if p.plate == 'NO_PLATE' %}No plate read{% else %}{{ p.plate }}{% endif %}</span>
+                        <span class="pill {% if p.status == 'FAILED' or p.status == 'CONFLICT' %}danger{% elif p.status == 'OFFLINE_OUTBOX' %}warn{% else %}muted{% endif %}">{% if p.status == 'FAILED' %}Send failed{% elif p.status == 'OFFLINE_OUTBOX' %}Waiting to send{% elif p.status == 'CONFLICT' %}Conflict{% elif p.status == 'INCOMPLETE' %}Incomplete{% else %}{{ p.status|lower|capfirst }}{% endif %}</span>
+                        <div class="bo-muted">{{ p.facility_code|default:"No bond" }} · {% if p.order_number %}order {{ p.order_number }}{% else %}no order linked{% endif %} · {{ p.updated_at|date:"j M, H:i" }}</div>
+                        {% if p.note %}<div class="bo-sup-note">{{ p.note|truncatechars:160 }}</div>{% endif %}
+                    </div>
+                    {% if p.status == 'FAILED' or p.status == 'OFFLINE_OUTBOX' %}{% if p.is_complete and p.order_number %}
+                    <button type="submit" class="bo-btn small" form="sup-retry" name="pair_id" value="{{ p.id }}" title="Send this install to ITMS again">{% icon "send" %}Retry</button>
+                    {% else %}<span class="bo-muted bo-sup-why">Needs both photos and an order first</span>{% endif %}{% endif %}
+                </li>
+            {% empty %}<li class="bo-muted">Nothing stuck. Every install is moving.</li>{% endfor %}
+            </ul>
+
+            <div class="bo-two bo-sup-two">
+                <div>
+                    <h3 class="bo-sup-h">Recent photo batches</h3>
+                    <ul class="bo-rows">
+                    {% for b in t.recent_batches %}
+                        <li class="{% if b.failed_count or b.unprocessed_count %}bad{% endif %}">
+                            <div><strong>{{ b.batch_id|truncatechars:28 }}</strong> <span class="bo-muted">{{ b.facility_code }}</span>
+                                <div class="bo-muted">{{ b.ingested_count }} photo{{ b.ingested_count|pluralize }}{% if b.failed_count %}, {{ b.failed_count }} failed{% endif %}{% if b.unprocessed_count %}, {{ b.unprocessed_count }} not read yet{% endif %} · {{ b.created_at|date:"j M, H:i" }}</div></div>
+                        </li>
+                    {% empty %}<li class="bo-muted">No photo batches yet.</li>{% endfor %}
+                    </ul>
+                </div>
+                <div>
+                    <h3 class="bo-sup-h">Orders and kits from ITMS</h3>
+                    <ul class="bo-rows">
+                    {% for m in t.sync_meta %}
+                        <li>
+                            <div><strong>{{ m.warehouse_name|default:m.facility_code }}</strong> <span class="bo-muted">{{ m.facility_code }}</span>
+                                <div class="bo-muted">{{ m.total_orders }} order{{ m.total_orders|pluralize }}, synced {{ m.last_orders_synced_at|date:"j M, H:i"|default:"never" }}</div>
+                                <div class="bo-muted">{{ m.total_kits }} kit{{ m.total_kits|pluralize }}, synced {{ m.last_kits_synced_at|date:"j M, H:i"|default:"never" }}</div></div>
+                            <div class="bo-chips"><span class="pill {% if m.orders_fresh %}ok{% else %}warn{% endif %}">Orders {% if m.orders_fresh %}fresh{% else %}old{% endif %}</span><span class="pill {% if m.kits_fresh %}ok{% else %}warn{% endif %}">Kits {% if m.kits_fresh %}fresh{% else %}old{% endif %}</span></div>
+                        </li>
+                    {% empty %}<li class="bo-muted">{% if t.bonds %}No sync yet for {{ t.bonds|join:", " }}.{% else %}No bond yet, so nothing to sync.{% endif %}</li>{% endfor %}
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="bo-card">
+        <h2>Fix it from here</h2>
+        <p class="bo-muted bo-note">These run on the server for {{ person.get_full_name|default:person.username }}; they do not need to do anything. Each fix is saved in the audit log with your reason.</p>
+        <div class="bo-sup-fixes">
+            <form method="post" class="bo-sup-fix">{% csrf_token %}<input type="hidden" name="action" value="support_sync_orders">
+                <h3>{% icon "orders" %}Get orders from ITMS again</h3>
+                <p class="bo-muted">Downloads their open ITMS orders, then links waiting installs to them. Uses their ITMS sign-in, or a teammate's on the same bond if theirs has expired.</p>
+                {% if t.bonds|length > 1 %}<div class="bo-field"><label>Bond</label><select name="bond_code">{% for b in t.bonds %}<option value="{{ b }}">{{ b }}</option>{% endfor %}</select></div>{% endif %}
+                <div class="bo-inline bo-form-foot">{% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}<button class="bo-btn">Sync orders</button></div>
+            </form>
+            <form method="post" class="bo-sup-fix">{% csrf_token %}<input type="hidden" name="action" value="support_sync_kits">
+                <h3>{% icon "stock" %}Get kits from ITMS again</h3>
+                <p class="bo-muted">Downloads the plate kits ITMS holds for their bond, so plate stock and installs line up.</p>
+                {% if t.bonds|length > 1 %}<div class="bo-field"><label>Bond</label><select name="bond_code">{% for b in t.bonds %}<option value="{{ b }}">{{ b }}</option>{% endfor %}</select></div>{% endif %}
+                <div class="bo-inline bo-form-foot">{% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}<button class="bo-btn">Sync kits</button></div>
+            </form>
+            <form method="post" class="bo-sup-fix" id="sup-retry">{% csrf_token %}<input type="hidden" name="action" value="support_retry_submissions">
+                <h3>{% icon "send" %}Send failed installs again</h3>
+                <p class="bo-muted">Sends every install that failed or is waiting to send (up to 25 at a time). To send just one, use Retry next to it above. Both say who asked in the audit log.</p>
+                {% if t.bonds|length > 1 %}<div class="bo-field"><label>Bond</label><select name="bond_code"><option value="">All their bonds</option>{% for b in t.bonds %}<option value="{{ b }}">{{ b }}</option>{% endfor %}</select></div>{% endif %}
+                <div class="bo-inline bo-form-foot">{% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}<button class="bo-btn">Send all again</button></div>
+            </form>
+            <form method="post" class="bo-sup-fix">{% csrf_token %}<input type="hidden" name="action" value="support_rerun_matching">
+                <h3>{% icon "match" %}Pair photos and match orders again</h3>
+                <p class="bo-muted">Pairs front and rear photos again, then matches the pairs to orders. Nothing already sent to ITMS is touched.</p>
+                <div class="bo-field"><label>Photos</label><select name="batch_id"><option value="">All their recent photos</option>{% for b in t.recent_batches %}<option value="{{ b.batch_id }}">{{ b.batch_id|truncatechars:28 }} ({{ b.created_at|date:"j M, H:i" }})</option>{% endfor %}</select></div>
+                <div class="bo-inline bo-form-foot">{% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}<button class="bo-btn">Pair and match</button></div>
+            </form>
+        </div>
+    </div>
+
+    {% if not person.is_superuser %}
+    <div class="bo-card">
+        <h2>{% icon "eye" %}Open their screen</h2>
+        {% if support_session and support_session.active and support_session.target_id == person.pk %}
+            <p class="bo-note">You are in a support session for {{ person.get_full_name|default:person.username }} ({{ support_session.bond_code|default:"no bond" }}, {% if support_session.is_read_only %}read-only{% else %}assist and fix{% endif %}), {{ support_session.minutes_left }} min left.</p>
+            <div class="bo-actions-row">
+                <a class="bo-btn primary" href="/">{% icon "eye" %}Go back to their screen</a>
+                <form method="post" action="{% url 'backoffice:support_stop' %}">{% csrf_token %}<button class="bo-btn danger">End support session</button></form>
+            </div>
+        {% elif state.status != 'ACTIVE' %}
+            <p class="bo-muted">Only active accounts can be opened. Reinstate them first.</p>
+        {% else %}
+        <p class="bo-muted bo-note">See CLOSE Copilot as {{ person.get_full_name|default:person.username }} sees it, for 15 minutes. You stay signed in as yourself, every page you open is recorded, and their password and ITMS sign-in cannot be seen or changed.</p>
+        <form method="post" action="{% url 'backoffice:support_start' person.pk %}" id="sup-start">{% csrf_token %}
+            <div class="bo-sup-start-fields">
+                <div class="bo-field"><label for="sup-mode">What you can do</label>
+                    <select name="mode" id="sup-mode">
+                        <option value="read_only" selected>Look only (read-only, safe)</option>
+                        <option value="assist">Assist and fix (every change is recorded)</option>
+                    </select></div>
+                {% if t.bonds|length > 1 %}<div class="bo-field"><label for="sup-bond">Bond</label>
+                    <select name="bond_code" id="sup-bond">{% for b in t.bonds %}<option value="{{ b }}">{{ b }}</option>{% endfor %}</select></div>
+                {% elif t.bonds %}<input type="hidden" name="bond_code" value="{{ t.bonds.0 }}">{% endif %}
+            </div>
+            <div class="bo-inline bo-form-foot">{% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
+                <button class="bo-btn primary">{% icon "eye" %}Start support session</button></div>
+        </form>
+        {% endif %}
+    </div>
+    {% endif %}
+</section>
+{% endwith %}
 
 {# ---------------- Sign-ins and devices ---------------- #}
 <section class="bo-tabpanel" id="signins" role="tabpanel">
@@ -220,6 +364,90 @@
     });
     show((location.hash || "#access").slice(1));
     window.addEventListener("hashchange", function () { show((location.hash || "#access").slice(1)); });
+})();
+
+// Support tab: reason rules for the support session, and a live refresh of the health check.
+(function () {
+    var start = document.querySelector("#sup-start input[name='reason']");
+    if (start) { start.minLength = 5; start.placeholder = "For example: call from team leader, UMA301AA failed to send"; }
+
+    var panel = document.getElementById("support");
+    var btn = document.getElementById("sup-refresh");
+    var box = document.getElementById("sup-triage");
+    var checked = document.getElementById("sup-checked");
+    if (!panel || !btn || !box) return;
+
+    function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]; }); }
+    function when(iso) {
+        if (!iso) return "";
+        var d = new Date(iso); if (isNaN(d)) return "";
+        return d.toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+    }
+    function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+    var STATUS = {FAILED: ["Send failed", "danger"], OFFLINE_OUTBOX: ["Waiting to send", "warn"], CONFLICT: ["Conflict", "danger"], INCOMPLETE: ["Incomplete", "muted"]};
+    var sendIcon = '<span class="ico ico-send" aria-hidden="true"></span>';
+
+    function render(t) {
+        var i = t.itms || {}, c = t.counts || {}, h = [];
+        var label = i.tone === "ok" ? "ITMS connected" : i.tone === "danger" ? "ITMS needs attention" : "ITMS not connected";
+        h.push('<div class="bo-sup-itms"><span class="pill ' + esc(i.tone) + '">' + label + '</span><p>' + esc(i.diagnosis) + '</p></div>');
+        if (i.has_session) {
+            h.push('<dl class="bo-kv bo-sup-kv"><dt>ITMS email</dt><dd>' + esc(i.itms_email || "Not known") + '</dd><dt>Bond in ITMS</dt><dd>'
+                + (i.active_bond_code ? esc(i.active_bond_name || i.active_bond_code) + ' <span class="bo-muted">' + esc(i.active_bond_code) + '</span>' : '<span class="bo-muted">None chosen</span>')
+                + '</dd><dt>Last checked</dt><dd>' + esc(when(i.last_verified_at) || "Never") + '</dd>'
+                + (i.last_status_message ? '<dt>Last message</dt><dd>' + esc(i.last_status_message) + '</dd>' : '') + '</dl>');
+        }
+        function cnt(n, l, warn) { return '<li class="' + (warn && n ? "bad" : "") + '"><span class="n">' + esc(n || 0) + '</span><span class="l">' + l + '</span></li>'; }
+        h.push('<ul class="bo-sup-counts" aria-label="Installs by state">' + cnt(c.failed, "Send failed", 1) + cnt(c.outbox, "Waiting to send", 1)
+            + cnt(c.conflict, "Conflicts", 1) + cnt(c.incomplete, "Incomplete") + cnt(c.approved_ready, "Approved, not sent") + '</ul>');
+
+        h.push('<h3 class="bo-sup-h">Installs with a problem</h3><ul class="bo-rows bo-sup-pairs">');
+        (t.problem_pairs || []).forEach(function (p) {
+            var s = STATUS[p.status] || [String(p.status || "").toLowerCase(), "muted"];
+            var retry = "";
+            if (p.status === "FAILED" || p.status === "OFFLINE_OUTBOX") {
+                retry = (p.is_complete && p.order_number)
+                    ? '<button type="submit" class="bo-btn small" form="sup-retry" name="pair_id" value="' + esc(p.id) + '" title="Send this install to ITMS again">' + sendIcon + 'Retry</button>'
+                    : '<span class="bo-muted bo-sup-why">Needs both photos and an order first</span>';
+            }
+            h.push('<li><div><span class="plate pmo">' + (p.plate === "NO_PLATE" ? "No plate read" : esc(p.plate)) + '</span> <span class="pill ' + s[1] + '">' + esc(s[0]) + '</span>'
+                + '<div class="bo-muted">' + esc(p.facility_code || "No bond") + ' · ' + (p.order_number ? "order " + esc(p.order_number) : "no order linked") + ' · ' + esc(when(p.updated_at)) + '</div>'
+                + (p.note ? '<div class="bo-sup-note">' + esc(p.note.length > 160 ? p.note.slice(0, 159) + "…" : p.note) + '</div>' : '') + '</div>' + retry + '</li>');
+        });
+        if (!(t.problem_pairs || []).length) h.push('<li class="bo-muted">Nothing stuck. Every install is moving.</li>');
+        h.push('</ul><div class="bo-two bo-sup-two"><div><h3 class="bo-sup-h">Recent photo batches</h3><ul class="bo-rows">');
+        (t.recent_batches || []).forEach(function (b) {
+            var id = String(b.batch_id || ""); if (id.length > 28) id = id.slice(0, 27) + "…";
+            h.push('<li class="' + (b.failed_count || b.unprocessed_count ? "bad" : "") + '"><div><strong>' + esc(id) + '</strong> <span class="bo-muted">' + esc(b.facility_code) + '</span>'
+                + '<div class="bo-muted">' + plural(b.ingested_count || 0, "photo") + (b.failed_count ? ", " + esc(b.failed_count) + " failed" : "")
+                + (b.unprocessed_count ? ", " + esc(b.unprocessed_count) + " not read yet" : "") + ' · ' + esc(when(b.created_at)) + '</div></div></li>');
+        });
+        if (!(t.recent_batches || []).length) h.push('<li class="bo-muted">No photo batches yet.</li>');
+        h.push('</ul></div><div><h3 class="bo-sup-h">Orders and kits from ITMS</h3><ul class="bo-rows">');
+        (t.sync_meta || []).forEach(function (m) {
+            h.push('<li><div><strong>' + esc(m.warehouse_name || m.facility_code) + '</strong> <span class="bo-muted">' + esc(m.facility_code) + '</span>'
+                + '<div class="bo-muted">' + plural(m.total_orders || 0, "order") + ', synced ' + esc(when(m.last_orders_synced_at) || "never") + '</div>'
+                + '<div class="bo-muted">' + plural(m.total_kits || 0, "kit") + ', synced ' + esc(when(m.last_kits_synced_at) || "never") + '</div></div>'
+                + '<div class="bo-chips"><span class="pill ' + (m.orders_fresh ? "ok" : "warn") + '">Orders ' + (m.orders_fresh ? "fresh" : "old") + '</span>'
+                + '<span class="pill ' + (m.kits_fresh ? "ok" : "warn") + '">Kits ' + (m.kits_fresh ? "fresh" : "old") + '</span></div></li>');
+        });
+        if (!(t.sync_meta || []).length) h.push('<li class="bo-muted">' + ((t.bonds || []).length ? "No sync yet for " + esc(t.bonds.join(", ")) + "." : "No bond yet, so nothing to sync.") + '</li>');
+        h.push('</ul></div></div>');
+        box.innerHTML = h.join("");
+    }
+
+    btn.addEventListener("click", function () {
+        btn.disabled = true; box.setAttribute("aria-busy", "true");
+        if (checked) checked.textContent = "Checking…";
+        fetch(panel.dataset.triageUrl, {credentials: "same-origin", headers: {"Accept": "application/json"}})
+            .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+            .then(function (t) {
+                render(t);
+                if (checked) checked.textContent = "Checked " + new Date().toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
+            })
+            .catch(function () { if (checked) checked.textContent = "Could not refresh. Try again."; })
+            .then(function () { btn.disabled = false; box.removeAttribute("aria-busy"); });
+    });
 })();
 </script>
 {% endblock %}

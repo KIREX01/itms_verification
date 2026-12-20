@@ -124,7 +124,11 @@ class QueueStateTransitionsTest(TestCase):
         self.assertIsNone(pair2.order)
         self.assertEqual(pair2.verification_status, VehicleInstallationPair.VerificationStatus.CONFLICT)
 
-        # Attempt to manually link already-assigned order
+        # Manual link on an unsubmitted pair reassigns cleanly (preserving 1:1 invariant);
+        # once submitted, the order is locked and returns 400 ORDER_ALREADY_ASSIGNED.
+        pair1.verification_status = VehicleInstallationPair.VerificationStatus.SUBMITTED
+        pair1.save(update_fields=["verification_status"])
+
         req = self.factory.post(
             f"/api/pairs/{pair2.id}/actions/",
             data=json.dumps({"action": "link_order", "order_id": order.id}),

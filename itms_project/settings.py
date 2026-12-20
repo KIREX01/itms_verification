@@ -187,6 +187,8 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "core.middleware.envelope_middleware.EnvelopeTracingMiddleware",
     "core.middleware.api_auth_middleware.ApiAuthMiddleware",
+    # Audited, time-boxed support sessions (Platform Admin viewing/assisting an operator).
+    "governance.support_session.SupportSessionMiddleware",
     # The bond this request works in (after support sessions, which may switch it): stock rows never mix bonds.
     "core.middleware.bond_scope_middleware.BondScopeMiddleware",
     "core.middleware.account_scope_middleware.AccountScopeMiddleware",
@@ -234,6 +236,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "governance.support_session.support_context_processor",
             ],
         },
     },

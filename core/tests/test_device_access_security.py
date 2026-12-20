@@ -132,6 +132,26 @@ class DeviceAndEmailAccessControlTests(TestCase):
         self.assertEqual(dev.linked_via, AuthorizedDevice.LinkMethod.QR_PAIRING)
         self.assertEqual(dev.user, self.user)
 
+    def test_qr_pairing_token_is_reused_across_repeated_requests_and_old_tokens_stay_valid(self, _mac):
+        """Repeated modal opens reuse the active QR token; earlier tokens remain valid within TTL."""
+        base_ts = 1_800_000_000.0
+        with patch("core.services.device_access_service.time.time", return_value=base_ts):
+            tok1 = device_access_service.generate_qr_pairing_token(user=self.user)
+        with patch("core.services.device_access_service.time.time", return_value=base_ts + 45.0):
+            tok2 = device_access_service.generate_qr_pairing_token(user=self.user)
+        self.assertEqual(tok1, tok2)
+
+        rotated_ts = base_ts + device_access_service.QR_PAIR_TOKEN_REUSE_SECONDS + 10.0
+        with patch("core.services.device_access_service.time.time", return_value=rotated_ts):
+            tok3 = device_access_service.generate_qr_pairing_token(user=self.user)
+            self.assertNotEqual(tok1, tok3)
+            self.assertEqual(device_access_service.verify_qr_pairing_token(tok1), self.user)
+            self.assertEqual(device_access_service.verify_qr_pairing_token(tok3), self.user)
+
+        expired_ts = base_ts + device_access_service.QR_PAIR_TOKEN_TTL_SECONDS + 5.0
+        with patch("core.services.device_access_service.time.time", return_value=expired_ts):
+            self.assertIsNone(device_access_service.verify_qr_pairing_token(tok1))
+
     def test_ip_cidr_and_mac_block_enforcement_and_unblock(self, _mac):
         """
         Blocking an IP, CIDR subnet, or MAC address blocks API and browser access (403),

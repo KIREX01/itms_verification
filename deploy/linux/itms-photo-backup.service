@@ -1,0 +1,15 @@
+[Unit]
+Description=CLOSE Copilot Incremental Evidence Photo Backup to Backup Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/itms
+Nice=15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+ExecStart=/bin/bash /opt/itms/deploy/linux/sync_photos_to_backup.sh
+StandardOutput=journal
+StandardError=journal

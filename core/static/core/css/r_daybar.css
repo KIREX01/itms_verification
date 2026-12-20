@@ -52,10 +52,47 @@
 .close-ui .day-cal-foot { display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--c-line); }
 
 @media (max-width: 900px) {
-    .close-ui .day-bar { padding: 8px 12px; }
-    .close-ui .day-pick { flex: 1; }
+    .close-ui .day-bar { flex-wrap: wrap; padding: 8px 12px; }
+    .close-ui .day-pick { flex: 1 1 auto; }
     .close-ui .day-pick-btn { width: 100%; justify-content: flex-start; }
     .close-ui .day-pick-caret { margin-left: auto; }
     .close-ui .day-cal { width: min(320px, calc(100vw - 24px)); }
     .close-ui .day-cal-day { height: 42px; }
+    .close-ui .day-bar-status { width: 100%; margin-left: 0; justify-content: flex-start; }
 }
+
+/* ---------- Header Status Cluster (ITMS Account + Live/Dry-Run) ---------- */
+.close-ui .day-bar-status {
+    margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0;
+}
+.close-ui .day-bar-pill {
+    display: inline-flex; align-items: center; gap: 7px; min-height: 36px; max-width: 300px;
+    padding: 0 12px; border: 1px solid var(--c-line); border-radius: var(--r-md);
+    background: var(--c-surface); color: var(--c-ink); font: inherit; font-size: 13px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: var(--shadow-card);
+}
+.close-ui button.day-bar-pill { cursor: pointer; transition: border-color var(--ease), background-color var(--ease); }
+.close-ui button.day-bar-pill:hover { border-color: var(--c-ink); background: var(--c-surface-tint); }
+.close-ui button.day-bar-pill:focus-visible { outline: none; border-color: var(--c-ink); box-shadow: var(--ring-focus); }
+.close-ui .day-bar-pill::before {
+    content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c-faint);
+}
+.close-ui #header-submission-indicator::before { display: none; }
+.close-ui #header-itms-badge.badge-green::before { background: var(--c-good); }
+.close-ui #header-itms-badge.badge-yellow,
+.close-ui #header-itms-badge.badge-red { color: var(--c-bad); border-color: rgba(220, 38, 38, 0.35); }
+.close-ui #header-itms-badge.badge-yellow::before,
+.close-ui #header-itms-badge.badge-red::before { background: var(--c-bad); }
+
+.close-ui .day-bar-mode { display: inline-flex; align-items: center; gap: 6px; }
+.close-ui #header-dryrun-badge.badge-yellow { color: var(--c-ink); }
+.close-ui #header-dryrun-badge.badge-yellow::before { background: #f59e0b; }
+.close-ui #header-dryrun-badge.badge-red { color: var(--c-good); border-color: rgba(16, 185, 129, 0.35); }
+.close-ui #header-dryrun-badge.badge-red::before { background: var(--c-good); }
+.close-ui .day-bar-mode-switch {
+    min-height: 36px; padding: 0 10px; border: 1px solid var(--c-line); border-radius: var(--r-md);
+    background: var(--c-surface); color: var(--c-muted); font: inherit; font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: color var(--ease), border-color var(--ease);
+}
+.close-ui .day-bar-mode-switch:hover { color: var(--c-ink); border-color: var(--c-ink); }
+.close-ui .day-bar-mode-switch.gov-hidden { display: none; }

@@ -89,6 +89,36 @@ class TestMobileCompanion:
         assert "primary_url" in data
         assert "candidate_urls" in data
 
+    def test_api_network_info_falls_back_to_http_when_ssl_port_unreachable(self):
+        """Local HTTP requests without an active TLS listener on 443 must not hand out dead :443 QR URLs."""
+        from unittest.mock import patch
+
+        url = reverse("core:api_network_info")
+        with patch("core.views_mobile._is_local_port_listening", return_value=False):
+            resp = self.client.get(url, HTTP_HOST="127.0.0.1:8000")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["https_available"] is False
+        assert data["use_https"] is False
+        assert data["primary_url"].startswith("http://")
+        assert ":8000/mobile/" in data["primary_url"]
+        assert "pair_token=" in data["primary_url"]
+
+    def test_api_network_info_uses_https_when_ssl_port_listening(self):
+        """When local HTTPS listener (run_web on 443) is open, QR defaults to HTTPS on 443."""
+        from unittest.mock import patch
+
+        url = reverse("core:api_network_info")
+        with patch("core.views_mobile._is_local_port_listening", return_value=True):
+            resp = self.client.get(url, HTTP_HOST="127.0.0.1:8000")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["https_available"] is True
+        assert data["use_https"] is True
+        assert data["primary_url"].startswith("https://")
+        assert ":443/mobile/" in data["primary_url"]
+        assert "pair_token=" in data["primary_url"]
+
     def test_api_mobile_status(self):
         """Tests the active mobile session status endpoint."""
         url = reverse("core:api_mobile_status")

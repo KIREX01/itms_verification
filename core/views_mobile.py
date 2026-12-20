@@ -9,6 +9,7 @@ Provides:
 """
 import json
 import logging
+import socket
 from datetime import datetime
 
 from django.conf import settings
@@ -171,6 +172,15 @@ def api_mobile_disconnect(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"success": True})
 
 
+def _is_local_port_listening(port: int, timeout: float = 0.08) -> bool:
+    """Returns True if a local TCP listener (e.g. run_web HTTPS on 443) accepts connections."""
+    try:
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
 @require_GET
 def api_network_info(request: HttpRequest) -> JsonResponse:
     """
@@ -180,23 +190,43 @@ def api_network_info(request: HttpRequest) -> JsonResponse:
     if not (request.user and getattr(request.user, "is_authenticated", False)):
         return JsonResponse({"success": False, "error": "Authentication required.", "code": "AUTHENTICATION_REQUIRED"}, status=401)
 
-    port = request.get_port() or 8000
+    host_header = ""
     try:
-        port = int(port)
-    except (ValueError, TypeError):
-        port = 8000
+        host_header = request.get_host()
+    except Exception:
+        host_header = ""
 
-    if port == 8443:
-        port = 443
+    port = None
+    if ":" in host_header and not host_header.endswith("]"):
+        _, maybe_port = host_header.rsplit(":", 1)
+        if maybe_port.isdigit():
+            port = int(maybe_port)
+    if port is None:
+        raw_port = request.get_port() or 8000
+        try:
+            port = int(raw_port)
+        except (ValueError, TypeError):
+            port = 8000
 
-    # Default to HTTPS unless explicitly disabled via ?ssl=0
+    ssl_port = 443
+    if port in (443, 8443):
+        ssl_port = 443 if port == 8443 else port
+        port = 8000  # HTTP listener runs on 8000 when primary request arrived over TLS (443/8443)
+
+    is_secure_req = request.is_secure() or (request.META.get("HTTP_X_FORWARDED_PROTO") == "https")
+    is_cloud = network_service.is_cloud_or_domain_host(request.get_host())
+    https_available = is_secure_req or is_cloud or _is_local_port_listening(ssl_port)
+
+    # Default to HTTPS when TLS/proxy/cloud is active; otherwise fall back to HTTP on the active
+    # request port so phones scanning the QR never hang trying to connect to a closed :443 port.
     use_https_arg = request.GET.get("https") or request.GET.get("ssl")
     if use_https_arg is not None:
         use_https = use_https_arg.lower() not in ("0", "false", "no")
     else:
-        use_https = True
+        use_https = https_available
 
-    info = network_service.get_mobile_connection_info(port=port, use_https=use_https, request=request)
+    info = network_service.get_mobile_connection_info(port=port, ssl_port=ssl_port, use_https=use_https, request=request)
+    info["https_available"] = https_available
     try:
         from core.services import device_access_service
         user = getattr(request, "user", None)

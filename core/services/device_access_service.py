@@ -44,7 +44,13 @@ logger = logging.getLogger(__name__)
 DEVICE_TRUST_COOKIE_NAME = "itms_device_trust"
 DEVICE_TRUST_COOKIE_MAX_AGE = 60 * 60 * 24 * 90  # 90 days
 QR_PAIR_TOKEN_TTL_SECONDS = 60 * 60 * 12  # 12 hours (full shift validity)
+# Reuse the same active token for half its TTL so repeated modal opens / refreshes never swap the QR code mid-scan,
+# while still leaving at least 6 hours of validity after any rotation.
+QR_PAIR_TOKEN_REUSE_SECONDS = QR_PAIR_TOKEN_TTL_SECONDS // 2
 DEFAULT_ACCESS_DURATION_HOURS = 24  # Default time-bound window for granted emails (24h / 1 day)
+
+_QR_PAIR_TOKEN_LOCK = threading.Lock()
+_QR_PAIR_TOKEN_CACHE: Dict[Tuple[str, str, str], Tuple[int, str]] = {}
 
 _ARP_CACHE_LOCK = threading.Lock()
 _ARP_MAC_CACHE: Dict[str, Tuple[str, float]] = {}
@@ -268,15 +274,36 @@ def _qr_security_stamp(user) -> str:
 def generate_qr_pairing_token(user: Optional[Any] = None, **_kwargs: Any) -> str:
     """
     Generates a cryptographically signed QR pairing token (`pair_token`) for mobile companions.
+    Reuses the still-active token per `(user, security_stamp)` so opening/refreshing the QR modal
+    does not rotate the token out from under a phone mid-scan.
     """
     # Always bound to a specific signed-in user (no fallback to "the first superuser").
     if not (user and getattr(user, "is_authenticated", False)):
         return ""
+    if not getattr(user, "is_active", True):
+        return ""
     uid = str(user.pk)
-    ts = str(int(time.time()))
-    payload = f"QRPAIR:{uid}:{ts}:{_qr_security_stamp(user)}"
-    sig = hmac.new(_get_hmac_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
-    return f"{uid}.{ts}.{sig}"
+    stamp = _qr_security_stamp(user)
+    secret_fp = hashlib.sha256(_get_hmac_secret()).hexdigest()[:8]
+    now = int(time.time())
+    cache_key = (uid, stamp, secret_fp)
+    with _QR_PAIR_TOKEN_LOCK:
+        cached = _QR_PAIR_TOKEN_CACHE.get(cache_key)
+        if cached and 0 <= (now - cached[0]) < QR_PAIR_TOKEN_REUSE_SECONDS:
+            return cached[1]
+        ts = str(now)
+        payload = f"QRPAIR:{uid}:{ts}:{stamp}"
+        sig = hmac.new(_get_hmac_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+        token = f"{uid}.{ts}.{sig}"
+        if len(_QR_PAIR_TOKEN_CACHE) >= 512:
+            # Evict stale entries before adding a new one to keep memory bounded.
+            stale = [k for k, (cts, _) in _QR_PAIR_TOKEN_CACHE.items() if (now - cts) >= QR_PAIR_TOKEN_REUSE_SECONDS]
+            for k in stale:
+                _QR_PAIR_TOKEN_CACHE.pop(k, None)
+            if len(_QR_PAIR_TOKEN_CACHE) >= 512:
+                _QR_PAIR_TOKEN_CACHE.clear()
+        _QR_PAIR_TOKEN_CACHE[cache_key] = (now, token)
+    return token
 
 
 def verify_qr_pairing_token(token: str) -> Optional[User]:
@@ -290,7 +317,8 @@ def verify_qr_pairing_token(token: str) -> Optional[User]:
     if not uid_str.isdigit() or not ts_str.isdigit():
         return None
     ts = int(ts_str)
-    if abs(int(time.time()) - ts) > QR_PAIR_TOKEN_TTL_SECONDS:
+    age = int(time.time()) - ts
+    if age < -60 or age > QR_PAIR_TOKEN_TTL_SECONDS:
         return None
     user = User.objects.filter(pk=int(uid_str), is_active=True).first()
     if user is None:

@@ -32,8 +32,11 @@ function updateDryRunBadges(isDry) {
 
     const headerBadge = document.getElementById("header-dryrun-badge");
     if (headerBadge) {
-        headerBadge.className = isDry ? "badge badge-yellow" : "badge badge-red";
+        headerBadge.className = isDry ? "day-bar-pill badge-yellow" : "day-bar-pill badge-red";
         headerBadge.innerText = isDry ? "Dry Run" : "Live";
+        headerBadge.title = isDry
+            ? "Dry run: nothing is sent to stock.itms.ug"
+            : "Live mode: submissions are sent to stock.itms.ug";
     }
 }
 

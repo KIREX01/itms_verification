@@ -233,7 +233,11 @@ def api_history_list(request: HttpRequest) -> JsonResponse:
     if facility_code:
         visible_pairs = visible_pairs.filter(_pair_facility_q(facility_code))
     visible_pair_ids = visible_pairs.values("id")
-    logs_qs = logs_qs.filter(Q(pair_id__in=visible_pair_ids) | Q(pair__isnull=True, operator=request.user))
+    non_pair_q = Q(pair__isnull=True) & (
+        Q(operator=request.user)
+        | (Q(operator__isnull=True) & (Q(operator_email="") | Q(operator_email__iexact=(request.user.email or ""))))
+    )
+    logs_qs = logs_qs.filter(Q(pair_id__in=visible_pair_ids) | non_pair_q)
     if date_scope == "TODAY":
         logs_qs = logs_qs.filter(timestamp__date=today)
 

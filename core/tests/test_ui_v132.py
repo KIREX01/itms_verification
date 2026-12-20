@@ -86,6 +86,61 @@ class DateFirstLayoutTests(TestCase):
         css = (STATIC / "css" / "close.css").read_text(encoding="utf-8")
         self.assertIn(".ico-edit", css)
 
+    def test_itms_and_mode_badges_in_header_not_repeated_in_sidebar(self):
+        html = _client("tl_header").get("/").content.decode()
+        side_part = html.split('<nav class="side" id="mobile-nav-menu"', 1)[1].split("</nav>", 1)[0]
+        main_part = html.split('<main class="app-workspace">', 1)[1]
+        daybar_part = main_part.split('id="pane-dashboard"', 1)[0]
+        for control_id in ("header-itms-badge", "header-dryrun-badge", "header-submission-indicator"):
+            self.assertNotIn(f'id="{control_id}"', side_part)
+            self.assertIn(f'id="{control_id}"', daybar_part)
+
+    @override_settings(DEPLOYMENT_ROLE="central")
+    def test_all_v2_screens_render_200(self):
+        from backoffice.tests.test_backoffice import admin_client_with_2fa
+        op_client = _client("v2_operator")
+        dash_html = op_client.get("/").content.decode()
+        for pane in ("dashboard", "itms", "batches", "queue", "stock", "reports", "settings", "history"):
+            self.assertIn(f'id="pane-{pane}"', dash_html, f"missing pane-{pane}")
+        self.assertEqual(op_client.get("/mobile/").status_code, 200)
+
+        for api_url in (
+            "/api/stats/",
+            "/api/itms/status/",
+            "/api/batches/",
+            "/api/pairs/?batch=ACTIVE&status=ALL&compact=1",
+            "/api/stock/reconciliation/",
+            "/api/reports/totals/",
+            "/api/reports/monthly/",
+            "/api/history/",
+            "/api/settings/",
+            "/api/me/capabilities/",
+            "/api/mobile/status/",
+        ):
+            api_res = op_client.get(api_url)
+            self.assertEqual(api_res.status_code, 200, f"{api_url} returned {api_res.status_code}")
+        self.assertEqual(op_client.get("/api/orders/").status_code, 412)
+        self.assertEqual(op_client.get("/api/itms/orders/").status_code, 412)
+
+        admin = User.objects.create_superuser("v2_admin", "v2admin@example.com", "Str0ng-pass!x")
+        c = admin_client_with_2fa(admin)
+        for url in (
+            "/backoffice/",
+            "/backoffice/people/",
+            "/backoffice/bonds/",
+            "/backoffice/reports/",
+            "/backoffice/services/",
+            "/backoffice/devices/",
+            "/backoffice/photos/",
+            "/backoffice/audit/",
+            "/backoffice/technical/",
+        ):
+            r = c.get(url)
+            self.assertEqual(r.status_code, 200, f"{url} returned {r.status_code}")
+        for pub_url in ("/login/", "/access/request/"):
+            r = Client().get(pub_url)
+            self.assertEqual(r.status_code, 200, f"{pub_url} returned {r.status_code}")
+
 
 class RoleGatingTests(TestCase):
     def test_every_gated_action_exists_and_uses_known_capabilities(self):

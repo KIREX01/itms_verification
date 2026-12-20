@@ -23,4 +23,14 @@
     <button type="button" class="day-bar-today" id="day-bar-today" onclick="setWorkingDay('today')" hidden>Back to today</button>
     <input type="date" id="day-bar-input" hidden tabindex="-1" aria-hidden="true" onchange="if (this.value) setWorkingDay(this.value)">
     <span class="day-bar-activity" id="activity-stream" role="status" aria-live="polite" hidden></span>
+    <div class="day-bar-status" role="group" aria-label="ITMS account connection and submission mode">
+        <button type="button" class="day-bar-pill" id="header-submission-indicator" onclick="reopenSubmissionModal()" style="display:none">
+            {% icon "send" %}<span id="header-submission-text">Submitting…</span>
+        </button>
+        <button type="button" class="day-bar-pill" id="header-itms-badge" onclick="switchNavTab(2)" title="ITMS account connection status">Checking ITMS…</button>
+        <div class="day-bar-mode">
+            <span class="day-bar-pill {% if dry_run %}badge-yellow{% else %}badge-red{% endif %}" id="header-dryrun-badge" title="{% if dry_run %}Dry run: nothing is sent to ITMS{% else %}Live mode: submissions are sent to ITMS{% endif %}">{% if dry_run %}Dry Run{% else %}Live{% endif %}</span>
+            <button type="button" class="day-bar-mode-switch" onclick="toggleDryRun()" title="Switch between Live and Dry Run">Switch</button>
+        </div>
+    </div>
 </div>

@@ -55,8 +55,11 @@ async function fetchItmsStatus(force = false) {
 
             if (st.authenticated) {
                 if (badge) {
-                    badge.className = "badge badge-green";
-                    badge.innerText = "ITMS connected";
+                    badge.className = "day-bar-pill badge-green";
+                    badge.innerText = st.user_email ? `ITMS · ${st.user_email}` : "ITMS connected";
+                    badge.title = st.user_email
+                        ? `ITMS connected as ${st.user_email} on ${st.url || "stock.itms.ug"} (click to manage)`
+                        : `ITMS connected on ${st.url || "stock.itms.ug"}`;
                 }
                 if (strip) strip.dataset.state = "connected";
                 if (dot) dot.className = "c-dot good";
@@ -80,8 +83,14 @@ async function fetchItmsStatus(force = false) {
                 if (modalBtnDisconnect) modalBtnDisconnect.style.display = "inline-block";
             } else {
                 if (badge) {
-                    badge.className = st.expired ? "badge badge-red" : "badge badge-yellow";
-                    badge.innerText = st.expired ? "ITMS sign-in expired" : "ITMS not connected";
+                    badge.className = st.expired ? "day-bar-pill badge-red" : "day-bar-pill badge-yellow";
+                    const expiredEmailText = st.expired_email || st.user_email || "";
+                    badge.innerText = st.expired
+                        ? (expiredEmailText ? `ITMS expired · ${expiredEmailText}` : "ITMS sign-in expired")
+                        : "ITMS not connected";
+                    badge.title = st.expired
+                        ? "ITMS session expired — click to sign in again"
+                        : "ITMS not connected — click to sign in";
                 }
                 if (strip) strip.dataset.state = "disconnected";
                 if (dot) dot.className = "c-dot bad";

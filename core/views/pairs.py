@@ -5,7 +5,7 @@ import json
 import logging
 import time
 
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import HttpRequest, JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -41,7 +41,35 @@ _ACTIVE_BATCH_TOKENS = ("ACTIVE", "ACTIVE_BATCH", "LATEST")
 _SHIFT_BATCH_TOKENS = ("ALL", "ALL_BATCHES", "SHIFT")
 
 
-def _resolve_shift_scope(date_param: str, scope: str) -> dict:
+def _request_facility(request: HttpRequest) -> str:
+    """Operating bond for this request (envelope, then the operator's own session/profile)."""
+    from core.services import bond_service
+    fac, _email, has_explicit = bond_service.resolve_request_facility_scope(request)
+    return fac if has_explicit else ""
+
+
+def _pair_facility_q(facility_code: str) -> Q:
+    """
+    A pair belongs to a bond if its own facility_code says so OR either of its photos was
+    captured in a batch of that bond. The batch is the source of truth: a stale pair
+    facility_code (e.g. the old 'AGM' model default) must never orphan an operator's pairs.
+    """
+    return (
+        Q(facility_code=facility_code)
+        | Q(front_image__batch__facility_code=facility_code)
+        | Q(rear_image__batch__facility_code=facility_code)
+        | Q(facility_code="")
+        | Q(facility_code__isnull=True)
+    )
+
+
+def _scope_pairs_to_facility(qs, facility_code: str):
+    if not facility_code:
+        return qs
+    return qs.filter(_pair_facility_q(facility_code)).distinct()
+
+
+def _resolve_shift_scope(date_param: str, scope: str, facility_code: str = "") -> dict:
     """
     Layer 1 of the queue funnel, shared by api_pairs_list and api_batch_submit so the
     list the operator sees and what batch-submit sends always use the same scope.
@@ -70,11 +98,20 @@ def _resolve_shift_scope(date_param: str, scope: str) -> dict:
             date_service.batches_on_date_q(target_date)
         ).order_by("-created_at")
 
+    if facility_code:
+        shift_batches_qs = shift_batches_qs.filter(
+            Q(facility_code=facility_code) | Q(facility_code="") | Q(facility_code__isnull=True)
+        )
+
+    # The "active" batch is the latest one that actually holds photos; an empty
+    # Mobile Camera Session opened after a walk must not hide that walk's pairs.
+    active_batch = shift_batches_qs.filter(ingested_count__gt=0).first() or shift_batches_qs.first()
+
     return {
         "is_all_dates": is_all_dates,
         "target_date": target_date,
         "shift_batches_qs": shift_batches_qs,
-        "active_batch": shift_batches_qs.first(),
+        "active_batch": active_batch,
     }
 
 
@@ -138,13 +175,15 @@ def api_pairs_list(request: HttpRequest) -> JsonResponse:
         or ""
     ).strip()
     search = request.GET.get("search", "").strip()
+    compact = request.GET.get("compact", "").strip().lower() in ("1", "true", "yes")
     try:
         limit = max(1, min(5000, int(request.GET.get("limit", 2500))))
     except (ValueError, TypeError):
         limit = 2500
 
     # Layer 1: Date Filter (shared with api_batch_submit)
-    shift = _resolve_shift_scope(date_param, scope)
+    facility_code = _request_facility(request)
+    shift = _resolve_shift_scope(date_param, scope, facility_code)
     is_all_dates = shift["is_all_dates"]
     target_date = shift["target_date"]
     shift_batches_qs = shift["shift_batches_qs"]
@@ -154,52 +193,73 @@ def api_pairs_list(request: HttpRequest) -> JsonResponse:
     suffix_str = date_service.format_date_suffix(target_date)
     shift_display = "All Dates" if is_all_dates else f"{date_service.format_readable_date(target_date)} [{suffix_str}]"
 
+    related_fields = ["order", "front_image", "rear_image", "front_image__batch", "rear_image__batch"]
+    if not compact:
+        related_fields.extend(["operator", "front_image__batch__operator", "rear_image__batch__operator"])
+
     qs = VehicleInstallationPair.objects.filter(is_deleted=False).select_related(
-        "order", "front_image", "rear_image", "front_image__batch", "rear_image__batch"
+        *related_fields
     ).order_by("-created_at", "-id")
 
-    envelope = getattr(request, "envelope", None)
-    if envelope and envelope.is_valid and envelope.facility_code:
-        qs = qs.filter(
-            Q(facility_code=envelope.facility_code)
-            | Q(facility_code="")
-            | Q(facility_code__isnull=True)
-        )
+    qs = _scope_pairs_to_facility(qs, facility_code)
 
     # Base shift pairs across ALL batches for the selected shift date
     shift_all_batches_qs = _filter_pairs_to_shift(qs, shift)
 
-    # Shift-wide approved count across ALL batches ready for submission
-    shift_approved_count = shift_all_batches_qs.filter(
-        verification_status=VehicleInstallationPair.VerificationStatus.APPROVED,
-    ).count()
-
     # Layer 2: Batch Filter
     qs = _filter_pairs_to_batch(qs, shift_all_batches_qs, shift, batch_filter, scope)
 
-    # Pre-filter counts for Status Badges (within the selected batch/date scope)
-    counts_qs = qs
-    total_in_batch = counts_qs.count()
-    review_in_batch = counts_qs.filter(
-        verification_status=VehicleInstallationPair.VerificationStatus.PENDING_REVIEW,
-        order__isnull=False,
-    ).count()
-    approved_in_batch = counts_qs.filter(
-        verification_status=VehicleInstallationPair.VerificationStatus.APPROVED,
-    ).count()
-    submitted_in_batch = counts_qs.filter(
-        verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED,
-    ).count()
-    done_in_batch = approved_in_batch + submitted_in_batch
-    issues_in_batch = counts_qs.filter(
-        Q(verification_status__in=[
+    # Pre-filter counts for Status Badges (single aggregate round-trip instead of 6 separate queries)
+    _issue_q = Q(
+        verification_status__in=[
             VehicleInstallationPair.VerificationStatus.INCOMPLETE,
             VehicleInstallationPair.VerificationStatus.CONFLICT,
             VehicleInstallationPair.VerificationStatus.UNREGISTERED,
             VehicleInstallationPair.VerificationStatus.FAILED,
             VehicleInstallationPair.VerificationStatus.OFFLINE_OUTBOX,
-        ]) | Q(order__isnull=True)
-    ).count()
+        ]
+    ) | Q(order__isnull=True)
+    _badge_counts = qs.aggregate(
+        total_in_batch=Count("id", distinct=True),
+        review_in_batch=Count(
+            "id",
+            filter=Q(
+                verification_status=VehicleInstallationPair.VerificationStatus.PENDING_REVIEW,
+                order__isnull=False,
+            ),
+            distinct=True,
+        ),
+        approved_in_batch=Count(
+            "id",
+            filter=Q(verification_status=VehicleInstallationPair.VerificationStatus.APPROVED),
+            distinct=True,
+        ),
+        submitted_in_batch=Count(
+            "id",
+            filter=Q(verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED),
+            distinct=True,
+        ),
+        issues_in_batch=Count("id", filter=_issue_q, distinct=True),
+    )
+    total_in_batch = _badge_counts["total_in_batch"] or 0
+    review_in_batch = _badge_counts["review_in_batch"] or 0
+    approved_in_batch = _badge_counts["approved_in_batch"] or 0
+    submitted_in_batch = _badge_counts["submitted_in_batch"] or 0
+    done_in_batch = approved_in_batch + submitted_in_batch
+    issues_in_batch = _badge_counts["issues_in_batch"] or 0
+
+    batch_token = batch_filter.upper()
+    is_shift_wide = (
+        (not batch_filter and scope != "ACTIVE_BATCH")
+        or batch_token in _SHIFT_BATCH_TOKENS
+    )
+    shift_approved_count = (
+        approved_in_batch
+        if is_shift_wide
+        else shift_all_batches_qs.filter(
+            verification_status=VehicleInstallationPair.VerificationStatus.APPROVED,
+        ).count()
+    )
 
     # Layer 3: Status Filter (ALL, REVIEW, ISSUES, DONE)
     if status_filter in ("PENDING", "REVIEW"):
@@ -245,11 +305,6 @@ def api_pairs_list(request: HttpRequest) -> JsonResponse:
     _flags_by_pair = Counter(_open.filter(pair_id__in=_pair_ids).values_list("pair_id", flat=True))
     _flags_by_order = Counter(_open.filter(order_id__in=_order_ids).values_list("order_id", flat=True))
     for p in page_pairs:
-        front_url = _clean_media_url(p.front_image.vault_file) if p.front_image and p.front_image.vault_file else None
-        rear_url = _clean_media_url(p.rear_image.vault_file) if p.rear_image and p.rear_image.vault_file else None
-        front_thumb_url = _clean_media_url(p.front_image.thumbnail_file or p.front_image.vault_file) if p.front_image and p.front_image.vault_file else None
-        rear_thumb_url = _clean_media_url(p.rear_image.thumbnail_file or p.rear_image.vault_file) if p.rear_image and p.rear_image.vault_file else None
-
         batch_obj = (p.front_image.batch if p.front_image and p.front_image.batch else None) or (
             p.rear_image.batch if p.rear_image and p.rear_image.batch else None
         )
@@ -260,6 +315,36 @@ def api_pairs_list(request: HttpRequest) -> JsonResponse:
         )
         is_latest = bool(batch_obj and active_batch and batch_obj.id == active_batch.id)
         is_carryover = bool(batch_dt and batch_dt < target_date and not is_today)
+
+        open_flags_count = _flags_by_pair.get(p.id, 0) + (_flags_by_order.get(p.order_id, 0) if p.order_id else 0)
+        if compact:
+            pairs_data.append({
+                "id": p.id,
+                "registration_number_detected": p.registration_number_detected,
+                "verification_status": p.verification_status,
+                "is_complete": p.is_complete,
+                "has_front": bool(p.front_image_id),
+                "has_rear": bool(p.rear_image_id),
+                "batch_id": batch_obj.batch_id if batch_obj else "Carryover",
+                "batch_label": (batch_obj.source_label or batch_obj.batch_id) if batch_obj else "Carryover Batch",
+                "is_today": is_today,
+                "is_latest_batch": is_latest,
+                "is_carryover": is_carryover,
+                "order": {
+                    "order_number": p.order.order_number,
+                    "registration_number": p.order.registration_number,
+                    "service_type": p.order.service_type or "First Time Registration",
+                    "vin": p.order.vin or "—",
+                } if p.order else None,
+                "updated_at": timezone.localtime(p.updated_at, tz_eat).strftime("%H:%M:%S") if p.updated_at else "",
+                "open_flags": open_flags_count,
+            })
+            continue
+
+        front_url = _clean_media_url(p.front_image.vault_file) if p.front_image and p.front_image.vault_file else None
+        rear_url = _clean_media_url(p.rear_image.vault_file) if p.rear_image and p.rear_image.vault_file else None
+        front_thumb_url = _clean_media_url(p.front_image.thumbnail_file or p.front_image.vault_file) if p.front_image and p.front_image.vault_file else None
+        rear_thumb_url = _clean_media_url(p.rear_image.thumbnail_file or p.rear_image.vault_file) if p.rear_image and p.rear_image.vault_file else None
 
         op_obj = p.operator or (batch_obj.operator if batch_obj else None)
         op_name = (op_obj.get_full_name().strip() or op_obj.username) if op_obj else ""
@@ -313,7 +398,7 @@ def api_pairs_list(request: HttpRequest) -> JsonResponse:
                 "rear_beacon": (p.order.rear_beacon_id if p.order else "") or "—",
             },
             "updated_at": timezone.localtime(p.updated_at, tz_eat).strftime("%H:%M:%S") if p.updated_at else "",
-            "open_flags": _flags_by_pair.get(p.id, 0) + (_flags_by_order.get(p.order_id, 0) if p.order_id else 0),
+            "open_flags": open_flags_count,
         })
 
     dropdown_batches_qs = shift_batches_qs[:50]
@@ -364,7 +449,16 @@ def api_pair_detail(request: HttpRequest, pair_id: int) -> JsonResponse:
     if not pair:
         return JsonResponse({"success": False, "error": f"Pair #{pair_id} not found."}, status=404)
 
-    latest_batch = IngestionBatch.objects.order_by("-created_at").first()
+    facility_code = _request_facility(request)
+    if facility_code and not _scope_pairs_to_facility(
+        VehicleInstallationPair.objects.filter(id=pair.id), facility_code
+    ).exists():
+        return JsonResponse({"success": False, "error": f"Pair #{pair_id} not found."}, status=404)
+
+    latest_qs = IngestionBatch.objects.order_by("-created_at")
+    if facility_code:
+        latest_qs = latest_qs.filter(facility_code=facility_code)
+    latest_batch = latest_qs.filter(ingested_count__gt=0).first() or latest_qs.first()
     batch_obj = (pair.front_image.batch if pair.front_image and pair.front_image.batch else None) or (
         pair.rear_image.batch if pair.rear_image and pair.rear_image.batch else None
     )
@@ -495,11 +589,24 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
     if request.method != "POST":
         return JsonResponse({"success": False, "error": "POST required"}, status=405)
 
-    pair = VehicleInstallationPair.objects.select_related(
-        "order", "front_image", "rear_image"
-    ).filter(id=pair_id, is_deleted=False).first()
+    action_facility = _request_facility(request)
+    pair_qs = VehicleInstallationPair.objects.select_related(
+        "order", "front_image", "rear_image", "front_image__batch", "rear_image__batch"
+    ).filter(id=pair_id, is_deleted=False)
+    pair_qs = _scope_pairs_to_facility(pair_qs, action_facility)
+    pair = pair_qs.first()
     if not pair:
         return JsonResponse({"success": False, "error": f"Pair #{pair_id} not found."}, status=404)
+
+    # Repair a stale pair facility (old 'AGM' default) from the batch the photos came from
+    batch_fac = ""
+    for _img in (pair.front_image, pair.rear_image):
+        if _img and _img.batch and _img.batch.facility_code:
+            batch_fac = _img.batch.facility_code
+            break
+    if batch_fac and pair.facility_code != batch_fac:
+        pair.facility_code = batch_fac
+        pair.save(update_fields=["facility_code"])
 
     action = request.POST.get("action")
     body_data = {}
@@ -522,10 +629,17 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
         # Attempt auto-linking if order is missing (matches TUI parity)
         if pair.is_complete and not pair.order:
             clean_reg = normalizer.canonicalize(pair.registration_number_detected) or "".join(c for c in pair.registration_number_detected.upper() if c.isalnum())
+            approve_orders_qs = InstallationOrder.objects.filter(is_archived=False)
+            if pair.account_email:
+                approve_orders_qs = approve_orders_qs.filter(
+                    Q(account_email__iexact=pair.account_email) | Q(account_email="")
+                )
+            elif pair.facility_code:
+                approve_orders_qs = approve_orders_qs.filter(
+                    Q(facility_code=pair.facility_code) | Q(facility_code="")
+                )
             found_order = (
-                InstallationOrder.objects.filter(
-                    is_archived=False,
-                ).exclude(
+                approve_orders_qs.exclude(
                     order_status__in=["Installed", "Closed", "Archived"]
                 ).filter(
                     Q(registration_number__iexact=clean_reg) |
@@ -670,16 +784,26 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
         new_status = request.POST.get("verification_status") or body_data.get("verification_status")
         operator_note = request.POST.get("operator_note") or body_data.get("operator_note")
 
+        # Link lookups stay inside the operator's bond / ITMS account
+        link_orders_qs = InstallationOrder.objects.all()
+        link_fac = pair.facility_code or action_facility
+        if pair.account_email:
+            link_orders_qs = link_orders_qs.filter(
+                Q(account_email__iexact=pair.account_email) | Q(account_email="")
+            )
+        elif link_fac:
+            link_orders_qs = link_orders_qs.filter(Q(facility_code=link_fac) | Q(facility_code=""))
+
         target_order = None
         if order_id:
             try:
-                target_order = InstallationOrder.objects.filter(id=order_id).first()
+                target_order = link_orders_qs.filter(id=order_id).first()
             except (ValueError, TypeError) as exc:
                 logger.debug("Invalid order_id '%s': %s", order_id, exc)
 
         if not target_order and raw_val:
             clean_val = normalizer.canonicalize(raw_val) or raw_val.replace(" ", "").upper()
-            target_order = InstallationOrder.objects.filter(
+            target_order = link_orders_qs.filter(
                 Q(registration_number__iexact=clean_val) |
                 Q(registration_number__iexact=raw_val) |
                 Q(order_number__iexact=raw_val) |
@@ -691,7 +815,11 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
 
             if not target_order:
                 try:
-                    outcome = order_matcher.find_best_match(clean_val)
+                    outcome = order_matcher.find_best_match(
+                        clean_val,
+                        account_email=pair.account_email or None,
+                        facility_code=link_fac or None,
+                    )
                     if outcome and outcome.order and outcome.score >= 85:
                         target_order = outcome.order
                 except Exception as match_err:
@@ -807,6 +935,8 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
 
         pair.refresh_completeness()
         if target_order:
+            if target_order.facility_code and not batch_fac:
+                pair.facility_code = target_order.facility_code
             # Promoting directly to APPROVED on complete manual order link saves operator review friction;
             # if missing rear or front image, set to PENDING_REVIEW instead of CONFLICT
             pair.verification_status = (
@@ -1079,16 +1209,11 @@ def api_batch_submit(request: HttpRequest) -> JsonResponse:
     ).select_related("order", "front_image", "rear_image")
 
     # Same facility scoping as the queue list (api_pairs_list)
-    envelope = getattr(request, "envelope", None)
-    if envelope and envelope.is_valid and envelope.facility_code:
-        qs = qs.filter(
-            Q(facility_code=envelope.facility_code)
-            | Q(facility_code="")
-            | Q(facility_code__isnull=True)
-        )
+    facility_code = _request_facility(request)
+    qs = _scope_pairs_to_facility(qs, facility_code)
 
     # Same date -> batch funnel as the queue list, so submit sends what the operator sees
-    shift = _resolve_shift_scope(date_param, scope)
+    shift = _resolve_shift_scope(date_param, scope, facility_code)
     batch_param = (request.POST.get("batch") or request.POST.get("batch_id") or "").strip()
     shift_pairs_qs = _filter_pairs_to_shift(qs, shift)
     approved_pairs = list(_filter_pairs_to_batch(qs, shift_pairs_qs, shift, batch_param, scope))
@@ -1205,7 +1330,11 @@ def api_pair_create(request: HttpRequest) -> JsonResponse:
     plate_detected = image.detected_plate or "UNREAD"
 
     envelope = getattr(request, "envelope", None)
-    facility = envelope.facility_code if (envelope and envelope.is_valid) else (getattr(image.batch, "facility_code", "AGM") or "AGM")
+    facility = (
+        getattr(image.batch, "facility_code", "")
+        or (envelope.facility_code if (envelope and envelope.is_valid) else "")
+        or "AGM"
+    )
 
     new_pair = VehicleInstallationPair.objects.create(
         registration_number_detected=plate_detected,

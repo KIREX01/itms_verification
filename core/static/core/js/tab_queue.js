@@ -5,6 +5,119 @@
  */
 
 let currentQueueBatchFilter = "ACTIVE";
+let _queuePairsLoaded = false;
+let _queueSearchDebounceTimer = null;
+const _QUEUE_RENDER_CHUNK = 80;
+let _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+let _queueScrollListenerBound = false;
+const _pairDetailCache = new Map();
+const _PAIR_DETAIL_CACHE_TTL_MS = 30000;
+
+function invalidatePairDetailCache(pairId = null) {
+    if (pairId === null || pairId === undefined) {
+        _pairDetailCache.clear();
+    } else {
+        _pairDetailCache.delete(Number(pairId));
+        _pairDetailCache.delete(pairId);
+    }
+}
+
+function _cachePairDetail(pairObj) {
+    if (!pairObj || !pairObj.id) return;
+    if (_pairDetailCache.size >= 16) {
+        const oldestKey = _pairDetailCache.keys().next().value;
+        if (oldestKey !== undefined) _pairDetailCache.delete(oldestKey);
+    }
+    _pairDetailCache.set(Number(pairObj.id), { pair: pairObj, ts: Date.now() });
+}
+
+function _preloadImageUrl(url) {
+    if (!url) return;
+    const pre = new Image();
+    pre.decoding = "async";
+    pre.src = url;
+}
+
+function _prefetchAdjacentPair(currentPairId) {
+    const list = getFilteredQueuePairs();
+    const idx = list.findIndex(p => p.id === currentPairId);
+    if (idx === -1) return;
+    const neighbors = [list[idx + 1], list[idx - 1]].filter(Boolean);
+    neighbors.forEach(adj => {
+        const cached = _pairDetailCache.get(Number(adj.id));
+        if (cached && (Date.now() - cached.ts) < _PAIR_DETAIL_CACHE_TTL_MS) {
+            const fp = cached.pair.front || cached.pair.front_image;
+            const rp = cached.pair.rear || cached.pair.rear_image;
+            if (fp) _preloadImageUrl(fp.preview_url || fp.thumb_url || fp.url);
+            if (rp) _preloadImageUrl(rp.preview_url || rp.thumb_url || rp.url);
+            return;
+        }
+        fetch(`/api/pairs/${adj.id}/`)
+            .then(r => (r.ok ? r.json() : null))
+            .then(d => {
+                if (d && d.success && d.pair) {
+                    _cachePairDetail(d.pair);
+                    const fp = d.pair.front || d.pair.front_image;
+                    const rp = d.pair.rear || d.pair.rear_image;
+                    if (fp) _preloadImageUrl(fp.preview_url || fp.thumb_url || fp.url);
+                    if (rp) _preloadImageUrl(rp.preview_url || rp.thumb_url || rp.url);
+                }
+            })
+            .catch(() => {});
+    });
+}
+
+function _syncQueueCardSelection(pairId) {
+    const container = document.getElementById("queue-cards-container");
+    if (!container) return false;
+    const prev = container.querySelector(".queue-item-card.selected");
+    if (prev && Number(prev.dataset.pairId) !== Number(pairId)) {
+        prev.classList.remove("selected");
+    }
+    const target = container.querySelector(`.queue-item-card[data-pair-id="${pairId}"]`);
+    if (!target) return false;
+    target.classList.add("selected");
+    return true;
+}
+
+function _updateQueueBadgeCountsFromLocal() {
+    if (!Array.isArray(pairsData)) return;
+    let review = 0, approved = 0, issues = 0, done = 0;
+    for (const p of pairsData) {
+        const st = p.verification_status;
+        const hasOrder = !!(p.order || p.order_number);
+        if (st === "PENDING_REVIEW" && hasOrder) review++;
+        if (st === "APPROVED") { approved++; done++; }
+        else if (st === "SUBMITTED") done++;
+        if (["INCOMPLETE", "CONFLICT", "FAILED", "UNREGISTERED", "OFFLINE_OUTBOX"].includes(st) || !hasOrder) issues++;
+    }
+    const setParen = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = `(${val})`; };
+    setParen("qcount-all", pairsData.length);
+    setParen("qcount-review", review);
+    setParen("qcount-approved", approved);
+    setParen("qcount-issues", issues);
+    setParen("qcount-done", done);
+}
+
+function showMoreQueueCards() {
+    _queueRenderLimit += _QUEUE_RENDER_CHUNK;
+    renderQueueCards();
+}
+window.showMoreQueueCards = showMoreQueueCards;
+
+function _bindQueueScrollLoader(container) {
+    if (_queueScrollListenerBound || !container) return;
+    _queueScrollListenerBound = true;
+    container.addEventListener("scroll", () => {
+        const remaining = container.scrollHeight - container.scrollTop - container.clientHeight;
+        if (remaining < 180) {
+            const totalFiltered = getFilteredQueuePairs().length;
+            if (_queueRenderLimit < totalFiltered) {
+                showMoreQueueCards();
+            }
+        }
+    }, { passive: true });
+}
 
 function setQueueDateScope(scope) {
     currentQueueDateScope = scope;
@@ -25,10 +138,20 @@ function onQueueSearchInput(val) {
     if (clearBtn) {
         clearBtn.style.display = (val && val.trim().length > 0) ? "inline-flex" : "none";
     }
-    filterWorkQueue();
+    if (_queueSearchDebounceTimer) clearTimeout(_queueSearchDebounceTimer);
+    if (!val || !val.trim()) {
+        _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+        filterWorkQueue();
+        return;
+    }
+    _queueSearchDebounceTimer = setTimeout(() => {
+        _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+        filterWorkQueue();
+    }, 120);
 }
 
 function clearQueueSearch() {
+    if (_queueSearchDebounceTimer) clearTimeout(_queueSearchDebounceTimer);
     const input = document.getElementById("queue-search-input");
     const clearBtn = document.getElementById("queue-search-clear");
     if (input) {
@@ -38,6 +161,7 @@ function clearQueueSearch() {
     if (clearBtn) {
         clearBtn.style.display = "none";
     }
+    _queueRenderLimit = _QUEUE_RENDER_CHUNK;
     filterWorkQueue();
 }
 
@@ -60,9 +184,9 @@ async function fetchPairs(shiftDate = null) {
     try {
         const currentShiftDate = shiftDate || (window.activeShiftDateInfo && (window.activeShiftDateInfo.date || window.activeShiftDateInfo.suffix)) || "";
         const batchParam = currentQueueBatchFilter || "ACTIVE";
-        const statusParam = currentQueueFilter || "ALL";
 
-        let url = `/api/pairs/?batch=${encodeURIComponent(batchParam)}&status=${encodeURIComponent(statusParam)}`;
+        // Always load compact full-batch rows so status pills filter instantly in memory with 0 extra network round-trips.
+        let url = `/api/pairs/?batch=${encodeURIComponent(batchParam)}&status=ALL&compact=1`;
         if (currentShiftDate && currentShiftDate !== "ALL") {
             url += `&date=${encodeURIComponent(currentShiftDate)}`;
         }
@@ -70,6 +194,9 @@ async function fetchPairs(shiftDate = null) {
         const data = await res.json();
         if (data.success) {
             pairsData = data.pairs || [];
+            _queuePairsLoaded = true;
+            _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+            invalidatePairDetailCache();
             
             // Populate batch filter options
             const select = document.getElementById("queue-batch-select");
@@ -158,7 +285,12 @@ function setWorkQueueFilter(filter) {
     document.querySelectorAll(".queue-filter-pill").forEach(p => {
         p.classList.toggle("active", p.getAttribute("data-filter") === filter);
     });
-    fetchPairs();
+    _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+    if (!_queuePairsLoaded) {
+        fetchPairs();
+    } else {
+        renderQueueCards();
+    }
 }
 
 function filterWorkQueue() {
@@ -196,6 +328,8 @@ function getFilteredQueuePairs() {
 
 function renderQueueCards() {
     const container = document.getElementById("queue-cards-container");
+    if (!container) return;
+    _bindQueueScrollLoader(container);
     const filtered = getFilteredQueuePairs();
 
     if (filtered.length === 0) {
@@ -244,7 +378,14 @@ function renderQueueCards() {
         return;
     }
 
-    container.innerHTML = filtered.map(p => {
+    const selectedIdx = filtered.findIndex(p => p.id === selectedPairId);
+    if (selectedIdx >= _queueRenderLimit) {
+        _queueRenderLimit = selectedIdx + _QUEUE_RENDER_CHUNK;
+    }
+    const visible = filtered.slice(0, _queueRenderLimit);
+    const remaining = filtered.length - visible.length;
+
+    container.innerHTML = visible.map(p => {
         const isSelected = p.id === selectedPairId;
         const plate = escapeHtml(p.registration_number_detected || "NO PLATE");
         const status = p.verification_status || "PENDING";
@@ -290,22 +431,195 @@ function renderQueueCards() {
                 <span>${p.has_front && p.has_rear ? '✓ 1:1' : '⚠️ Missing'}</span>
             </div>
         </div>`;
-    }).join("");
+    }).join("") + (remaining > 0
+        ? `<div style="padding:10px 6px; text-align:center;"><button type="button" class="btn btn-secondary" onclick="showMoreQueueCards()" style="width:100%; font-size:0.78rem;">Show more pairs (${remaining} remaining)</button></div>`
+        : "");
 }
 
 function navigateQueue(delta) {
-    if (!pairsData.length) return;
-    const currentIndex = pairsData.findIndex(p => p.id === selectedPairId);
-    let nextIndex = currentIndex + delta;
+    const list = getFilteredQueuePairs();
+    if (!list.length) return;
+    const currentIndex = list.findIndex(p => p.id === selectedPairId);
+    let nextIndex = currentIndex === -1 ? (delta > 0 ? 0 : list.length - 1) : currentIndex + delta;
     if (nextIndex < 0) nextIndex = 0;
-    if (nextIndex >= pairsData.length) nextIndex = pairsData.length - 1;
-    selectPair(pairsData[nextIndex].id);
+    if (nextIndex >= list.length) nextIndex = list.length - 1;
+    selectPair(list[nextIndex].id);
 }
 
-async function selectPair(pairId) {
+function _applySelectedPairDetail(p) {
+    selectedPairDetail = p;
+
+    document.getElementById("queue-studio-empty").style.display = "none";
+    document.getElementById("queue-studio-content").style.display = "flex";
+
+    setText("qdetail-plate", p.registration_number_detected || "---");
+    const stEl = document.getElementById("qdetail-status");
+    const hasOrder = !!p.order;
+    const isConflict = p.verification_status === "CONFLICT" || !hasOrder;
+    if (stEl) {
+        if (isConflict) {
+            stEl.className = "badge badge-danger";
+            stEl.innerText = "⚠️ CONFLICT";
+        } else if (p.verification_status === "APPROVED") {
+            stEl.className = "badge badge-green";
+            stEl.innerText = "★ APPROVED";
+        } else if (p.verification_status === "SUBMITTED") {
+            stEl.className = "badge badge-green";
+            stEl.innerText = "✓ DONE";
+        } else {
+            stEl.className = "badge badge-yellow";
+            stEl.innerText = p.verification_status;
+        }
+    }
+
+    // Conflict warning banner toggle
+    const conflictBanner = document.getElementById("qdetail-conflict-banner");
+    if (conflictBanner) {
+        if (isConflict) {
+            conflictBanner.style.display = "flex";
+            const titleEl = document.getElementById("qdetail-conflict-title");
+            const msgEl = document.getElementById("qdetail-conflict-msg");
+            if (titleEl) titleEl.innerText = p.conflict_reason || (p.order ? "Pair Conflict" : "Order Unassigned / Missing");
+            let displayNote = p.operator_note || "";
+            if (displayNote.includes(" | Order Conflict:")) {
+                displayNote = displayNote.split(" | ")[0];
+            }
+            if (msgEl) msgEl.innerText = displayNote || (!p.order ? "All uploaded pairs start in Conflict until linked to an active unassigned order." : "Conflict detected on this pair.");
+        } else {
+            conflictBanner.style.display = "none";
+        }
+    }
+
+    // Update Batch Badge in Header
+    const batchBadgeEl = document.getElementById("qdetail-batch-badge");
+    if (batchBadgeEl) {
+        const batchLabel = p.batch_id || 'Batch';
+        if (p.is_latest_batch) {
+            batchBadgeEl.className = "badge badge-green";
+            batchBadgeEl.innerHTML = `🔥 TODAY (Active: ${escapeHtml(batchLabel)})`;
+        } else if (p.is_today) {
+            batchBadgeEl.className = "badge badge-green";
+            batchBadgeEl.innerHTML = `● TODAY (Shift: ${escapeHtml(batchLabel)})`;
+        } else if (p.is_carryover) {
+            batchBadgeEl.className = "badge badge-yellow";
+            batchBadgeEl.innerHTML = `⏳ PRIOR DAY (${escapeHtml(batchLabel)})`;
+        } else {
+            batchBadgeEl.className = "badge badge-muted";
+            batchBadgeEl.innerHTML = `Batch: ${escapeHtml(batchLabel)}`;
+        }
+    }
+
+    const deltaSec = p.time_delta_sec ?? p.timestamp_delta_seconds;
+    setText("qdetail-delta", `Δt: ${deltaSec !== null && deltaSec !== undefined ? deltaSec.toFixed(1) + 's' : 'N/A'}`);
+
+    // Matched Order in header banner
+    const orderEl = document.getElementById("qdetail-order-no");
+    const btnQuickUnlink = document.getElementById("btn-quick-unlink-order");
+    const btnQuickLink = document.getElementById("btn-quick-link-order");
+    if (p.order) {
+        if (orderEl) orderEl.innerText = `#${p.order.order_number} (${p.order.registration_number})`;
+        if (btnQuickUnlink) btnQuickUnlink.style.display = "inline-flex";
+        if (btnQuickLink) btnQuickLink.innerText = "🔗 Change Order";
+    } else {
+        if (orderEl) orderEl.innerText = "No matched order";
+        if (btnQuickUnlink) btnQuickUnlink.style.display = "none";
+        if (btnQuickLink) btnQuickLink.innerText = "🔗 Link Order";
+    }
+
+    // Telematics & Hardware Details Card
+    const hwCard = document.getElementById("queue-hardware-card");
+    if (hwCard) {
+        const hw = p.hardware || (p.order ? {
+            service_type: p.order.service_type,
+            vin: p.order.vin,
+            old_registration_number: p.order.old_registration_number,
+            registration_number: p.order.registration_number,
+            front_plate: p.order.front_plate_serial,
+            rear_plate: p.order.rear_plate_serial,
+            gps_tracker: p.order.gps_tracker_id,
+            front_beacon: p.order.front_beacon_id,
+            rear_beacon: p.order.rear_beacon_id,
+        } : {});
+
+        setText("hw-service-type", hw.service_type || "First Time Registration");
+        setText("hw-vin", hw.vin || "—");
+        setText("hw-old-plate", hw.old_registration_number || "—");
+        setText("hw-reg-num", hw.registration_number || p.registration_number_detected || "—");
+        setText("hw-front-plate", hw.front_plate || (p.kit && p.kit.front_plate) || "—");
+        setText("hw-rear-plate", hw.rear_plate || (p.kit && p.kit.rear_plate) || "—");
+        setText("hw-gps-tracker", hw.gps_tracker || (p.kit && p.kit.gps_tracker) || "—");
+        setText("hw-front-beacon", hw.front_beacon || (p.kit && p.kit.front_tracker) || "—");
+        setText("hw-rear-beacon", hw.rear_beacon || (p.kit && p.kit.rear_tracker) || "—");
+
+        hwCard.style.display = "block";
+    }
+
+    // Evidence photos
+    const front = p.front || p.front_image;
+    const rear = p.rear || p.rear_image;
+
+    const imgFront = document.getElementById("qimg-front");
+    const imgRear = document.getElementById("qimg-rear");
+    const phFront = document.getElementById("qfront-placeholder");
+    const phRear = document.getElementById("qrear-placeholder");
+
+    if (front && (front.preview_url || front.thumb_url || front.url)) {
+        imgFront.style.opacity = "1";
+        imgFront.src = front.preview_url || front.thumb_url || front.url;
+        imgFront.dataset.fullUrl = front.url || "";
+        imgFront.style.display = "block";
+        if (phFront) phFront.style.display = "none";
+    } else {
+        imgFront.src = "";
+        imgFront.dataset.fullUrl = "";
+        imgFront.style.opacity = "1";
+        imgFront.style.display = "none";
+        if (phFront) phFront.style.display = "flex";
+    }
+
+    if (rear && (rear.preview_url || rear.thumb_url || rear.url)) {
+        imgRear.style.opacity = "1";
+        imgRear.src = rear.preview_url || rear.thumb_url || rear.url;
+        imgRear.dataset.fullUrl = rear.url || "";
+        imgRear.style.display = "block";
+        if (phRear) phRear.style.display = "none";
+    } else {
+        imgRear.src = "";
+        imgRear.dataset.fullUrl = "";
+        imgRear.style.opacity = "1";
+        imgRear.style.display = "none";
+        if (phRear) phRear.style.display = "flex";
+    }
+
+    setText("qfront-timestamp", front && front.captured_at ? front.captured_at : "--:--:--");
+    setText("qrear-timestamp", rear && rear.captured_at ? rear.captured_at : "--:--:--");
+
+    setText("qfront-ocr-text", front && front.detected_plate ? front.detected_plate : "---");
+    const fConf = front ? (typeof front.ocr_confidence === 'number' ? front.ocr_confidence.toFixed(0) + "%" : "--%") : "--%";
+    setText("qfront-ocr-conf", fConf);
+
+    setText("qrear-ocr-text", rear && rear.detected_plate ? rear.detected_plate : "---");
+    const rConf = rear ? (typeof rear.ocr_confidence === 'number' ? rear.ocr_confidence.toFixed(0) + "%" : "--%") : "--%";
+    setText("qrear-ocr-conf", rConf);
+
+    // Comparison table
+    setText("qcomp-detected", p.registration_number_detected || "---");
+    setText("qcomp-order-plate", p.order ? p.order.registration_number : "---");
+    setText("qcomp-score", p.match_score !== null && p.match_score !== undefined ? `${p.match_score.toFixed(0)}% (${p.match_type || p.matched_via || "Vision"})` : "N/A");
+    setText("qcomp-vin", p.order ? (p.order.vin || "—") : "---");
+    setText("qcomp-warehouse", p.order ? (p.order.warehouse_name || "Uganda Hub") : "Uganda Hub");
+    setText("qcomp-officer", p.order ? (p.order.installation_officer || "Station Officer") : "Station Officer");
+    setText("qcomp-complete", p.is_complete ? "1:1 Symmetric" : "Missing Angle");
+    setText("qcomp-batch", p.batch_id || (p.batch ? p.batch.batch_id : "---"));
+    setText("qcomp-strategy", p.matched_via || "Joint Vision OCR");
+}
+
+async function selectPair(pairId, opts = {}) {
     selectedPairId = pairId;
-    renderQueueCards();
-    
+    if (!_syncQueueCardSelection(pairId)) {
+        renderQueueCards();
+    }
+
     // Auto-scroll the active card into view in the queue cards container
     const activeCard = document.querySelector(`.queue-item-card[data-pair-id="${pairId}"]`);
     if (activeCard && typeof activeCard.scrollIntoView === "function") {
@@ -317,176 +631,21 @@ async function selectPair(pairId) {
         openQueueMobileInspector();
     }
 
+    const cached = !opts.forceRefresh ? _pairDetailCache.get(Number(pairId)) : null;
+    if (cached && (Date.now() - cached.ts) < _PAIR_DETAIL_CACHE_TTL_MS) {
+        _applySelectedPairDetail(cached.pair);
+        _prefetchAdjacentPair(pairId);
+        return;
+    }
+
     try {
         const res = await fetch(`/api/pairs/${pairId}/`);
         const data = await res.json();
+        if (selectedPairId !== pairId) return;
         if (data.success && data.pair) {
-            selectedPairDetail = data.pair;
-            const p = data.pair;
-
-            document.getElementById("queue-studio-empty").style.display = "none";
-            document.getElementById("queue-studio-content").style.display = "flex";
-
-            setText("qdetail-plate", p.registration_number_detected || "---");
-            const stEl = document.getElementById("qdetail-status");
-            const hasOrder = !!p.order;
-            const isConflict = p.verification_status === "CONFLICT" || !hasOrder;
-            if (stEl) {
-                if (isConflict) {
-                    stEl.className = "badge badge-danger";
-                    stEl.innerText = "⚠️ CONFLICT";
-                } else if (p.verification_status === "APPROVED") {
-                    stEl.className = "badge badge-green";
-                    stEl.innerText = "★ APPROVED";
-                } else if (p.verification_status === "SUBMITTED") {
-                    stEl.className = "badge badge-green";
-                    stEl.innerText = "✓ DONE";
-                } else {
-                    stEl.className = "badge badge-yellow";
-                    stEl.innerText = p.verification_status;
-                }
-            }
-
-            // Conflict warning banner toggle
-            const conflictBanner = document.getElementById("qdetail-conflict-banner");
-            if (conflictBanner) {
-                if (isConflict) {
-                    conflictBanner.style.display = "flex";
-                    const titleEl = document.getElementById("qdetail-conflict-title");
-                    const msgEl = document.getElementById("qdetail-conflict-msg");
-                    if (titleEl) titleEl.innerText = p.conflict_reason || (p.order ? "Pair Conflict" : "Order Unassigned / Missing");
-                    let displayNote = p.operator_note || "";
-                    if (displayNote.includes(" | Order Conflict:")) {
-                        displayNote = displayNote.split(" | ")[0];
-                    }
-                    if (msgEl) msgEl.innerText = displayNote || (!p.order ? "All uploaded pairs start in Conflict until linked to an active unassigned order." : "Conflict detected on this pair.");
-                } else {
-                    conflictBanner.style.display = "none";
-                }
-            }
-
-            // Update Batch Badge in Header
-            const batchBadgeEl = document.getElementById("qdetail-batch-badge");
-            if (batchBadgeEl) {
-                const batchLabel = p.batch_id || 'Batch';
-                if (p.is_latest_batch) {
-                    batchBadgeEl.className = "badge badge-green";
-                    batchBadgeEl.innerHTML = `🔥 TODAY (Active: ${escapeHtml(batchLabel)})`;
-                } else if (p.is_today) {
-                    batchBadgeEl.className = "badge badge-green";
-                    batchBadgeEl.innerHTML = `● TODAY (Shift: ${escapeHtml(batchLabel)})`;
-                } else if (p.is_carryover) {
-                    batchBadgeEl.className = "badge badge-yellow";
-                    batchBadgeEl.innerHTML = `⏳ PRIOR DAY (${escapeHtml(batchLabel)})`;
-                } else {
-                    batchBadgeEl.className = "badge badge-muted";
-                    batchBadgeEl.innerHTML = `Batch: ${escapeHtml(batchLabel)}`;
-                }
-            }
-
-            const deltaSec = p.time_delta_sec ?? p.timestamp_delta_seconds;
-            setText("qdetail-delta", `Δt: ${deltaSec !== null && deltaSec !== undefined ? deltaSec.toFixed(1) + 's' : 'N/A'}`);
-
-            // Matched Order in header banner
-            const orderEl = document.getElementById("qdetail-order-no");
-            const btnQuickUnlink = document.getElementById("btn-quick-unlink-order");
-            const btnQuickLink = document.getElementById("btn-quick-link-order");
-            if (p.order) {
-                if (orderEl) orderEl.innerText = `#${p.order.order_number} (${p.order.registration_number})`;
-                if (btnQuickUnlink) btnQuickUnlink.style.display = "inline-flex";
-                if (btnQuickLink) btnQuickLink.innerText = "🔗 Change Order";
-            } else {
-                if (orderEl) orderEl.innerText = "No matched order";
-                if (btnQuickUnlink) btnQuickUnlink.style.display = "none";
-                if (btnQuickLink) btnQuickLink.innerText = "🔗 Link Order";
-            }
-
-            // Telematics & Hardware Details Card
-            const hwCard = document.getElementById("queue-hardware-card");
-            if (hwCard) {
-                const hw = p.hardware || (p.order ? {
-                    service_type: p.order.service_type,
-                    vin: p.order.vin,
-                    old_registration_number: p.order.old_registration_number,
-                    registration_number: p.order.registration_number,
-                    front_plate: p.order.front_plate_serial,
-                    rear_plate: p.order.rear_plate_serial,
-                    gps_tracker: p.order.gps_tracker_id,
-                    front_beacon: p.order.front_beacon_id,
-                    rear_beacon: p.order.rear_beacon_id,
-                } : {});
-
-                setText("hw-service-type", hw.service_type || "First Time Registration");
-                setText("hw-vin", hw.vin || "—");
-                setText("hw-old-plate", hw.old_registration_number || "—");
-                setText("hw-reg-num", hw.registration_number || p.registration_number_detected || "—");
-                setText("hw-front-plate", hw.front_plate || (p.kit && p.kit.front_plate) || "—");
-                setText("hw-rear-plate", hw.rear_plate || (p.kit && p.kit.rear_plate) || "—");
-                setText("hw-gps-tracker", hw.gps_tracker || (p.kit && p.kit.gps_tracker) || "—");
-                setText("hw-front-beacon", hw.front_beacon || (p.kit && p.kit.front_tracker) || "—");
-                setText("hw-rear-beacon", hw.rear_beacon || (p.kit && p.kit.rear_tracker) || "—");
-
-                hwCard.style.display = "block";
-            }
-
-            // Evidence photos
-            const front = p.front || p.front_image;
-            const rear = p.rear || p.rear_image;
-
-            const imgFront = document.getElementById("qimg-front");
-            const imgRear = document.getElementById("qimg-rear");
-            const phFront = document.getElementById("qfront-placeholder");
-            const phRear = document.getElementById("qrear-placeholder");
-
-            if (front && (front.preview_url || front.thumb_url || front.url)) {
-                imgFront.style.opacity = "1";
-                imgFront.src = front.preview_url || front.thumb_url || front.url;
-                imgFront.dataset.fullUrl = front.url || "";
-                imgFront.style.display = "block";
-                if (phFront) phFront.style.display = "none";
-            } else {
-                imgFront.src = "";
-                imgFront.dataset.fullUrl = "";
-                imgFront.style.opacity = "1";
-                imgFront.style.display = "none";
-                if (phFront) phFront.style.display = "flex";
-            }
-
-            if (rear && (rear.preview_url || rear.thumb_url || rear.url)) {
-                imgRear.style.opacity = "1";
-                imgRear.src = rear.preview_url || rear.thumb_url || rear.url;
-                imgRear.dataset.fullUrl = rear.url || "";
-                imgRear.style.display = "block";
-                if (phRear) phRear.style.display = "none";
-            } else {
-                imgRear.src = "";
-                imgRear.dataset.fullUrl = "";
-                imgRear.style.opacity = "1";
-                imgRear.style.display = "none";
-                if (phRear) phRear.style.display = "flex";
-            }
-
-            setText("qfront-timestamp", front && front.captured_at ? front.captured_at : "--:--:--");
-            setText("qrear-timestamp", rear && rear.captured_at ? rear.captured_at : "--:--:--");
-
-            setText("qfront-ocr-text", front && front.detected_plate ? front.detected_plate : "---");
-            const fConf = front ? (typeof front.ocr_confidence === 'number' ? front.ocr_confidence.toFixed(0) + "%" : "--%") : "--%";
-            setText("qfront-ocr-conf", fConf);
-
-            setText("qrear-ocr-text", rear && rear.detected_plate ? rear.detected_plate : "---");
-            const rConf = rear ? (typeof rear.ocr_confidence === 'number' ? rear.ocr_confidence.toFixed(0) + "%" : "--%") : "--%";
-            setText("qrear-ocr-conf", rConf);
-
-            // Comparison table
-            setText("qcomp-detected", p.registration_number_detected || "---");
-            setText("qcomp-order-plate", p.order ? p.order.registration_number : "---");
-            setText("qcomp-score", p.match_score !== null && p.match_score !== undefined ? `${p.match_score.toFixed(0)}% (${p.match_type || p.matched_via || "Vision"})` : "N/A");
-            setText("qcomp-vin", p.order ? (p.order.vin || "—") : "---");
-            setText("qcomp-warehouse", p.order ? (p.order.warehouse_name || "Uganda Hub") : "Uganda Hub");
-            setText("qcomp-officer", p.order ? (p.order.installation_officer || "Station Officer") : "Station Officer");
-            setText("qcomp-complete", p.is_complete ? "1:1 Symmetric" : "Missing Angle");
-            setText("qcomp-batch", p.batch_id || (p.batch ? p.batch.batch_id : "---"));
-            setText("qcomp-strategy", p.matched_via || "Joint Vision OCR");
+            _cachePairDetail(data.pair);
+            _applySelectedPairDetail(data.pair);
+            _prefetchAdjacentPair(pairId);
         }
     } catch (err) {
         console.warn("Error selecting pair:", err);
@@ -589,6 +748,7 @@ async function executePairAction(action) {
         setText("kpi-approved", shiftApprovedCount);
 
         // Immediate DOM update and auto-advance
+        _updateQueueBadgeCountsFromLocal();
         renderQueueCards();
         if (nextPair && nextPair.id !== pairIdToApprove) {
             selectPair(nextPair.id);
@@ -606,6 +766,7 @@ async function executePairAction(action) {
         showToast(`✓ Approved ${plate}.`, "success");
 
         // Background fetch to backend
+        invalidatePairDetailCache(pairIdToApprove);
         try {
             const res = await fetch(`/api/pairs/${pairIdToApprove}/action/`, {
                 method: "POST",
@@ -619,9 +780,10 @@ async function executePairAction(action) {
                 if (selectedPairDetail && selectedPairDetail.id === pairIdToApprove) {
                     selectedPairDetail.verification_status = prevStatus;
                 }
+                _updateQueueBadgeCountsFromLocal();
                 renderQueueCards();
                 showToast(data.error || "Failed to approve pair on server.", "error");
-                selectPair(pairIdToApprove);
+                selectPair(pairIdToApprove, { forceRefresh: true });
             } else {
                 fetchStats();
             }
@@ -633,7 +795,7 @@ async function executePairAction(action) {
             }
             renderQueueCards();
             showToast("Network error approving pair: " + err, "error");
-            selectPair(pairIdToApprove);
+            selectPair(pairIdToApprove, { forceRefresh: true });
         }
         return;
     }
@@ -641,6 +803,7 @@ async function executePairAction(action) {
     if (action === "swap") {
         if (!selectedPairDetail) return;
         const pairIdToSwap = selectedPairId;
+        invalidatePairDetailCache(pairIdToSwap);
 
         // Optimistic DOM and memory swap
         const origFront = selectedPairDetail.front || selectedPairDetail.front_image;
@@ -715,9 +878,10 @@ async function executePairAction(action) {
 
         if (data.success) {
             showToast(data.message, "success");
+            invalidatePairDetailCache(selectedPairId);
             fetchStats();
-            fetchPairs();
-            selectPair(selectedPairId);
+            await fetchPairs();
+            selectPair(selectedPairId, { forceRefresh: true });
         } else {
             showToast(data.error || "Action failed", "error");
         }
@@ -837,8 +1001,9 @@ async function submitUnifiedLinkOrder(confirmSibling = false) {
         const data = await res.json();
         if (data.success) {
             showToast(data.message || "Pair updated successfully!", "success");
+            invalidatePairDetailCache(selectedPairId);
             closeModal("modal-edit-plate");
-            await selectPair(selectedPairId);
+            await selectPair(selectedPairId, { forceRefresh: true });
             fetchStats();
             fetchPairs();
             if (typeof fetchBatchesList === "function") {
@@ -873,7 +1038,8 @@ async function unlinkOrderFromSelectedPair() {
         const data = await res.json();
         if (data.success) {
             showToast("Order unlinked successfully.", "info");
-            await selectPair(selectedPairId);
+            invalidatePairDetailCache(selectedPairId);
+            await selectPair(selectedPairId, { forceRefresh: true });
             updateLinkerBanner();
             fetchStats();
             fetchPairs();
@@ -991,8 +1157,9 @@ async function linkOrderToPair(orderId, confirmSibling = false) {
         const data = await res.json();
         if (data.success) {
             showToast(data.message || "Order linked successfully!", "success");
+            invalidatePairDetailCache(selectedPairId);
             closeModal("modal-edit-plate");
-            await selectPair(selectedPairId);
+            await selectPair(selectedPairId, { forceRefresh: true });
             updateLinkerBanner();
             fetchStats();
             fetchPairs();
@@ -1069,6 +1236,7 @@ async function confirmDeletePair() {
         if (data.success) {
             closeModal("modal-delete-pair");
             showToast(data.message || "Pair deleted successfully", "success");
+            invalidatePairDetailCache(pairIdToDelete);
 
             // Optimistically remove pair from local pairsData array
             const removedIndex = pairsData.findIndex(p => p.id === pairIdToDelete);
@@ -1076,6 +1244,7 @@ async function confirmDeletePair() {
                 pairsData.splice(removedIndex, 1);
             }
 
+            _updateQueueBadgeCountsFromLocal();
             renderQueueCards();
             if (typeof fetchStats === "function") fetchStats();
 

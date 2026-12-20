@@ -37,11 +37,15 @@ logger = logging.getLogger(__name__)
 # Cooldown to protect ITMS server from duplicate / excessive requests
 SYNC_COOLDOWN_SECONDS = getattr(settings, "ITMS_SYNC_COOLDOWN_SECONDS", 60)
 
-# Global in-memory cache tracking last sync time and summary
+# Global in-memory cache tracking last sync time and summary (per account + module fallback)
 _LAST_SYNC_TIMESTAMP: float = 0.0
 _LAST_SYNC_RESULT: Optional[Dict[str, Any]] = None
 _LAST_ARCHIVE_SYNC_TIMESTAMP: float = 0.0
 _LAST_KIT_SYNC_TIMESTAMP: float = 0.0
+_LAST_SYNC_BY_ACCOUNT: Dict[str, float] = {}
+_LAST_RESULT_BY_ACCOUNT: Dict[str, Dict[str, Any]] = {}
+_LAST_ARCHIVE_SYNC_BY_ACCOUNT: Dict[str, float] = {}
+_LAST_KIT_SYNC_BY_ACCOUNT: Dict[str, float] = {}
 
 
 def parse_installation_date(date_str: str, order_num: str = "") -> Optional[date]:
@@ -97,48 +101,68 @@ def rematch_unlinked_conflict_pairs() -> int:
     """
     Finds complete pairs in CONFLICT without an assigned order.
     If an unassigned active order matching their detected plate has arrived,
-    links them and automatically promotes them to APPROVED.
+    links them and transitions them to PENDING_REVIEW so the operator can
+    inspect and explicitly approve them before submission.
     """
-    from core.models import VehicleInstallationPair, InstallationOrder
+    from core.models import VehicleInstallationPair
     from core.matcher.order_matcher import match_pair_to_order
 
-    conflict_pairs = list(VehicleInstallationPair.objects.filter(
-        verification_status=VehicleInstallationPair.VerificationStatus.CONFLICT,
-        order__isnull=True,
-        is_complete=True,
-        is_deleted=False,
-    ))
+    conflict_pairs = list(
+        VehicleInstallationPair.objects.filter(
+            verification_status=VehicleInstallationPair.VerificationStatus.CONFLICT,
+            order__isnull=True,
+            is_complete=True,
+            is_deleted=False,
+        ).select_related("front_image__batch", "rear_image__batch")
+    )
     resolved = 0
     for pair in conflict_pairs:
         match_pair_to_order(pair)
         if pair.order and pair.is_complete:
-            pair.verification_status = VehicleInstallationPair.VerificationStatus.APPROVED
-            pair.operator_note = f"Auto-resolved: Linked to newly synced Order #{pair.order.order_number}"
-            pair.save(update_fields=["order", "match_type", "matched_via", "match_score", "verification_status", "operator_note"])
+            pair.verification_status = VehicleInstallationPair.VerificationStatus.PENDING_REVIEW
+            pair.operator_note = (
+                f"Auto-matched to newly synced Order #{pair.order.order_number} — awaiting operator review"
+            )
+            pair.save(
+                update_fields=[
+                    "order",
+                    "match_type",
+                    "matched_via",
+                    "match_score",
+                    "verification_status",
+                    "operator_note",
+                    "facility_code",
+                    "account_email",
+                ]
+            )
             resolved += 1
     if resolved > 0:
-        logger.info("Reactive rematch daemon auto-resolved %d CONFLICT pairs to APPROVED", resolved)
+        logger.info("Reactive rematch daemon linked %d CONFLICT pairs to PENDING_REVIEW", resolved)
     return resolved
 
 
-
-def _record_facility_sync(kind: str) -> None:
+def _record_facility_sync(kind: str, facility_codes: Optional[Iterable[str]] = None) -> None:
     """Stamps FacilitySyncMetadata after a full (non-search) sync so the facility
     dedup cache and dashboards reflect background syncs, not only manual ones."""
     try:
         from core.models import InstallationKit, InstallationOrder
         from core.services import bond_service, scoped_order_service
-        code = (bond_service.get_active_bond() or {}).get("code") or "AGM"
-        if kind == "kits":
-            scoped_order_service.record_facility_kits_synced(
-                facility_code=code,
-                total_kits=InstallationKit.objects.filter(facility_code=code).count(),
-            )
-        else:
-            scoped_order_service.record_facility_orders_synced(
-                facility_code=code,
-                total_orders=InstallationOrder.objects.filter(facility_code=code).count(),
-            )
+
+        codes = [str(c).strip().upper() for c in (facility_codes or []) if c and str(c).strip()]
+        if not codes:
+            codes = [(bond_service.get_active_bond() or {}).get("code") or "AGM"]
+
+        for code in sorted(set(codes)):
+            if kind == "kits":
+                scoped_order_service.record_facility_kits_synced(
+                    facility_code=code,
+                    total_kits=InstallationKit.objects.filter(facility_code=code).count(),
+                )
+            else:
+                scoped_order_service.record_facility_orders_synced(
+                    facility_code=code,
+                    total_orders=InstallationOrder.objects.filter(facility_code=code).count(),
+                )
     except Exception as exc:  # never let bookkeeping break a sync
         logger.warning("Could not record facility %s sync metadata: %s", kind, exc)
 
@@ -151,10 +175,19 @@ class OrderSyncService:
     def __init__(self, client: Optional[ITMSWebClient] = None):
         self.client = client or get_web_client()
 
+    def _account_cache_key(self) -> str:
+        session_obj = getattr(getattr(self.client, "session_store", None), "session", None)
+        email_val = getattr(session_obj, "user_email", "")
+        curr_email = email_val.strip().lower() if isinstance(email_val, str) else ""
+        return curr_email or "global"
+
     def get_sync_status(self) -> Dict[str, Any]:
         """Returns metadata on when the last sync took place and active orders count."""
         global _LAST_SYNC_TIMESTAMP, _LAST_SYNC_RESULT
-        elapsed = time.time() - _LAST_SYNC_TIMESTAMP if _LAST_SYNC_TIMESTAMP > 0 else None
+        acc_key = self._account_cache_key()
+        last_ts = 0.0 if _LAST_SYNC_TIMESTAMP == 0.0 else _LAST_SYNC_BY_ACCOUNT.get(acc_key, _LAST_SYNC_TIMESTAMP)
+        last_res = _LAST_RESULT_BY_ACCOUNT.get(acc_key, _LAST_SYNC_RESULT)
+        elapsed = time.time() - last_ts if last_ts > 0 else None
         cooldown_remaining = max(0, int(SYNC_COOLDOWN_SECONDS - elapsed)) if (elapsed is not None and elapsed < SYNC_COOLDOWN_SECONDS) else 0
         session_obj = getattr(getattr(self.client, "session_store", None), "session", None)
         email_val = getattr(session_obj, "user_email", "")
@@ -165,13 +198,13 @@ class OrderSyncService:
         total_active_local = active_qs.count()
 
         return {
-            "last_sync_timestamp": _LAST_SYNC_TIMESTAMP,
-            "last_sync_datetime": timezone.datetime.fromtimestamp(_LAST_SYNC_TIMESTAMP, tz=timezone.get_current_timezone()) if _LAST_SYNC_TIMESTAMP > 0 else None,
+            "last_sync_timestamp": last_ts,
+            "last_sync_datetime": timezone.datetime.fromtimestamp(last_ts, tz=timezone.get_current_timezone()) if last_ts > 0 else None,
             "elapsed_seconds": int(elapsed) if elapsed is not None else None,
             "in_cooldown": (cooldown_remaining > 0),
             "cooldown_remaining_seconds": cooldown_remaining,
             "active_orders_count": total_active_local,
-            "last_result": _LAST_SYNC_RESULT,
+            "last_result": last_res,
         }
 
     def sync_active_orders(
@@ -191,9 +224,11 @@ class OrderSyncService:
         global _LAST_SYNC_TIMESTAMP, _LAST_SYNC_RESULT
 
         now = time.time()
-        elapsed = now - _LAST_SYNC_TIMESTAMP
+        acc_key = self._account_cache_key()
+        acc_last_ts = 0.0 if _LAST_SYNC_TIMESTAMP == 0.0 else _LAST_SYNC_BY_ACCOUNT.get(acc_key, 0.0)
+        elapsed = now - acc_last_ts
 
-        from core.services import config_service
+        from core.services import bond_service, config_service
         if not config_service.is_itms_enabled():
             return {
                 "success": False,
@@ -204,17 +239,17 @@ class OrderSyncService:
                 "updated": 0,
             }
 
-        # 1. Check Rate-Limiting / Cache Cooldown (unless forced or filtering)
-        if not force and not search_filter and _LAST_SYNC_TIMESTAMP > 0 and elapsed < SYNC_COOLDOWN_SECONDS:
+        # 1. Check Rate-Limiting / Cache Cooldown per account (unless forced or filtering)
+        if not force and not search_filter and acc_last_ts > 0 and elapsed < SYNC_COOLDOWN_SECONDS:
             remaining = int(SYNC_COOLDOWN_SECONDS - elapsed)
-            logger.info("OrderSyncService: Cooldown active (%ds remaining). Returning cached result.", remaining)
+            logger.info("OrderSyncService [%s]: Cooldown active (%ds remaining). Returning cached result.", acc_key, remaining)
             return {
                 "success": True,
                 "synced": False,
                 "from_cache": True,
                 "cooldown_remaining_seconds": remaining,
                 "message": f"Cached: Orders synced {int(elapsed)}s ago. Cooldown active ({remaining}s remaining).",
-                "result": _LAST_SYNC_RESULT,
+                "result": _LAST_RESULT_BY_ACCOUNT.get(acc_key, _LAST_SYNC_RESULT),
             }
 
         start_time = time.time()
@@ -253,6 +288,7 @@ class OrderSyncService:
         # 3. Synchronize active orders to database
         seen_order_numbers: Set[str] = set()
         parsed_orders: Dict[str, Dict[str, Any]] = {}
+        touched_facilities: Set[str] = set()
 
         now_dt = timezone.now()
         session_obj = getattr(getattr(self.client, "session_store", None), "session", None)
@@ -260,6 +296,9 @@ class OrderSyncService:
         uuid_val = getattr(session_obj, "user_uuid", "")
         curr_email = email_val.strip().lower() if isinstance(email_val, str) else ""
         curr_uuid = str(uuid_val) if isinstance(uuid_val, str) else ""
+        wh_lookup = bond_service.build_warehouse_code_lookup()
+        if curr_email:
+            touched_facilities.add(bond_service.resolve_facility_code(account_email=curr_email, lookup=wh_lookup))
 
         for o in all_active_orders:
             order_num = o.get("order_number", "").strip()
@@ -293,14 +332,26 @@ class OrderSyncService:
             else:
                 local_status = InstallationOrder.Status.PENDING
 
+            wh_name = o.get("warehouse", "")
+            wh_id = o.get("warehouse_id", "")
+            resolved_facility = bond_service.resolve_facility_code(
+                warehouse_name=wh_name,
+                warehouse_id=wh_id,
+                account_email=curr_email,
+                lookup=wh_lookup,
+            )
+            if resolved_facility:
+                touched_facilities.add(resolved_facility)
+
             defaults = {
                 "registration_number": canonical_reg,
                 "sales_order": o.get("sales_order", ""),
                 "service_type": o.get("service_type", ""),
                 "vin": o.get("vin", ""),
                 "old_registration_number": o.get("old_registration_number", ""),
-                "warehouse_name": o.get("warehouse", ""),
-                "warehouse_id": o.get("warehouse_id", ""),
+                "warehouse_name": wh_name,
+                "warehouse_id": wh_id,
+                "facility_code": resolved_facility,
                 "order_status": order_status,
                 "registration_status": o.get("registration_status", ""),
                 "installation_officer": o.get("officer", ""),
@@ -330,7 +381,7 @@ class OrderSyncService:
         orders_to_update = []
         update_fields = [
             "registration_number", "sales_order", "service_type", "vin", "old_registration_number",
-            "warehouse_name", "warehouse_id", "order_status", "registration_status",
+            "warehouse_name", "warehouse_id", "facility_code", "order_status", "registration_status",
             "installation_officer", "installation_date", "itms_order_uuid", "itms_action_url",
             "is_archived", "is_active_on_itms", "itms_stage", "status", "last_synced_at"
         ]
@@ -485,11 +536,11 @@ class OrderSyncService:
                 logger.warning("Error running reactive rematch for CONFLICT pairs: %s", rematch_err)
 
         if not search_filter:
-            _record_facility_sync("orders")
+            _record_facility_sync("orders", facility_codes=touched_facilities)
 
-        # Update in-memory cache
-        _LAST_SYNC_TIMESTAMP = time.time()
-        _LAST_SYNC_RESULT = {
+        # Update in-memory cache (per account + module global)
+        done_ts = time.time()
+        res_summary = {
             "total_active_seen": len(seen_order_numbers),
             "created": created_count,
             "updated": updated_count,
@@ -497,6 +548,10 @@ class OrderSyncService:
             "pages_fetched": max(1, page - 1) if page > max_pages else page,
             "duration_ms": duration_ms,
         }
+        _LAST_SYNC_TIMESTAMP = done_ts
+        _LAST_SYNC_RESULT = res_summary
+        _LAST_SYNC_BY_ACCOUNT[acc_key] = done_ts
+        _LAST_RESULT_BY_ACCOUNT[acc_key] = res_summary
 
         return {
             "success": True,
@@ -538,7 +593,9 @@ class OrderSyncService:
         """
         global _LAST_ARCHIVE_SYNC_TIMESTAMP
         now = time.time()
-        elapsed = now - _LAST_ARCHIVE_SYNC_TIMESTAMP
+        acc_key = self._account_cache_key()
+        acc_last_ts = 0.0 if _LAST_ARCHIVE_SYNC_TIMESTAMP == 0.0 else _LAST_ARCHIVE_SYNC_BY_ACCOUNT.get(acc_key, 0.0)
+        elapsed = now - acc_last_ts
 
         from core.services import config_service
         if not config_service.is_itms_enabled():
@@ -551,7 +608,7 @@ class OrderSyncService:
                 "updated": 0,
             }
 
-        if not force and _LAST_ARCHIVE_SYNC_TIMESTAMP > 0 and elapsed < SYNC_COOLDOWN_SECONDS:
+        if not force and acc_last_ts > 0 and elapsed < SYNC_COOLDOWN_SECONDS:
             remaining = int(SYNC_COOLDOWN_SECONDS - elapsed)
             return {
                 "success": True,
@@ -652,8 +709,10 @@ class OrderSyncService:
             time.sleep(0.3)
 
         sync_res = self.client.sync_orders_to_local_db(all_today_orders)
-        _LAST_ARCHIVE_SYNC_TIMESTAMP = time.time()
-        duration_ms = int((time.time() - start_time) * 1000)
+        done_arch_ts = time.time()
+        _LAST_ARCHIVE_SYNC_TIMESTAMP = done_arch_ts
+        _LAST_ARCHIVE_SYNC_BY_ACCOUNT[acc_key] = done_arch_ts
+        duration_ms = int((done_arch_ts - start_time) * 1000)
 
         officers: Dict[str, int] = {}
         for o in all_today_orders:
@@ -729,9 +788,11 @@ class OrderSyncService:
         """
         global _LAST_KIT_SYNC_TIMESTAMP
         now = time.time()
-        elapsed = now - _LAST_KIT_SYNC_TIMESTAMP
+        acc_key = self._account_cache_key()
+        acc_last_ts = 0.0 if _LAST_KIT_SYNC_TIMESTAMP == 0.0 else _LAST_KIT_SYNC_BY_ACCOUNT.get(acc_key, 0.0)
+        elapsed = now - acc_last_ts
 
-        from core.services import config_service
+        from core.services import bond_service, config_service
         if not config_service.is_itms_enabled():
             return {
                 "success": False,
@@ -742,7 +803,7 @@ class OrderSyncService:
                 "updated": 0,
             }
 
-        if not force and not plate_or_code and _LAST_KIT_SYNC_TIMESTAMP > 0 and elapsed < SYNC_COOLDOWN_SECONDS:
+        if not force and not plate_or_code and acc_last_ts > 0 and elapsed < SYNC_COOLDOWN_SECONDS:
             remaining = int(SYNC_COOLDOWN_SECONDS - elapsed)
             return {
                 "success": True,
@@ -782,10 +843,23 @@ class OrderSyncService:
             time.sleep(0.2)
 
         sync_res = self.client.sync_kits_to_local_db(all_kits)
-        _LAST_KIT_SYNC_TIMESTAMP = time.time()
+        done_kit_ts = time.time()
+        _LAST_KIT_SYNC_TIMESTAMP = done_kit_ts
+        _LAST_KIT_SYNC_BY_ACCOUNT[acc_key] = done_kit_ts
         if not plate_or_code:
-            _record_facility_sync("kits")
-        duration_ms = int((time.time() - start_time) * 1000)
+            wh_lookup = bond_service.build_warehouse_code_lookup()
+            kit_facs = {
+                bond_service.resolve_facility_code(
+                    warehouse_name=k.get("warehouse", ""),
+                    account_email="" if acc_key == "global" else acc_key,
+                    lookup=wh_lookup,
+                )
+                for k in all_kits
+            }
+            if acc_key != "global":
+                kit_facs.add(bond_service.resolve_facility_code(account_email=acc_key, lookup=wh_lookup))
+            _record_facility_sync("kits", facility_codes=kit_facs)
+        duration_ms = int((done_kit_ts - start_time) * 1000)
 
         return {
             "success": True,
@@ -1127,7 +1201,30 @@ class ShiftOrderSyncDaemon:
                 "message": "No scheduled sync tasks due on this heartbeat tick.",
             }
 
-        sync_svc = OrderSyncService()
+        def _build_sync_services() -> List[OrderSyncService]:
+            services: List[OrderSyncService] = []
+            try:
+                from core.models import OperatorITMSSession
+
+                seen_emails: Set[str] = set()
+                for sess in (
+                    OperatorITMSSession.objects.filter(is_authenticated=True)
+                    .exclude(itms_email="")
+                    .select_related("user")
+                    .order_by("-saved_at")
+                ):
+                    if not sess.user or not sess.is_cookie_valid():
+                        continue
+                    email_lower = sess.itms_email.strip().lower()
+                    if email_lower in seen_emails:
+                        continue
+                    seen_emails.add(email_lower)
+                    services.append(OrderSyncService(client=get_web_client(user=sess.user)))
+            except Exception as sess_exc:
+                logger.debug("Multi-account sync session enumeration note: %s", sess_exc)
+            return services or [OrderSyncService()]
+
+        sync_services = _build_sync_services()
         active_sfx = date_service.get_active_shift_suffix()
         today_sfx = date_service.format_date_suffix(timezone.localdate())
         target_suffixes: Set[str] = {s for s in (active_sfx, today_sfx) if s}
@@ -1137,6 +1234,7 @@ class ShiftOrderSyncDaemon:
             "success": True,
             "triggered_events": [],
             "tasks_executed": [],
+            "accounts_synced": len(sync_services),
         }
         if pending_triggers:
             cycle_summary["triggered_events"].append(f"manual_or_day_trigger:{','.join(sorted(pending_triggers))}")
@@ -1145,10 +1243,16 @@ class ShiftOrderSyncDaemon:
         if not self._known_order_suffixes:
             self._known_order_suffixes = self._collect_active_order_suffixes()
 
-        # 1. Active Orders Sync (10-min cadence)
+        # 1. Active Orders Sync (10-min cadence across all connected ITMS accounts)
         active_res: Dict[str, Any] = {}
         if orders_due:
-            active_res = sync_svc.sync_active_orders(force=True, max_pages=25)
+            total_created_all = 0
+            total_disappeared_all = 0
+            for svc in sync_services:
+                res_one = svc.sync_active_orders(force=True, max_pages=25)
+                active_res = res_one
+                total_created_all += int(res_one.get("created", 0) or 0)
+                total_disappeared_all += int(res_one.get("disappeared_from_active", 0) or res_one.get("disappeared_to_archive", 0) or 0)
             self._last_orders_sync_ts = time.time()
             cycle_summary["active"] = active_res
             cycle_summary["tasks_executed"].append("active_orders")
@@ -1157,8 +1261,8 @@ class ShiftOrderSyncDaemon:
             new_suffixes = current_suffixes - self._known_order_suffixes
             self._known_order_suffixes.update(current_suffixes)
 
-            created_orders = int(active_res.get("created", 0) or 0)
-            disappeared_orders = int(active_res.get("disappeared_to_archive", 0) or 0)
+            created_orders = total_created_all
+            disappeared_orders = total_disappeared_all
 
             if new_suffixes or created_orders > 0 or pending_triggers:
                 kits_due = True
@@ -1186,12 +1290,13 @@ class ShiftOrderSyncDaemon:
         # 2. Archive Sync (20-min cadence or triggered)
         archive_res: Dict[str, Any] = {}
         if archive_due:
-            for sfx in sorted(target_suffixes):
-                archive_res = sync_svc.sync_archive_today(
-                    target_date=sfx,
-                    force=True,
-                    max_pages=25,
-                )
+            for svc in sync_services:
+                for sfx in sorted(target_suffixes):
+                    archive_res = svc.sync_archive_today(
+                        target_date=sfx,
+                        force=True,
+                        max_pages=25,
+                    )
             self._last_archive_sync_ts = time.time()
             cycle_summary["archive"] = archive_res
             cycle_summary["tasks_executed"].append("archive_orders")
@@ -1199,7 +1304,8 @@ class ShiftOrderSyncDaemon:
         # 3. Installation Kits & Blocked Plates Resolution (3-hour cadence or triggered by new day's orders)
         kits_res: Dict[str, Any] = {}
         if kits_due:
-            kits_res = sync_svc.sync_installation_kits_scoped(max_pages=None, force=True)
+            for svc in sync_services:
+                kits_res = svc.sync_installation_kits_scoped(max_pages=None, force=True)
             for sfx in sorted(target_suffixes):
                 try:
                     prov_res = kit_provisioning_service.sync_and_provision_warehouse_kits(

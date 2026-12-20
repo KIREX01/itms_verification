@@ -6,6 +6,7 @@ import logging
 import math
 
 from django.conf import settings
+from django.db import models
 from django.db.models import Q
 from django.http import HttpRequest, JsonResponse
 from django.utils import timezone
@@ -60,6 +61,13 @@ def _api_orders_list_inner(request: HttpRequest) -> JsonResponse:
         )
     else:
         qs = InstallationOrder.objects.filter(is_archived=False)
+        from core.services import bond_service as _bond_service
+        _fac, _email, _explicit = _bond_service.resolve_request_facility_scope(request)
+        if _explicit:
+            if _email:
+                qs = qs.filter(Q(account_email__iexact=_email) | Q(account_email="", facility_code=_fac))
+            else:
+                qs = qs.filter(facility_code=_fac)
         if search:
             s = search.strip()
             s_clean = s.replace(" ", "").upper()
@@ -142,7 +150,8 @@ def _api_orders_list_inner(request: HttpRequest) -> JsonResponse:
 @require_itms_envelope
 def api_sync_orders(request: HttpRequest) -> JsonResponse:
     """Triggers background order sync from ITMS WebApp or seeds mock orders."""
-    started = pipeline_runner.start_pipeline("sync_orders")
+    uid = request.user.pk if (getattr(request, "user", None) and request.user.is_authenticated) else None
+    started = pipeline_runner.start_pipeline("sync_orders", user_id=uid)
     if not started:
         return JsonResponse({
             "success": False,

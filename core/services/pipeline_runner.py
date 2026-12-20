@@ -136,7 +136,12 @@ class PipelineRunner:
             if len(self._status["logs"]) > 150:
                 self._status["logs"] = self._status["logs"][-150:]
 
-    def start_pipeline(self, task_type: str = "full_pipeline", batch_id: Optional[str] = None) -> bool:
+    def start_pipeline(
+        self,
+        task_type: str = "full_pipeline",
+        batch_id: Optional[str] = None,
+        user_id: Optional[int] = None,
+    ) -> bool:
         """Starts a background pipeline task if not already running."""
         with self._lock:
             if self._status["running"]:
@@ -158,13 +163,18 @@ class PipelineRunner:
 
         self._thread = threading.Thread(
             target=self._run_worker,
-            args=(task_type, batch_id),
+            args=(task_type, batch_id, user_id),
             daemon=True,
         )
         self._thread.start()
         return True
 
-    def _run_worker(self, task_type: str, batch_id: Optional[str] = None):
+    def _run_worker(
+        self,
+        task_type: str,
+        batch_id: Optional[str] = None,
+        user_id: Optional[int] = None,
+    ):
         """Worker thread executing management commands."""
         def _handle_log_line(msg: str, level: str = "INFO"):
             self._append_log(msg, level)
@@ -215,8 +225,16 @@ class PipelineRunner:
 
                 self._append_log("Starting unified shift synchronization (active queue + shift archive)...", "SYNC")
                 try:
+                    from core.services.itms_web_client import get_web_client
                     from core.services.order_sync import OrderSyncService
-                    sync_svc = OrderSyncService()
+
+                    client = None
+                    if user_id:
+                        from django.contrib.auth import get_user_model
+                        target_user = get_user_model().objects.filter(pk=user_id).first()
+                        if target_user:
+                            client = get_web_client(user=target_user)
+                    sync_svc = OrderSyncService(client=client)
                     res = sync_svc.sync_shift_scoped(force=True)
                     self._append_log(res.get("message", "Shift synchronization complete."), "SUCCESS")
                 except Exception as sync_err:

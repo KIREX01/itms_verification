@@ -559,35 +559,15 @@ class _WarehouseHTMLParser(HTMLParser):
 
 def _derive_facility_code(name_clean: str, existing_codes: Iterable[str]) -> str:
     """Derives a concise facility code and avoids collision with existing codes."""
-    upper_name = name_clean.upper()
-    if "STORAGE" in upper_name:
-        code = "AGM_STORAGE"
-    elif "INSTALLATION" in upper_name or ("AGM" in upper_name and "STORAGE" not in upper_name) or "SPIRO" in upper_name:
-        code = "AGM"
-    elif "NAGURU" in upper_name:
-        code = "NAGURU"
-    elif "EAGLE" in upper_name or "HAOJUE" in upper_name:
-        code = "EAGLE"
-    elif "CFAO" in upper_name:
-        code = "CFAO"
-    elif "MOTOR CENTER" in upper_name:
-        code = "MOTOR_CENTER"
-    elif "MOWT" in upper_name:
-        code = "MOWT"
-    elif "YUVRAJ" in upper_name:
-        code = "YUVRAJ"
-    elif "KAWEMPE" in upper_name:
-        code = "KAWEMPE"
-    elif "MARKH" in upper_name:
-        code = "MARKH"
-    elif "MAYBACH" in upper_name:
-        code = "MAYBACH"
-    elif "BOND" in upper_name:
-        bm = re.search(r"BOND\s*([0-9A-Z]+)", upper_name)
-        code = f"BOND{bm.group(1)}" if bm else "BOND"
-    else:
-        words = [w for w in re.split(r"[^A-Za-z0-9]+", upper_name) if w]
-        code = "".join(w[0] for w in words)[:8] if words else upper_name[:6]
+    from core.services.bond_service import derive_facility_code_from_name
+
+    canonical = derive_facility_code_from_name(name_clean)
+    if canonical:
+        return canonical
+
+    upper_name = str(name_clean or "").strip().upper()
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", upper_name) if w]
+    code = "".join(w[0] for w in words)[:8] if words else upper_name[:6]
 
     original_code = code
     suffix = 2
@@ -1594,11 +1574,19 @@ class ITMSWebClient:
         from django.utils import timezone
         from django.db import models
         from core.models import InstallationOrder, VehicleInstallationPair, SubmissionAuditLog, EvidenceImage
+        from core.services import bond_service
         from core.vision import normalizer
 
         created_count = 0
         updated_count = 0
         verified_installed_count = 0
+        wh_lookup = bond_service.build_warehouse_code_lookup()
+
+        session_obj = getattr(self.session_store, "session", None)
+        email_val = getattr(session_obj, "user_email", "")
+        uuid_val = getattr(session_obj, "user_uuid", "")
+        curr_email = email_val.strip().lower() if isinstance(email_val, str) else ""
+        curr_uuid = str(uuid_val) if isinstance(uuid_val, str) else ""
 
         for o in orders:
             order_num = o.get("order_number", "").strip()
@@ -1641,14 +1629,24 @@ class ITMSWebClient:
                 else:
                     stage = "STAGE_UNKNOWN"
 
+            wh_name = o.get("warehouse", "")
+            wh_id = o.get("warehouse_id", "")
+            resolved_facility = bond_service.resolve_facility_code(
+                warehouse_name=wh_name,
+                warehouse_id=wh_id,
+                account_email=curr_email,
+                lookup=wh_lookup,
+            )
+
             defaults = {
                 "registration_number": canonical_reg,
                 "sales_order": o.get("sales_order", ""),
                 "service_type": o.get("service_type", ""),
                 "vin": o.get("vin", ""),
                 "old_registration_number": o.get("old_registration_number", ""),
-                "warehouse_name": o.get("warehouse", ""),
-                "warehouse_id": o.get("warehouse_id", ""),
+                "warehouse_name": wh_name,
+                "warehouse_id": wh_id,
+                "facility_code": resolved_facility,
                 "order_status": order_status,
                 "registration_status": o.get("registration_status", ""),
                 "installation_officer": o.get("officer", ""),
@@ -1662,11 +1660,6 @@ class ITMSWebClient:
                 "last_synced_at": timezone.now(),
             }
 
-            session_obj = getattr(self.session_store, "session", None)
-            email_val = getattr(session_obj, "user_email", "")
-            uuid_val = getattr(session_obj, "user_uuid", "")
-            curr_email = email_val.strip().lower() if isinstance(email_val, str) else ""
-            curr_uuid = str(uuid_val) if isinstance(uuid_val, str) else ""
             if curr_email:
                 defaults["account_email"] = curr_email
             if curr_uuid:
@@ -1958,18 +1951,9 @@ class ITMSWebClient:
                 continue
 
             wh_uuid = str(item.get("warehouse_uuid") or "").strip()
-            upper_name = raw_name.upper()
 
-            # Assign normalized code
-            if "STORAGE" in upper_name:
-                code = "AGM_STORAGE"
-            elif "INSTALLATION" in upper_name or ("AGM" in upper_name and "STORAGE" not in upper_name) or "SPIRO" in upper_name:
-                code = "AGM"
-            else:
-                code = _derive_facility_code(raw_name, existing_codes)
-
-            if code in existing_codes and code != "AGM":
-                code = _derive_facility_code(raw_name, existing_codes)
+            # Assign normalized code (specific bond/company check before generic INSTALLATION/STORAGE)
+            code = _derive_facility_code(raw_name, existing_codes)
             existing_codes.append(code)
 
             is_active = (code.upper() == current_active_code)
@@ -2604,6 +2588,12 @@ class ITMSWebClient:
         to_create: List[InstallationKit] = []
         to_update: List[InstallationKit] = []
 
+        from core.services import bond_service
+        wh_lookup = bond_service.build_warehouse_code_lookup()
+        session_obj = getattr(self.session_store, "session", None)
+        email_val = getattr(session_obj, "user_email", "")
+        curr_email = email_val.strip().lower() if isinstance(email_val, str) else ""
+
         for code, k in code_map.items():
             reg_num = k.get("registration_number", "")
             front_p = k.get("front_plate", "")
@@ -2616,6 +2606,11 @@ class ITMSWebClient:
             c_date = k.get("created_date", "")
             k_uuid = k.get("kit_uuid", "")
             d_url = k.get("detail_url", "")
+            fac_code = bond_service.resolve_facility_code(
+                warehouse_name=wh,
+                account_email=curr_email,
+                lookup=wh_lookup,
+            )
 
             obj = (
                 existing_kits_by_code.get(code)
@@ -2649,6 +2644,9 @@ class ITMSWebClient:
                 if wh and obj.warehouse != wh:
                     obj.warehouse = wh
                     changed = True
+                if fac_code and obj.facility_code != fac_code:
+                    obj.facility_code = fac_code
+                    changed = True
                 if st and obj.status != st:
                     obj.status = st
                     changed = True
@@ -2676,6 +2674,7 @@ class ITMSWebClient:
                         rear_tracker=rear_t,
                         gps_tracker=gps_t,
                         warehouse=wh,
+                        facility_code=fac_code,
                         status=st or "New",
                         created_date=c_date,
                         kit_uuid=k_uuid,
@@ -2693,7 +2692,7 @@ class ITMSWebClient:
                     [
                         "kit_code", "registration_number", "front_plate", "rear_plate",
                         "front_tracker", "rear_tracker", "gps_tracker",
-                        "warehouse", "status", "created_date", "kit_uuid",
+                        "warehouse", "facility_code", "status", "created_date", "kit_uuid",
                         "detail_url", "last_synced_at",
                     ],
                     batch_size=200,
@@ -3497,6 +3496,15 @@ class ITMSWebClient:
             defaults["account_email"] = curr_email
         if curr_uuid:
             defaults["account_uuid"] = curr_uuid
+
+        from core.services import bond_service
+        existing_order = InstallationOrder.objects.filter(order_number=order_num).only("facility_code").first()
+        existing_fac = existing_order.facility_code if (existing_order and existing_order.facility_code and existing_order.facility_code != "AGM") else ""
+        defaults["facility_code"] = bond_service.resolve_facility_code(
+            warehouse_name=order_info.get("warehouse", ""),
+            account_email=curr_email,
+            fallback_code=existing_fac,
+        )
 
         order_obj, created = InstallationOrder.objects.update_or_create(
             order_number=order_num,

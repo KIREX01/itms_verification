@@ -17,7 +17,7 @@ testable.
 import logging
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from django.db import transaction
 
@@ -25,6 +25,67 @@ from core.models import EvidenceImage, VehicleInstallationPair
 from core.services.camera_naming import extract_chronological_sort_key, parse_camera_filename
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_images_ownership(
+    images: Iterable[Optional[EvidenceImage]],
+    batch: Optional[Any] = None,
+) -> Tuple[str, Optional[Any], str]:
+    """
+    Resolves (facility_code, operator, account_email) from an IngestionBatch
+    or its EvidenceImage rows so pairs always inherit their batch's bond and
+    connected ITMS account rather than falling back to model default 'AGM'.
+    """
+    from core.services import bond_service
+
+    batch_cand = batch
+    if batch_cand is None:
+        for img in images:
+            if img is not None and getattr(img, "batch_id", None):
+                batch_cand = img.batch
+                if batch_cand is not None:
+                    break
+
+    operator = getattr(batch_cand, "operator", None) if batch_cand else None
+    account_email = str(getattr(batch_cand, "account_email", "") or "").strip()
+    facility_code = str(getattr(batch_cand, "facility_code", "") or "").strip().upper()
+
+    if operator is not None and not account_email:
+        try:
+            from core.models import OperatorITMSSession
+
+            sess = OperatorITMSSession.objects.filter(user=operator).first()
+            if sess and sess.itms_email and str(sess.itms_email).strip():
+                account_email = str(sess.itms_email).strip()
+            if not facility_code and sess and sess.active_bond_code:
+                facility_code = str(sess.active_bond_code).strip().upper()
+        except Exception:
+            pass
+        if not account_email and getattr(operator, "email", None):
+            account_email = str(operator.email).strip()
+
+    if not account_email:
+        try:
+            from core.services.itms_web_client import get_current_itms_account
+
+            account_email = str(get_current_itms_account() or "").strip()
+        except Exception:
+            account_email = ""
+
+    if not facility_code:
+        if operator is not None:
+            try:
+                from core.models import OperatorProfile
+
+                prof = OperatorProfile.objects.filter(user=operator).first()
+                if prof and prof.active_facility:
+                    facility_code = str(prof.active_facility).strip().upper()
+            except Exception:
+                pass
+        if not facility_code:
+            facility_code = bond_service.resolve_facility_code(account_email=account_email)
+
+    return (facility_code or "AGM", operator, account_email)
 
 
 @dataclass
@@ -67,23 +128,31 @@ def _resolve_group(
     fronts = [img for img in images if img.orientation == EvidenceImage.Orientation.FRONT]
     rears = [img for img in images if img.orientation == EvidenceImage.Orientation.REAR]
 
-    from core.services.itms_web_client import get_current_itms_account
     from core.matcher.order_matcher import match_pair_to_order
-    curr_acc = get_current_itms_account()
+    pair_facility, pair_operator, curr_acc = _resolve_images_ownership(images)
 
     # Strictly never reuse or overwrite historical SUBMITTED pairs with new unsubmitted evidence
-    pair = VehicleInstallationPair.objects.filter(
+    pair_qs = VehicleInstallationPair.objects.filter(
         registration_number_detected=plate,
     ).exclude(
         verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED
-    ).first()
+    )
+    if pair_facility:
+        pair_qs = pair_qs.filter(facility_code=pair_facility)
+    pair = pair_qs.first()
 
     if not pair:
         pair = VehicleInstallationPair.objects.create(
             registration_number_detected=plate,
             verification_status=VehicleInstallationPair.VerificationStatus.INCOMPLETE,
+            facility_code=pair_facility,
+            operator=pair_operator,
             account_email=curr_acc,
         )
+    if pair_facility and pair.facility_code != pair_facility:
+        pair.facility_code = pair_facility
+    if pair_operator and not pair.operator_id:
+        pair.operator = pair_operator
     if curr_acc and not pair.account_email:
         pair.account_email = curr_acc
 
@@ -462,14 +531,14 @@ def _align_and_pair_candidates(
             Q(front_image=f_img) | Q(rear_image=r_img) | Q(front_image=r_img) | Q(rear_image=f_img)
         ).exclude(verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED).delete()
 
-        batch_cand = (f_img.batch if f_img and f_img.batch else None) or (r_img.batch if r_img and r_img.batch else None)
-        pair_operator = batch_cand.operator if batch_cand else None
-        pair_email = (batch_cand.account_email or (pair_operator.email if pair_operator else "")) if batch_cand else ""
+        batch_cand = (f_img.batch if f_img and f_img.batch else None) or (r_img.batch if r_img and r_img.batch else None) or batch
+        pair_facility, pair_operator, pair_email = _resolve_images_ownership([f_img, r_img], batch=batch_cand)
 
         pair = VehicleInstallationPair.objects.create(
             registration_number_detected=canonical_plate,
             front_image=f_img,
             rear_image=r_img,
+            facility_code=pair_facility,
             operator=pair_operator,
             account_email=pair_email,
             is_complete=True,
@@ -516,7 +585,7 @@ def _associate_batch_sequences(
     excluded_status = {EvidenceImage.Status.SUBMITTED, EvidenceImage.Status.DUPLICATE_SKIPPED}
 
     # Fetch all eligible images ordered by composite chronological key (EXIF + Camera Sequential)
-    all_imgs = list(batch.images.exclude(status__in=excluded_status))
+    all_imgs = list(batch.images.select_related("batch").exclude(status__in=excluded_status))
     if not all_imgs:
         return paired_image_ids
 
@@ -668,12 +737,12 @@ def _associate_batch_sequences(
             Q(front_image=f_img) | Q(rear_image=f_img)
         ).exclude(verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED).delete()
 
-        surplus_op = batch.operator
-        surplus_email = batch.account_email or (surplus_op.email if surplus_op else "")
+        surplus_fac, surplus_op, surplus_email = _resolve_images_ownership([f_img], batch=batch)
         pair = VehicleInstallationPair.objects.create(
             registration_number_detected=clean_plate,
             front_image=f_img,
             rear_image=None,
+            facility_code=surplus_fac,
             operator=surplus_op,
             account_email=surplus_email,
             is_complete=False,
@@ -701,12 +770,12 @@ def _associate_batch_sequences(
             Q(front_image=r_img) | Q(rear_image=r_img)
         ).exclude(verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED).delete()
 
-        surplus_op = batch.operator
-        surplus_email = batch.account_email or (surplus_op.email if surplus_op else "")
+        surplus_fac, surplus_op, surplus_email = _resolve_images_ownership([r_img], batch=batch)
         pair = VehicleInstallationPair.objects.create(
             registration_number_detected=clean_plate,
             front_image=None,
             rear_image=r_img,
+            facility_code=surplus_fac,
             operator=surplus_op,
             account_email=surplus_email,
             is_complete=False,
@@ -854,6 +923,7 @@ def manually_link_pair(
     from core.matcher.order_matcher import match_pair_to_order
 
     plate = canonical_plate or rear_image.detected_plate or front_image.detected_plate or "MANUAL_LINK"
+    pair_facility, pair_operator, pair_email = _resolve_images_ownership([front_image, rear_image])
 
     if target_pair:
         pair = target_pair
@@ -862,8 +932,19 @@ def manually_link_pair(
     else:
         pair, _ = VehicleInstallationPair.objects.get_or_create(
             registration_number_detected=plate,
-            defaults={"verification_status": VehicleInstallationPair.VerificationStatus.CONFLICT},
+            facility_code=pair_facility,
+            defaults={
+                "verification_status": VehicleInstallationPair.VerificationStatus.CONFLICT,
+                "operator": pair_operator,
+                "account_email": pair_email,
+            },
         )
+    if pair_facility and pair.facility_code != pair_facility:
+        pair.facility_code = pair_facility
+    if pair_operator and not pair.operator_id:
+        pair.operator = pair_operator
+    if pair_email and not pair.account_email:
+        pair.account_email = pair_email
 
     # Clean up other incomplete pairs that previously held either image
     VehicleInstallationPair.objects.filter(is_complete=False).filter(
@@ -913,19 +994,29 @@ def run_association(batch_id: Optional[str] = None) -> AssociationSummary:
     summary = AssociationSummary()
     already_paired = set()
 
-    # Preload active orders cache once per association run (Phase 2.2: eliminates N+1 DB queries)
-    active_orders = get_active_orders_cache()
-    registry = _active_registry()
-    order_ids = [r[0] for r in registry] if registry else []
-    order_map = {o.id: o for o in InstallationOrder.objects.filter(id__in=order_ids)}
+    # Cache active orders per (account_email, facility_code) scope so multi-bond batches
+    # match against their own facility's pending orders without N+1 queries.
+    order_ctx_cache: Dict[Tuple[str, str], Tuple[List[Dict], List, Dict[int, InstallationOrder]]] = {}
+
+    def _get_scoped_order_context(acc_email: str, fac_code: str) -> Tuple[List[Dict], List, Dict[int, InstallationOrder]]:
+        key = ((acc_email or "").strip().lower(), (fac_code or "").strip().upper())
+        if key not in order_ctx_cache:
+            scoped_active = get_active_orders_cache(account_email=key[0] or None, facility_code=key[1] or None)
+            scoped_reg = _active_registry(account_email=key[0] or None, facility_code=key[1] or None)
+            o_ids = [r[0] for r in scoped_reg] if scoped_reg else []
+            scoped_map = {o.id: o for o in InstallationOrder.objects.filter(id__in=o_ids)} if o_ids else {}
+            order_ctx_cache[key] = (scoped_active, scoped_reg, scoped_map)
+        return order_ctx_cache[key]
 
     # Pass 1: U-Turn & Sequence Association across batches
     if batch_id:
-        batches = list(IngestionBatch.objects.filter(batch_id=batch_id))
+        batches = list(IngestionBatch.objects.select_related("operator").filter(batch_id=batch_id))
     else:
-        batches = list(IngestionBatch.objects.all())
+        batches = list(IngestionBatch.objects.select_related("operator").all())
 
     for batch in batches:
+        b_fac, _, b_acc = _resolve_images_ownership([], batch=batch)
+        active_orders, registry, order_map = _get_scoped_order_context(b_acc, b_fac)
         paired_in_batch = _associate_batch_sequences(
             batch, summary, active_orders=active_orders, registry=registry, order_map=order_map
         )
@@ -934,18 +1025,22 @@ def run_association(batch_id: Optional[str] = None) -> AssociationSummary:
     # Pass 2: Plate-driven grouping for remaining photos with detected plates
     excluded_status = {EvidenceImage.Status.SUBMITTED, EvidenceImage.Status.DUPLICATE_SKIPPED}
     qs = (
-        EvidenceImage.objects.exclude(status__in=excluded_status)
+        EvidenceImage.objects.select_related("batch", "batch__operator")
+        .exclude(status__in=excluded_status)
         .exclude(id__in=already_paired)
         .exclude(detected_plate="")
     )
     if batch_id:
         qs = qs.filter(batch__batch_id=batch_id)
 
-    groups: Dict[str, List[EvidenceImage]] = defaultdict(list)
+    groups: Dict[Tuple[str, str], List[EvidenceImage]] = defaultdict(list)
     for image in qs.order_by("ingested_at"):
-        groups[image.detected_plate].append(image)
+        img_fac, _, _ = _resolve_images_ownership([image])
+        groups[(image.detected_plate, img_fac)].append(image)
 
-    for plate, images in groups.items():
+    for (plate, _grp_fac), images in groups.items():
+        g_fac, _, g_acc = _resolve_images_ownership(images)
+        active_orders, registry, order_map = _get_scoped_order_context(g_acc, g_fac)
         pair = _resolve_group(
             plate, images, active_orders=active_orders, registry=registry, order_map=order_map
         )
@@ -973,7 +1068,11 @@ def run_association(batch_id: Optional[str] = None) -> AssociationSummary:
         summary.details.append(f"{plate}: {pair.verification_status} (images={len(images)})")
 
     # Pass 3: Residual unassociated photo sweep (ensures NO photo is left without a pair record)
-    residual_qs = EvidenceImage.objects.exclude(status__in=excluded_status).exclude(id__in=already_paired)
+    residual_qs = (
+        EvidenceImage.objects.select_related("batch", "batch__operator")
+        .exclude(status__in=excluded_status)
+        .exclude(id__in=already_paired)
+    )
     if batch_id:
         residual_qs = residual_qs.filter(batch__batch_id=batch_id)
 
@@ -987,14 +1086,14 @@ def run_association(batch_id: Optional[str] = None) -> AssociationSummary:
             missing_side = "REAR" if orient_tag == "FRONT" else "FRONT"
             plate_tag = res_img.detected_plate or f"UNPAIRED-{orient_tag}-{res_img.id.hex[:6].upper()}"
 
-            batch_cand = res_img.batch if res_img and res_img.batch else None
-            res_op = batch_cand.operator if batch_cand else None
-            res_email = (batch_cand.account_email or (res_op.email if res_op else "")) if batch_cand else ""
+            res_fac, res_op, res_email = _resolve_images_ownership([res_img])
+            active_orders, registry, order_map = _get_scoped_order_context(res_email, res_fac)
 
             new_pair = VehicleInstallationPair.objects.create(
                 registration_number_detected=plate_tag,
                 front_image=res_img if orient_tag == "FRONT" else None,
                 rear_image=res_img if orient_tag == "REAR" else None,
+                facility_code=res_fac,
                 operator=res_op,
                 account_email=res_email,
                 is_complete=False,

@@ -127,3 +127,33 @@ class PairDetailHardwareEnrichmentTest(TestCase):
         self.assertEqual(target["hardware"]["gps_tracker"], "8BAE470304CC")
         self.assertEqual(target["hardware"]["vin"], "LB5DJ3R23SZ835915")
 
+    def test_pairs_list_compact_mode_skips_heavy_fields_and_keeps_counts(self):
+        order = InstallationOrder.objects.create(
+            order_number="126990001",
+            registration_number="UMA 111AB",
+            service_type="First Time Registration",
+            vin="VIN1234567890",
+            account_email="ops@example.com",
+            facility_code="AGM",
+        )
+        pair = VehicleInstallationPair.objects.create(
+            order=order,
+            operator=self.user,
+            registration_number_detected="UMA 111AB",
+            verification_status=VehicleInstallationPair.VerificationStatus.PENDING_REVIEW,
+        )
+        request = self.factory.get("/api/pairs/?compact=1")
+        request.user = self.user
+        response = api_pairs_list(request)
+        self.assertEqual(response.status_code, 200)
+        data = json.loads(response.content.decode("utf-8"))
+        self.assertTrue(data.get("success"))
+        self.assertEqual(data["counts"]["all"], 1)
+        self.assertEqual(data["counts"]["review"], 1)
+        target = [p for p in data["pairs"] if p["id"] == pair.id][0]
+        self.assertNotIn("hardware", target)
+        self.assertNotIn("front_url", target)
+        self.assertEqual(target["order"]["order_number"], "126990001")
+        self.assertEqual(target["order"]["vin"], "VIN1234567890")
+
+

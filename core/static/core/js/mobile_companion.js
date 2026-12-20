@@ -276,7 +276,41 @@ async function getOutboxItem(id) {
     }
 }
 
-async function markOutboxItemSynced(id) {
+async function markOutboxItemSynced(id, serverMeta = null) {
+    if (!id) return false;
+    try {
+        const db = await openOutboxDB();
+        return new Promise((resolve) => {
+            const tx = db.transaction(STORE_NAME, "readwrite");
+            const store = tx.objectStore(STORE_NAME);
+            const getReq = store.get(id);
+            getReq.onsuccess = () => {
+                const existing = getReq.result;
+                if (!existing) {
+                    resolve(false);
+                    return;
+                }
+                existing.status = "synced";
+                existing.synced_at = new Date().toISOString();
+                if (serverMeta && typeof serverMeta === "object") {
+                    if (serverMeta.server_url) existing.server_url = serverMeta.server_url;
+                    if (serverMeta.image_id) existing.image_id = serverMeta.image_id;
+                    if (serverMeta.batch_id) existing.batch_id = serverMeta.batch_id;
+                }
+                store.put(existing);
+            };
+            getReq.onerror = () => resolve(false);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+        });
+    } catch (err) {
+        console.error("IndexedDB markSynced error:", err);
+        return false;
+    }
+}
+
+async function deleteOutboxItem(id) {
+    if (!id) return false;
     try {
         const db = await openOutboxDB();
         return new Promise((resolve) => {
@@ -284,9 +318,64 @@ async function markOutboxItemSynced(id) {
             const store = tx.objectStore(STORE_NAME);
             store.delete(id);
             tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
         });
     } catch (err) {
         console.error("IndexedDB delete error:", err);
+        return false;
+    }
+}
+
+async function clearOutboxItemsForSession({
+    uturnSessionId = null,
+    bikeClientId = null,
+    syncedOnly = false,
+    staleSyncedOlderThanMs = null,
+    activeUturnSessionId = null,
+    activeBikeId = null,
+} = {}) {
+    try {
+        const db = await openOutboxDB();
+        return new Promise((resolve) => {
+            const tx = db.transaction(STORE_NAME, "readwrite");
+            const store = tx.objectStore(STORE_NAME);
+            const req = store.getAll();
+            const now = Date.now();
+            req.onsuccess = () => {
+                const items = req.result || [];
+                items.forEach((item) => {
+                    if (!item || !item.id) return;
+                    if (syncedOnly && item.status !== "synced") return;
+
+                    let shouldDelete = false;
+                    if (uturnSessionId && item.uturn_session_id === uturnSessionId) {
+                        shouldDelete = true;
+                    } else if (bikeClientId && item.bike_client_id === bikeClientId) {
+                        shouldDelete = true;
+                    } else if (staleSyncedOlderThanMs && item.status === "synced") {
+                        const isActiveUturn = activeUturnSessionId && item.uturn_session_id === activeUturnSessionId;
+                        const isActiveBike = activeBikeId && item.bike_client_id === activeBikeId;
+                        if (!isActiveUturn && !isActiveBike) {
+                            const refIso = item.synced_at || item.captured_at;
+                            const refTs = refIso ? Date.parse(refIso) : 0;
+                            if (!refTs || (now - refTs) > staleSyncedOlderThanMs) {
+                                shouldDelete = true;
+                            }
+                        }
+                    }
+
+                    if (shouldDelete) {
+                        store.delete(item.id);
+                    }
+                });
+            };
+            req.onerror = () => resolve(false);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+        });
+    } catch (err) {
+        console.warn("IndexedDB session cleanup error:", err);
+        return false;
     }
 }
 
@@ -533,7 +622,23 @@ async function drainOutboxQueue() {
             if (resp.ok) {
                 const data = await resp.json();
                 if (data.success) {
-                    await markOutboxItemSynced(item.id);
+                    const rawVault = data.vault_file ? String(data.vault_file).replace(/\\/g, "/").replace(/^\/+/, "") : "";
+                    const serverUrl = rawVault ? (rawVault.startsWith("media/") ? `/${rawVault}` : `/media/${rawVault}`) : null;
+
+                    await markOutboxItemSynced(item.id, {
+                        server_url: serverUrl,
+                        image_id: data.image_id,
+                        batch_id: data.batch_id,
+                    });
+
+                    if (item.mode === "uturn" && serverUrl && Array.isArray(MobileState.uturn.recentTiles)) {
+                        const tile = MobileState.uturn.recentTiles.find(t => t.id === item.id);
+                        if (tile && tile.serverUrl !== serverUrl) {
+                            tile.serverUrl = serverUrl;
+                            saveUturnSessionState();
+                        }
+                    }
+
                     await refreshOutboxCount();
 
                     // Update live batch capacity bar
@@ -1998,16 +2103,29 @@ async function openPhotoInspector(orientation, url, customTitle, context = null)
 
     let activeSrc = url || "";
     const itemId = (context && context.id) || (typeof orientation === "object" && orientation ? orientation.id : null);
+    let fallbackServerUrl = (context && context.serverUrl) || "";
+    if (!fallbackServerUrl && itemId && Array.isArray(MobileState.uturn.recentTiles)) {
+        const matchedTile = MobileState.uturn.recentTiles.find(t => t.id === itemId);
+        if (matchedTile && matchedTile.serverUrl) {
+            fallbackServerUrl = matchedTile.serverUrl;
+        }
+    }
+
     if (itemId) {
         try {
             const outboxItem = await getOutboxItem(itemId);
             if (outboxItem && outboxItem.blob) {
                 activeSrc = URL.createObjectURL(outboxItem.blob);
                 MobileState.activeInspectorBlobUrl = activeSrc;
+            } else if (!activeSrc && ((outboxItem && outboxItem.server_url) || fallbackServerUrl)) {
+                activeSrc = (outboxItem && outboxItem.server_url) || fallbackServerUrl;
             }
         } catch (e) {
             console.warn("Could not load photo on-demand from IndexedDB:", e);
+            if (!activeSrc && fallbackServerUrl) activeSrc = fallbackServerUrl;
         }
+    } else if (!activeSrc && fallbackServerUrl) {
+        activeSrc = fallbackServerUrl;
     }
 
     if (img) img.src = activeSrc;
@@ -2277,6 +2395,17 @@ function advanceToNextBike() {
     if (!hasFront || !hasRear) {
         alert("Please capture both Front and Rear photos before advancing to the next motorcycle.");
         return;
+    }
+
+    const completedBikeId = MobileState.conveyor.bikeId;
+    if (MobileState.conveyor.frontUrl && MobileState.conveyor.frontUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(MobileState.conveyor.frontUrl);
+    }
+    if (MobileState.conveyor.rearUrl && MobileState.conveyor.rearUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(MobileState.conveyor.rearUrl);
+    }
+    if (completedBikeId) {
+        void clearOutboxItemsForSession({ bikeClientId: completedBikeId, syncedOnly: true });
     }
 
     // Advance sequence and re-initialize conveyor motorcycle state
@@ -2568,8 +2697,14 @@ function restoreUturnPreviewTiles(tiles) {
                     const tempUrl = URL.createObjectURL(item.blob);
                     img.src = tempUrl;
                     img.onload = () => { URL.revokeObjectURL(tempUrl); };
+                } else if ((item && item.server_url) || t.serverUrl) {
+                    img.src = (item && item.server_url) || t.serverUrl;
                 }
-            }).catch(() => {});
+            }).catch(() => {
+                if (t.serverUrl) img.src = t.serverUrl;
+            });
+        } else if (t.serverUrl) {
+            img.src = t.serverUrl;
         }
         tile.appendChild(img);
 
@@ -2771,15 +2906,9 @@ async function handleNativeUturnFileCaptured(inputElem) {
         const seqNum = replacing.seqNum;
         const itemId = replacing.id || `uturn_${Date.now()}_${orientation}_${seqNum}`;
 
-        // 1. Delete old pending item from Outbox (IndexedDB)
+        // 1. Delete old item from Outbox (IndexedDB)
         if (replacing.id) {
-            try {
-                const db = await openOutboxDB();
-                const tx = db.transaction(STORE_NAME, "readwrite");
-                await tx.objectStore(STORE_NAME).delete(replacing.id);
-            } catch (err) {
-                console.warn("Could not delete old outbox item:", err);
-            }
+            await deleteOutboxItem(replacing.id);
         }
 
         // 2. Prepare replacement outbox item
@@ -2971,13 +3100,7 @@ async function undoLastUturnSnap() {
     MobileState.uturn.totalPhotos = Math.max(0, MobileState.uturn.totalPhotos - 1);
 
     // Delete from IndexedDB
-    try {
-        const db = await openOutboxDB();
-        const tx = db.transaction(STORE_NAME, "readwrite");
-        tx.objectStore(STORE_NAME).delete(last.id);
-    } catch (err) {
-        console.warn("Failed to delete from IndexedDB:", err);
-    }
+    await deleteOutboxItem(last.id);
 
     // Also tell server to purge unsubmitted photo if it was already uploaded
     try {
@@ -3043,18 +3166,7 @@ async function abortUturnBatch() {
     // Clear local storage and IndexedDB outbox items for this session
     try {
         localStorage.removeItem("itms_uturn_session_state");
-        const db = await openOutboxDB();
-        const tx = db.transaction(STORE_NAME, "readwrite");
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.getAll();
-        req.onsuccess = () => {
-            const items = req.result || [];
-            items.forEach(item => {
-                if (item.uturn_session_id === sessionId) {
-                    store.delete(item.id);
-                }
-            });
-        };
+        await clearOutboxItemsForSession({ uturnSessionId: sessionId });
     } catch (e) {
         console.warn("Outbox cleanup error on abort:", e);
     }
@@ -3177,8 +3289,9 @@ async function finishUturnBatch() {
             throw new Error(data.error || "Server error sealing batch");
         }
 
-        // Successfully sealed on server! Clean up local session state & advance batch index
+        // Successfully sealed on server! Now delete this session's local images & state from IndexedDB
         localStorage.removeItem("itms_uturn_session_state");
+        await clearOutboxItemsForSession({ uturnSessionId: completedSessionId });
 
         MobileState.uturn.batchIndex += 1;
         MobileState.uturn.walkSessionId = generateUturnSessionId(MobileState.uturn.batchIndex);
@@ -3186,6 +3299,13 @@ async function finishUturnBatch() {
             localStorage.setItem("itms_uturn_batch_date", getTodayIsoKey());
             localStorage.setItem("itms_uturn_batch_index", String(MobileState.uturn.batchIndex));
         } catch (e) {}
+
+        // Also sweep any stale (>24h) already-synced photos from old completed sessions
+        void clearOutboxItemsForSession({
+            staleSyncedOlderThanMs: 24 * 60 * 60 * 1000,
+            activeUturnSessionId: MobileState.uturn.walkSessionId,
+            activeBikeId: MobileState.conveyor.bikeId,
+        });
 
         // Reset counters for next walk
         MobileState.uturn.rearCount = 0;
@@ -3303,7 +3423,13 @@ function initMobileCompanion() {
         console.error("Error in loadStockQueueFromStorage:", e);
     }
     try {
-        void loadUturnSessionFromStorage();
+        void loadUturnSessionFromStorage().then(() => {
+            void clearOutboxItemsForSession({
+                staleSyncedOlderThanMs: 24 * 60 * 60 * 1000,
+                activeUturnSessionId: MobileState.uturn.walkSessionId,
+                activeBikeId: MobileState.conveyor.bikeId,
+            });
+        });
     } catch (e) {
         console.error("Error in loadUturnSessionFromStorage:", e);
     }
@@ -3506,10 +3632,10 @@ async function loadMobilePendingOrdersList() {
 
 function clearSelectedMobileOrder() {
     if (window.MobileOrderState.frontPhotoId) {
-        markOutboxItemSynced(window.MobileOrderState.frontPhotoId).catch(() => {});
+        deleteOutboxItem(window.MobileOrderState.frontPhotoId).catch(() => {});
     }
     if (window.MobileOrderState.rearPhotoId) {
-        markOutboxItemSynced(window.MobileOrderState.rearPhotoId).catch(() => {});
+        deleteOutboxItem(window.MobileOrderState.rearPhotoId).catch(() => {});
     }
     window.MobileOrderState.currentOrder = null;
     window.MobileOrderState.frontPhotoId = null;
@@ -3801,12 +3927,12 @@ async function onMobileOrderPhotoPicked(angle, input) {
         // Track only lightweight ID in memory
         if (angle === "front") {
             if (window.MobileOrderState.frontPhotoId) {
-                markOutboxItemSynced(window.MobileOrderState.frontPhotoId).catch(() => {});
+                deleteOutboxItem(window.MobileOrderState.frontPhotoId).catch(() => {});
             }
             window.MobileOrderState.frontPhotoId = photoId;
         } else {
             if (window.MobileOrderState.rearPhotoId) {
-                markOutboxItemSynced(window.MobileOrderState.rearPhotoId).catch(() => {});
+                deleteOutboxItem(window.MobileOrderState.rearPhotoId).catch(() => {});
             }
             window.MobileOrderState.rearPhotoId = photoId;
         }
@@ -3947,11 +4073,11 @@ async function submitMobileOrderInstall() {
 
         // Clean up draft photos from IndexedDB
         if (sess.frontPhotoId) {
-            await markOutboxItemSynced(sess.frontPhotoId);
+            await deleteOutboxItem(sess.frontPhotoId);
             sess.frontPhotoId = null;
         }
         if (sess.rearPhotoId) {
-            await markOutboxItemSynced(sess.rearPhotoId);
+            await deleteOutboxItem(sess.rearPhotoId);
             sess.rearPhotoId = null;
         }
 

@@ -30,11 +30,9 @@ logger = logging.getLogger(__name__)
 
 
 def _get_client_ip(request: HttpRequest) -> str:
-    """Helper to extract real client IP address."""
-    x_forwarded_for = request.META.get("HTTP_X_FORWARDED_FOR")
-    if x_forwarded_for:
-        return x_forwarded_for.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR", "127.0.0.1")
+    """Helper to extract real client IP address (trusted-proxy aware)."""
+    from core.services.security_envelope import extract_client_ip
+    return extract_client_ip(request)
 
 
 @require_GET
@@ -52,7 +50,7 @@ def mobile_companion_view(request: HttpRequest) -> HttpResponse:
     elif view_override == "mobile":
         request.session["preferred_view"] = "mobile"
 
-    batch = vault_service.get_or_create_mobile_batch()
+    batch = vault_service.get_or_create_mobile_batch(user=request.user)
     is_mobile = device_service.is_mobile_device(request)
     device_type = device_service.get_client_device_type(request)
 
@@ -67,6 +65,7 @@ def mobile_companion_view(request: HttpRequest) -> HttpResponse:
     uturn_qs = IngestionBatch.objects.filter(
         created_at__date=active_shift_d,
         source_type=IngestionBatch.SourceType.MOBILE,
+        operator=request.user,
     ).filter(Q(source_label__icontains="Walk Batch") | Q(source_label__icontains="U-Turn"))
     today_uturn_batch_index = uturn_qs.count() + 1
 
@@ -119,7 +118,8 @@ def api_mobile_ping(request: HttpRequest) -> JsonResponse:
                 "server_time": timezone.now().isoformat(),
             }, status=429)
 
-    batch = vault_service.get_or_create_mobile_batch()
+    ping_user = request.user if (request.user and getattr(request.user, "is_authenticated", False)) else None
+    batch = vault_service.get_or_create_mobile_batch(user=ping_user)
     max_photos = getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)
 
     from core.services import date_service
@@ -129,6 +129,8 @@ def api_mobile_ping(request: HttpRequest) -> JsonResponse:
         created_at__date=active_shift_d,
         source_type=IngestionBatch.SourceType.MOBILE,
     ).filter(Q(source_label__icontains="Walk Batch") | Q(source_label__icontains="U-Turn"))
+    if ping_user:
+        uturn_qs = uturn_qs.filter(operator=ping_user)
     today_uturn_batch_index = uturn_qs.count() + 1
 
     return JsonResponse({
@@ -215,7 +217,7 @@ def api_mobile_status(request: HttpRequest) -> JsonResponse:
     if not (request.user and getattr(request.user, "is_authenticated", False)):
         return JsonResponse({"success": False, "error": "Authentication required.", "code": "AUTHENTICATION_REQUIRED"}, status=401)
 
-    batch = vault_service.get_or_create_mobile_batch()
+    batch = vault_service.get_or_create_mobile_batch(user=request.user)
     front_count = batch.images.filter(orientation=EvidenceImage.Orientation.FRONT).count()
     rear_count = batch.images.filter(orientation=EvidenceImage.Orientation.REAR).count()
 
@@ -313,11 +315,13 @@ def api_mobile_upload(request: HttpRequest) -> JsonResponse:
             uturn_session_id=uturn_session_id,
             batch_index=int(uturn_batch_index) if uturn_batch_index.isdigit() else None,
             source_label=batch_label or f"Walk Batch #{uturn_batch_index or '1'}",
+            user=request.user,
         )
     else:
         batch = vault_service.get_or_create_mobile_batch(
             source_label=batch_label,
             bike_client_id=bike_client_id,
+            user=request.user,
         )
 
     # Ingest the uploaded photo into the Evidence Vault
@@ -472,7 +476,7 @@ def api_mobile_new_batch(request: HttpRequest) -> JsonResponse:
         return JsonResponse({"success": False, "error": "Authentication required.", "code": "AUTHENTICATION_REQUIRED"}, status=401)
 
     source_label = request.POST.get("source_label", "").strip()
-    new_batch = vault_service.get_or_create_mobile_batch(source_label=source_label, force_new=True)
+    new_batch = vault_service.get_or_create_mobile_batch(source_label=source_label, force_new=True, user=request.user)
     max_photos = getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)
 
     return JsonResponse({

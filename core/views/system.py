@@ -872,6 +872,21 @@ if ($res -eq [System.Windows.Forms.DialogResult]::OK) {
         })
 
 
+def _x_accel_path(target: Path, vault_root: Path, media_root: Path) -> str:
+    """With CLOSE_MEDIA_X_ACCEL=1 (server, nginx-close.conf has the internal locations), the internal
+    nginx path for a checked file; "" means Django streams it itself."""
+    from urllib.parse import quote
+    if os.environ.get("CLOSE_MEDIA_X_ACCEL", "") != "1":
+        return ""
+    for prefix, root in (("/_close_vault/", vault_root), ("/_close_media/", media_root)):
+        try:
+            rel = target.relative_to(root)
+        except ValueError:
+            continue
+        return prefix + quote(str(rel).replace("\\", "/"))
+    return ""
+
+
 def serve_media(request: HttpRequest, path: str) -> HttpResponse:
     """
     Dynamically serves photographic evidence and crops with strict path traversal protection.
@@ -939,7 +954,13 @@ def serve_media(request: HttpRequest, path: str) -> HttpResponse:
                     not_modified["ETag"] = etag
                     not_modified["Cache-Control"] = "private, max-age=86400"
                     return not_modified
-                response = FileResponse(resolved_target.open("rb"), content_type=mime or "image/jpeg")
+                accel = _x_accel_path(resolved_target, vault_root, media_root)
+                if accel:
+                    # nginx sends the file (CLOSE_MEDIA_X_ACCEL=1): the request thread is free at once.
+                    response = HttpResponse(content_type=mime or "image/jpeg")
+                    response["X-Accel-Redirect"] = accel
+                else:
+                    response = FileResponse(resolved_target.open("rb"), content_type=mime or "image/jpeg")
                 response["ETag"] = etag
                 # Private: evidence photos are per-user and must never sit in shared caches.
                 response["Cache-Control"] = "private, max-age=86400"

@@ -16,21 +16,22 @@ from core.services.device_session_service import session_manager
 from core.services.photo_quality_service import assess_photo_quality
 
 
-def _create_test_image_bytes(color=(255, 0, 0), text="TEST") -> bytes:
-    img = Image.new("RGB", (200, 150), color=color)
+def _create_test_image_bytes(color=(255, 0, 0), text="TEST", size=(150, 200)) -> bytes:
+    img = Image.new("RGB", size, color=color)
     buf = io.BytesIO()
     img.save(buf, format="JPEG")
     return buf.getvalue()
 
 
-def _create_sharp_test_image_bytes() -> bytes:
+def _create_sharp_test_image_bytes(size=(150, 200)) -> bytes:
     """Creates a high-contrast pattern image with sharp edges for focus testing."""
-    img = Image.new("RGB", (200, 150), color=(255, 255, 255))
+    w, h = size
+    img = Image.new("RGB", (w, h), color=(255, 255, 255))
     draw = ImageDraw.Draw(img)
-    for x in range(0, 200, 10):
-        draw.line([(x, 0), (x, 150)], fill=(0, 0, 0), width=2)
-    for y in range(0, 150, 10):
-        draw.line([(0, y), (200, y)], fill=(0, 0, 0), width=2)
+    for x in range(0, w, 10):
+        draw.line([(x, 0), (x, h)], fill=(0, 0, 0), width=2)
+    for y in range(0, h, 10):
+        draw.line([(0, y), (w, y)], fill=(0, 0, 0), width=2)
     buf = io.BytesIO()
     img.save(buf, format="JPEG")
     return buf.getvalue()
@@ -240,6 +241,49 @@ class TestMobileCompanion:
 
         batch = vault_service.get_or_create_mobile_batch()
         assert batch.images.filter(orientation="REAR").count() >= 2
+
+    def test_off_conveyor_rejects_landscape_photo_and_allows_exif_portrait(self):
+        """Ensures off-conveyor uploads block landscape frames while honoring EXIF vertical orientation."""
+        upload_url = reverse("core:api_mobile_upload")
+
+        # 1. Explicit landscape photo (width > height, no EXIF rotation) -> rejected with 400
+        landscape_file = io.BytesIO(_create_test_image_bytes(color=(12, 34, 56), size=(240, 160)))
+        landscape_file.name = "uturn_rear_landscape.jpg"
+        resp = self.client.post(upload_url, {
+            "photo": landscape_file,
+            "mode": "uturn",
+            "orientation": "REAR",
+            "sequence_number": "1",
+            "uturn_session_id": "walk-portrait-check",
+        })
+        assert resp.status_code == 400
+        payload = resp.json()
+        assert payload["success"] is False
+        assert payload["code"] == "LANDSCAPE_NOT_ALLOWED"
+
+        # 2. Sensor landscape pixels (240x160) with EXIF Orientation=6 (90° CW => 160x240 portrait) -> accepted & transposed
+        raw_img = Image.new("RGB", (240, 160), color=(44, 88, 120))
+        exif = raw_img.getexif()
+        exif[0x0112] = 6
+        exif_buf = io.BytesIO()
+        raw_img.save(exif_buf, format="JPEG", exif=exif.tobytes())
+        exif_buf.seek(0)
+        exif_buf.name = "uturn_rear_exif_portrait.jpg"
+
+        resp_exif = self.client.post(upload_url, {
+            "photo": exif_buf,
+            "mode": "uturn",
+            "orientation": "REAR",
+            "sequence_number": "1",
+            "uturn_session_id": "walk-portrait-check",
+        })
+        assert resp_exif.status_code == 200
+        img_record = EvidenceImage.objects.get(id=resp_exif.json()["image_id"])
+        from pathlib import Path
+        from django.conf import settings
+        vault_path = Path(settings.MEDIA_ROOT) / img_record.vault_file
+        with Image.open(vault_path) as stored:
+            assert stored.height > stored.width
 
     def test_uturn_pairing_aligns_turnaround_without_shutter_index_confusion(self):
         """

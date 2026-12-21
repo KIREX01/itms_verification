@@ -671,6 +671,22 @@ async function drainOutboxQueue() {
                         showQualityWarning(data.quality_report, item.orientation);
                     }
                 }
+            } else if (resp.status === 400) {
+                let errData = null;
+                try {
+                    errData = await resp.json();
+                } catch (_) {}
+
+                if (errData && errData.code === "LANDSCAPE_NOT_ALLOWED") {
+                    await deleteOutboxItem(item.id);
+                    await refreshOutboxCount();
+                    showMobileToast(
+                        errData.error || "Hold your phone upright (vertical/portrait). Landscape photos cannot be uploaded in Off-Conveyor mode.",
+                        true
+                    );
+                    continue;
+                }
+                break;
             } else {
                 // Stop drain on server error to avoid rapid retries
                 break;
@@ -1833,59 +1849,135 @@ function triggerNativeCapture(orientation) {
 }
 
 /**
- * Compresses and downsamples high-resolution mobile camera photos before upload.
- * Reduces 12MP-48MP images (10MB-20MB) to crisp Full HD ~1920px (~350KB-500KB)
- * preserving 100% OCR sharpness while preventing server OOM-kills and eliminating cellular network lag.
+ * Decodes an image file with EXIF orientation applied ("from-image") so
+ * width and height reflect the true upright display dimensions.
  */
-async function compressImageForUpload(file, maxDimension = 1920, quality = 0.85) {
+async function decodeUprightImageSource(file) {
     if (!file || !file.type || !file.type.startsWith("image/")) {
-        return file;
+        return null;
     }
-    if (file.size < 450 * 1024) {
-        return file;
+
+    if (typeof createImageBitmap === "function") {
+        try {
+            const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+            if (bitmap && bitmap.width > 0 && bitmap.height > 0) {
+                return {
+                    source: bitmap,
+                    width: bitmap.width,
+                    height: bitmap.height,
+                    cleanup: () => {
+                        try { bitmap.close(); } catch (_) {}
+                    },
+                };
+            }
+            if (bitmap) {
+                try { bitmap.close(); } catch (_) {}
+            }
+        } catch (err) {
+            console.debug("createImageBitmap(from-image) fallback to Image+FileReader:", err);
+        }
     }
+
     return new Promise((resolve) => {
         const img = new Image();
         const reader = new FileReader();
         reader.onload = (e) => {
             img.onload = () => {
-                let w = img.width;
-                let h = img.height;
-                if (w > maxDimension || h > maxDimension) {
-                    if (w > h) {
-                        h = Math.round((h * maxDimension) / w);
-                        w = maxDimension;
-                    } else {
-                        w = Math.round((w * maxDimension) / h);
-                        h = maxDimension;
-                    }
+                const w = img.naturalWidth || img.width;
+                const h = img.naturalHeight || img.height;
+                if (w > 0 && h > 0) {
+                    resolve({
+                        source: img,
+                        width: w,
+                        height: h,
+                        cleanup: () => {},
+                    });
+                } else {
+                    resolve(null);
                 }
-                const canvas = document.createElement("canvas");
-                canvas.width = w;
-                canvas.height = h;
-                const ctx = canvas.getContext("2d");
-                ctx.drawImage(img, 0, 0, w, h);
-                canvas.toBlob(
-                    (blob) => {
-                        if (blob && blob.size < file.size) {
-                            const compressed = new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), {
-                                type: "image/jpeg",
-                                lastModified: file.lastModified || Date.now(),
-                            });
-                            resolve(compressed);
-                        } else {
-                            resolve(file);
-                        }
-                    },
-                    "image/jpeg",
-                    quality
-                );
             };
-            img.onerror = () => resolve(file);
+            img.onerror = () => resolve(null);
             img.src = e.target.result;
         };
-        reader.onerror = () => resolve(file);
+        reader.onerror = () => resolve(null);
         reader.readAsDataURL(file);
+    });
+}
+
+async function getUprightImageDimensions(file) {
+    const decoded = await decodeUprightImageSource(file);
+    if (!decoded) return null;
+    try {
+        return { width: decoded.width, height: decoded.height };
+    } finally {
+        decoded.cleanup();
+    }
+}
+
+/**
+ * Compresses and downsamples high-resolution mobile camera photos before upload.
+ * Reduces 12MP-48MP images (10MB-20MB) to crisp Full HD ~1920px (~350KB-500KB)
+ * preserving 100% OCR sharpness while preventing server OOM-kills and eliminating cellular network lag.
+ * When options.normalizeOrientation is true, bakes EXIF orientation onto canvas even for small JPEGs.
+ */
+async function compressImageForUpload(file, maxDimension = 1920, quality = 0.85, options = {}) {
+    if (!file || !file.type || !file.type.startsWith("image/")) {
+        return file;
+    }
+    const normalizeOrientation = Boolean(options && options.normalizeOrientation);
+    if (!normalizeOrientation && file.size < 450 * 1024) {
+        return file;
+    }
+
+    const decoded = await decodeUprightImageSource(file);
+    if (!decoded) {
+        return file;
+    }
+
+    let w = decoded.width;
+    let h = decoded.height;
+    if (w > maxDimension || h > maxDimension) {
+        if (w > h) {
+            h = Math.round((h * maxDimension) / w);
+            w = maxDimension;
+        } else {
+            w = Math.round((w * maxDimension) / h);
+            h = maxDimension;
+        }
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+        decoded.cleanup();
+        return file;
+    }
+
+    try {
+        ctx.drawImage(decoded.source, 0, 0, w, h);
+    } finally {
+        decoded.cleanup();
+    }
+
+    const targetName = `${(file.name || "photo").replace(/\.[^.]+$/, "")}.jpg`;
+    return new Promise((resolve) => {
+        canvas.toBlob(
+            (blob) => {
+                if (blob && (normalizeOrientation || blob.size < file.size)) {
+                    const compressed = new File([blob], targetName, {
+                        type: "image/jpeg",
+                        lastModified: file.lastModified || Date.now(),
+                    });
+                    resolve(compressed);
+                } else {
+                    resolve(file);
+                }
+            },
+            "image/jpeg",
+            quality
+        );
     });
 }
 
@@ -2893,7 +2985,16 @@ async function handleNativeUturnFileCaptured(inputElem) {
     if (!inputElem.files || inputElem.files.length === 0) return;
 
     const rawFile = inputElem.files[0];
-    const file = await compressImageForUpload(rawFile);
+    const dims = await getUprightImageDimensions(rawFile);
+    if (dims && dims.width > dims.height) {
+        inputElem.value = "";
+        MobileState.uturn.replacingTile = null;
+        if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+        showMobileToast("Hold your phone upright (vertical/portrait). Landscape photos cannot be uploaded in Off-Conveyor mode.", true);
+        return;
+    }
+
+    const file = await compressImageForUpload(rawFile, 1920, 0.85, { normalizeOrientation: true });
     const replacing = MobileState.uturn.replacingTile;
     MobileState.uturn.replacingTile = null; // Clear flag immediately
 

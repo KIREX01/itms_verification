@@ -7,6 +7,7 @@ Provides:
 - Network discovery API for QR code and local IP address sharing
 - Mobile photo ingestion endpoint supporting both On-Conveyor and Off-Conveyor workflows
 """
+import io
 import json
 import logging
 import socket
@@ -28,6 +29,26 @@ from core.services.photo_quality_service import assess_photo_quality
 from core.version import __version__
 
 logger = logging.getLogger(__name__)
+
+
+def _validate_vertical_uturn_photo(photo_bytes: bytes) -> str:
+    """Rejects landscape (width > height after EXIF orientation) photos for off-conveyor uploads."""
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(io.BytesIO(photo_bytes)) as raw_img:
+            transposed = ImageOps.exif_transpose(raw_img)
+            img = transposed if transposed is not None else raw_img
+            width, height = img.size
+            if transposed is not None and transposed is not raw_img:
+                transposed.close()
+    except Exception:
+        return ""
+    if width > height:
+        return (
+            "Off-conveyor photos must be vertical (portrait mode). "
+            "Please hold the phone upright and retake the photo."
+        )
+    return ""
 
 
 def _get_client_ip(request: HttpRequest) -> str:
@@ -429,6 +450,14 @@ def api_mobile_upload(request: HttpRequest) -> JsonResponse:
     # Read photo bytes to assess photo focus, blur, and exposure
     photo_bytes = photo_file.read()
     photo_file.seek(0)
+    if mode == "uturn":
+        landscape_error = _validate_vertical_uturn_photo(photo_bytes)
+        if landscape_error:
+            return JsonResponse({
+                "success": False,
+                "error": landscape_error,
+                "code": "LANDSCAPE_NOT_ALLOWED",
+            }, status=400)
     quality_report = assess_photo_quality(photo_bytes)
 
     # Mode-aware batching:

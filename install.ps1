@@ -253,19 +253,55 @@ $bootstrapPy = Join-Path $InstallDir "scripts\bootstrap.py"
 & $venvPy $bootstrapPy
 
 # ------------------------------------------------------------------
-# 5b. Enroll with the central server (token from the gated install link)
+# 5b. Enroll with the central server (required for edge installations)
 # ------------------------------------------------------------------
+$script:IsEnrolled = $false
 if (-not (Get-Variable -Name EnrollmentToken -ErrorAction SilentlyContinue)) { $EnrollmentToken = $env:CLOSE_ENROLL_TOKEN }
 if (-not (Get-Variable -Name ControlPlaneUrl -ErrorAction SilentlyContinue) -or -not $ControlPlaneUrl) {
     $ControlPlaneUrl = if ($env:CLOSE_CENTRAL_URL) { $env:CLOSE_CENTRAL_URL } else { "https://close.kirex.online" }
 }
-if ($EnrollmentToken) {
-    Write-Host ""
-    Write-Host "[>] Enrolling this computer with $ControlPlaneUrl ..." -ForegroundColor Cyan
-    & $venvPy (Join-Path $InstallDir "itms_cli.py") enroll $ControlPlaneUrl $EnrollmentToken
-    if ($LASTEXITCODE -ne 0) { Write-Warning "Enrollment did not complete. Run later: itms enroll $ControlPlaneUrl <code>" }
-} else {
-    Write-Host "[i] This install is locked until it is enrolled: itms enroll https://close.kirex.online <code>" -ForegroundColor Yellow
+
+$lockCheckPy = "import os, sys, django; sys.path.insert(0, r'$InstallDir'); os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'itms_project.settings'); django.setup(); from governance.services import install_guard; sys.exit(0 if not install_guard.is_locked() else 2)"
+& $venvPy -c $lockCheckPy *> $null
+if ($LASTEXITCODE -eq 0) {
+    $script:IsEnrolled = $true
+}
+
+if (-not $script:IsEnrolled) {
+    if (-not $EnrollmentToken) {
+        Write-Host ""
+        Write-Host "====================================================================" -ForegroundColor Yellow
+        Write-Host "  [!] ENROLLMENT CODE REQUIRED TO ACTIVATE CLOSE COPILOT" -ForegroundColor Yellow
+        Write-Host "====================================================================" -ForegroundColor Yellow
+        Write-Host "  This workstation must be authorized by the central server before use." -ForegroundColor Gray
+        Write-Host "  Ask your administrator for an Install Code from $ControlPlaneUrl" -ForegroundColor Gray
+        Write-Host ""
+        if ([Environment]::UserInteractive -and ($Host.Name -notmatch "ServerRemoteHost")) {
+            try {
+                $entered = Read-Host "  Enter Install Code (or press Enter to finish locked)"
+                if ($entered) { $EnrollmentToken = $entered.Trim() }
+            } catch {}
+        }
+    }
+
+    if ($EnrollmentToken) {
+        Write-Host ""
+        Write-Host "[>] Enrolling this computer with $ControlPlaneUrl ..." -ForegroundColor Cyan
+        & $venvPy (Join-Path $InstallDir "itms_cli.py") enroll $ControlPlaneUrl $EnrollmentToken
+        $enrollCode = $LASTEXITCODE
+        if ($enrollCode -eq 0) {
+            & $venvPy -c $lockCheckPy *> $null
+            if ($LASTEXITCODE -eq 0) {
+                $script:IsEnrolled = $true
+            }
+        } else {
+            Write-Warning "Enrollment did not complete (exit $enrollCode). Run later: itms enroll $ControlPlaneUrl <code>"
+        }
+    }
+}
+
+if (-not $script:IsEnrolled) {
+    Write-Host "[!] This install is LOCKED until enrolled: itms enroll $ControlPlaneUrl <code>" -ForegroundColor Red
 }
 
 # ------------------------------------------------------------------
@@ -360,39 +396,52 @@ try {
     Write-Warning "Could not register global command: $_"
 }
 
-# ------------------------------------------------------------------
-# 6c. Register 24/7 Background Windows Service (survives sleep & logout)
-# ------------------------------------------------------------------
-$serviceBat = Join-Path $InstallDir "install_service.bat"
-if (Test-Path $serviceBat) {
-    Write-Host "[>] Installing 24/7 background Windows Service (survives sleep & logout)..." -ForegroundColor Cyan
-    try {
-        Start-Process -FilePath "cmd.exe" -ArgumentList "/c `"$serviceBat`" /nopause" -Verb RunAs -Wait
-        Write-Host "    [+] Windows Service registered successfully." -ForegroundColor Green
-    } catch {
-        Write-Warning "Could not register service with Administrator rights: $_"
+if ($script:IsEnrolled) {
+    # ------------------------------------------------------------------
+    # 6c. Register 24/7 Background Windows Service (survives sleep & logout)
+    # ------------------------------------------------------------------
+    $serviceBat = Join-Path $InstallDir "install_service.bat"
+    if (Test-Path $serviceBat) {
+        Write-Host "[>] Installing 24/7 background Windows Service (survives sleep & logout)..." -ForegroundColor Cyan
+        try {
+            Start-Process -FilePath "cmd.exe" -ArgumentList "/c `"$serviceBat`" /nopause" -Verb RunAs -Wait
+            Write-Host "    [+] Windows Service registered successfully." -ForegroundColor Green
+        } catch {
+            Write-Warning "Could not register service with Administrator rights: $_"
+        }
     }
-}
 
-Write-Host ""
-Write-Host "====================================================================" -ForegroundColor Green
-Write-Host "   [+] CLOSE COPILOT READY FOR USE!" -ForegroundColor Green
-Write-Host "====================================================================" -ForegroundColor Green
-Write-Host "Location: $InstallDir" -ForegroundColor White
-Write-Host "Launcher: Double-click the CLOSE Copilot shortcut on your Desktop" -ForegroundColor Yellow
-Write-Host "Commands: 'itms'       -> Launches Web Operator Console (Default)" -ForegroundColor Cyan
-Write-Host "          'itms --tui' -> Launches Terminal User Interface (TUI)" -ForegroundColor Cyan
-Write-Host "          'itms status'-> Check system health & database" -ForegroundColor Gray
-Write-Host "Database: SQLite (db.sqlite3)" -ForegroundColor White
-Write-Host "Login:    local administrator password was printed by the bootstrap above (also in .env)" -ForegroundColor White
-Write-Host "====================================================================" -ForegroundColor Green
-Write-Host ""
+    Write-Host ""
+    Write-Host "====================================================================" -ForegroundColor Green
+    Write-Host "   [+] CLOSE COPILOT READY FOR USE!" -ForegroundColor Green
+    Write-Host "====================================================================" -ForegroundColor Green
+    Write-Host "Location: $InstallDir" -ForegroundColor White
+    Write-Host "Launcher: Double-click the CLOSE Copilot shortcut on your Desktop" -ForegroundColor Yellow
+    Write-Host "Commands: 'itms'       -> Launches Web Operator Console (Default)" -ForegroundColor Cyan
+    Write-Host "          'itms --tui' -> Launches Terminal User Interface (TUI)" -ForegroundColor Cyan
+    Write-Host "          'itms status'-> Check system health & database" -ForegroundColor Gray
+    Write-Host "Database: SQLite (db.sqlite3)" -ForegroundColor White
+    Write-Host "Login:    Sign in with your central company / operator account" -ForegroundColor White
+    Write-Host "====================================================================" -ForegroundColor Green
+    Write-Host ""
 
-# ------------------------------------------------------------------
-# 7. Launch Application
-# ------------------------------------------------------------------
-if (-not $NoLaunch) {
-    Write-Host "[>] Starting CLOSE Copilot..." -ForegroundColor Cyan
-    Write-Host "    Opening Web Console in your default browser..." -ForegroundColor Gray
-    Start-Process -FilePath "$InstallDir\itms.cmd" -WorkingDirectory "$InstallDir"
+    # ------------------------------------------------------------------
+    # 7. Launch Application
+    # ------------------------------------------------------------------
+    if (-not $NoLaunch) {
+        Write-Host "[>] Starting CLOSE Copilot..." -ForegroundColor Cyan
+        Write-Host "    Opening Web Console in your default browser..." -ForegroundColor Gray
+        Start-Process -FilePath "$InstallDir\itms.cmd" -WorkingDirectory "$InstallDir"
+    }
+} else {
+    Write-Host ""
+    Write-Host "====================================================================" -ForegroundColor Red
+    Write-Host "   [!] CLOSE COPILOT INSTALLED BUT LOCKED" -ForegroundColor Red
+    Write-Host "====================================================================" -ForegroundColor Red
+    Write-Host "Location: $InstallDir" -ForegroundColor Gray
+    Write-Host "Status:   Waiting for central enrollment (background service & app blocked)" -ForegroundColor Yellow
+    Write-Host "Action:   Obtain an Install Code from $ControlPlaneUrl and run:" -ForegroundColor White
+    Write-Host "            itms enroll $ControlPlaneUrl <CODE>" -ForegroundColor Cyan
+    Write-Host "====================================================================" -ForegroundColor Red
+    Write-Host ""
 }

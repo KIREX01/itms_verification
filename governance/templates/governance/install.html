@@ -39,7 +39,9 @@
                         <button type="submit" class="c-btn primary a-full">Activate this install</button>
                     </form>
                     {% else %}
-                    <p>Only the administrator can activate this install. <a href="{% url 'core:login' %}?next=/install/">Sign in</a></p>
+                    <p>This workstation must be enrolled with the central server before use. Ask your administrator to run on this PC:</p>
+                    <pre class="a-code" style="padding:10px; overflow:auto;">itms enroll {{ default_central }} &lt;CODE&gt;</pre>
+                    <p class="a-small">Or <a href="{% url 'core:login' %}?next=/install/">sign in as administrator</a> to enter the code here.</p>
                     {% endif %}
                 {% endif %}
             </div>

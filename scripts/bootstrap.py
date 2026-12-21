@@ -99,20 +99,36 @@ def ensure_env_file() -> None:
 
     log_step("No .env found. Initializing client configuration from .env.example...")
     secret_key = secrets.token_urlsafe(50)
-    # Every install gets its own random local administrator password (never a shared default).
-    admin_password = secrets.token_urlsafe(12)
+    role = (os.environ.get("DEPLOYMENT_ROLE") or "edge").strip().lower() or "edge"
+    create_local_admin = (role == "central") or (os.environ.get("CLOSE_CREATE_LOCAL_ADMIN", "").strip() == "1")
+    # Never create a shared/default or un-requested local administrator on edge installs;
+    # central enrollment syncs authorized operator/admin accounts from the control plane.
+    admin_password = secrets.token_urlsafe(12) if create_local_admin else ""
+    central_url = (os.environ.get("CLOSE_CENTRAL_URL") or "https://close.kirex.online").strip() or "https://close.kirex.online"
+    require_enrollment = "0" if role == "central" else "1"
+    debug_flag = "True" if role == "central" and os.environ.get("DJANGO_DEBUG") == "True" else "False"
 
     if env_example.is_file():
         content = env_example.read_text(encoding="utf-8")
         content = content.replace("change-me-to-a-random-50-char-string", secret_key)
         content = re.sub(r"^DJANGO_SUPERUSER_PASSWORD=.*$", f"DJANGO_SUPERUSER_PASSWORD={admin_password}",
                          content, flags=re.MULTILINE)
+        content = re.sub(r"^#?\s*DEPLOYMENT_ROLE=.*$", f"DEPLOYMENT_ROLE={role}", content, flags=re.MULTILINE)
+        content = re.sub(r"^#?\s*CLOSE_REQUIRE_ENROLLMENT=.*$", f"CLOSE_REQUIRE_ENROLLMENT={require_enrollment}", content, flags=re.MULTILINE)
+        if re.search(r"^#?\s*CLOSE_CENTRAL_URL=", content, flags=re.MULTILINE):
+            content = re.sub(r"^#?\s*CLOSE_CENTRAL_URL=.*$", f"CLOSE_CENTRAL_URL={central_url}", content, flags=re.MULTILINE)
+        else:
+            content += f"\nCLOSE_CENTRAL_URL={central_url}\n"
     else:
         content = f"""# CLOSE Copilot - Auto-generated Client Environment
 DJANGO_SECRET_KEY={secret_key}
-DJANGO_DEBUG=True
+DJANGO_DEBUG={debug_flag}
 DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost
 DB_ENGINE=sqlite
+DEPLOYMENT_ROLE={role}
+CLOSE_CENTRAL_URL={central_url}
+CLOSE_REQUIRE_ENROLLMENT={require_enrollment}
+CLOSE_LOCAL_ACCESS=pc_and_paired
 DJANGO_SUPERUSER_USERNAME=admin
 DJANGO_SUPERUSER_EMAIL=admin@example.com
 DJANGO_SUPERUSER_PASSWORD={admin_password}
@@ -508,31 +524,38 @@ def ensure_database_and_operator(verify_only: bool = False) -> bool:
             log_success(f"Registered Operators: {user_count}")
             return True
 
+        role = (os.environ.get("DEPLOYMENT_ROLE") or "edge").strip().lower() or "edge"
+        create_local_admin = (role == "central") or (os.environ.get("CLOSE_CREATE_LOCAL_ADMIN", "").strip() == "1")
+
         # Apply migrations
         call_command("migrate", interactive=False)
         log_success("Database schema verified and migrations applied.")
 
-        # Ensure superuser / operator account from env or defaults
-        call_command("create_superuser_if_none")
-        if not User.objects.exists():
-            fallback_password = secrets.token_urlsafe(12)
-            User.objects.create_superuser("admin", "admin@example.com", fallback_password)
-            log_success(f"Created local administrator: admin / {fallback_password}  (shown once - store it safely)")
+        if create_local_admin:
+            # Central server / explicit break-glass setup only
+            call_command("create_superuser_if_none")
+            if not User.objects.exists():
+                fallback_password = secrets.token_urlsafe(12)
+                User.objects.create_superuser("admin", "admin@example.com", fallback_password)
+                log_success(f"Created local administrator: admin / {fallback_password}  (shown once - store it safely)")
+        else:
+            log_step("Edge install mode: local superuser skipped (accounts sync from central server upon enrollment).")
 
         # Ensure operator accounts synced across databases
-        config_service.ensure_operator_accounts_synced()
+        config_service.ensure_operator_accounts_synced(base_dir=PROJECT_ROOT)
         operator_count = User.objects.count()
         log_success(f"Operator accounts verified ({operator_count} registered).")
-        local_pw = os.environ.get("DJANGO_SUPERUSER_PASSWORD", "")
-        try:
-            from core.services import config_service as _cfg
-            new_pin = _cfg.ensure_tui_master_pin()
-            if new_pin:
-                log_success(f"TUI master PIN: {new_pin}  (shown once - change it with: itms pin set)")
-        except Exception as pin_exc:
-            log_warning(f"Could not create a TUI master PIN: {pin_exc}. Set one with: itms pin set")
+        local_pw = os.environ.get("DJANGO_SUPERUSER_PASSWORD", "") if create_local_admin else ""
+        if create_local_admin:
+            try:
+                from core.services import config_service as _cfg
+                new_pin = _cfg.ensure_tui_master_pin()
+                if new_pin:
+                    log_success(f"TUI master PIN: {new_pin}  (shown once - change it with: itms pin set)")
+            except Exception as pin_exc:
+                log_warning(f"Could not create a TUI master PIN: {pin_exc}. Set one with: itms pin set")
         if local_pw and local_pw != "admin":
-            log_success(f"Local administrator: admin / {local_pw}  (also in .env; activate this install with: itms enroll <server> <code>)")
+            log_success(f"Local administrator: admin / {local_pw}  (also in .env)")
         return True
     except Exception as exc:
         log_error(f"Database error: {exc}")

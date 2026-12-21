@@ -94,15 +94,38 @@ echo ""
 echo "[>] Running system bootstrap (AI plate models & migrations)..."
 .venv/bin/python scripts/bootstrap.py
 
-# 4b. Enroll with the central server (token from the gated install link)
+# 4b. Enroll with the central server (required for edge installations)
 CLOSE_CENTRAL_URL="${CLOSE_CENTRAL_URL:-https://close.kirex.online}"
-if [ -n "${CLOSE_ENROLL_TOKEN:-}" ]; then
-    echo ""
-    echo "[>] Enrolling this computer with $CLOSE_CENTRAL_URL ..."
-    .venv/bin/python itms_cli.py enroll "$CLOSE_CENTRAL_URL" "$CLOSE_ENROLL_TOKEN" || \
-        echo "[!] Enrollment did not complete. Run later: itms enroll $CLOSE_CENTRAL_URL <code>"
-else
-    echo "[i] This install is locked until it is enrolled: itms enroll https://close.kirex.online <code>"
+ENROLLED=0
+LOCK_CHECK_PY="import os, sys, django; os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'itms_project.settings'); django.setup(); from governance.services import install_guard; sys.exit(0 if not install_guard.is_locked() else 2)"
+if .venv/bin/python -c "$LOCK_CHECK_PY" >/dev/null 2>&1; then
+    ENROLLED=1
+fi
+
+if [ "$ENROLLED" -ne 1 ]; then
+    if [ -z "${CLOSE_ENROLL_TOKEN:-}" ] && [ -r /dev/tty ]; then
+        echo ""
+        echo "===================================================================="
+        echo "  [!] ENROLLMENT CODE REQUIRED TO ACTIVATE CLOSE COPILOT"
+        echo "===================================================================="
+        echo "  Ask your administrator for an Install Code from $CLOSE_CENTRAL_URL"
+        printf "  Enter Install Code (or press Enter to finish locked): " >/dev/tty
+        read -r CLOSE_ENROLL_TOKEN </dev/tty || CLOSE_ENROLL_TOKEN=""
+    fi
+    if [ -n "${CLOSE_ENROLL_TOKEN:-}" ]; then
+        echo ""
+        echo "[>] Enrolling this computer with $CLOSE_CENTRAL_URL ..."
+        if .venv/bin/python itms_cli.py enroll "$CLOSE_CENTRAL_URL" "$CLOSE_ENROLL_TOKEN"; then
+            if .venv/bin/python -c "$LOCK_CHECK_PY" >/dev/null 2>&1; then
+                ENROLLED=1
+            fi
+        else
+            echo "[!] Enrollment did not complete. Run later: itms enroll $CLOSE_CENTRAL_URL <code>"
+        fi
+    fi
+fi
+if [ "$ENROLLED" -ne 1 ]; then
+    echo "[!] This install is LOCKED until enrolled: itms enroll $CLOSE_CENTRAL_URL <code>"
 fi
 
 # 5. Global CLI Command Configuration
@@ -123,21 +146,34 @@ fi
 export PATH="$LOCAL_BIN:$PATH"
 export ITMS_HOME="$INSTALL_DIR"
 
-echo ""
-echo "===================================================================="
-echo "   [✓] CLOSE COPILOT READY FOR USE!"
-echo "===================================================================="
-echo "Location: $INSTALL_DIR"
-echo "Commands: 'itms'       -> Launches Web Operator Console (Default)"
-echo "          'itms --tui' -> Launches Terminal User Interface (TUI)"
-echo "          'itms status'-> Check system health & database"
-echo "Database: SQLite (db.sqlite3)"
-echo "Login:    local administrator password was printed by the bootstrap above (also in .env)"
-echo "===================================================================="
-echo ""
+if [ "$ENROLLED" -eq 1 ]; then
+    echo ""
+    echo "===================================================================="
+    echo "   [✓] CLOSE COPILOT READY FOR USE!"
+    echo "===================================================================="
+    echo "Location: $INSTALL_DIR"
+    echo "Commands: 'itms'       -> Launches Web Operator Console (Default)"
+    echo "          'itms --tui' -> Launches Terminal User Interface (TUI)"
+    echo "          'itms status'-> Check system health & database"
+    echo "Database: SQLite (db.sqlite3)"
+    echo "Login:    Sign in with your central company / operator account"
+    echo "===================================================================="
+    echo ""
 
-# 6. Launch if running interactively
-if [ -t 0 ] || [ -n "$DISPLAY" ] || [ "$(uname)" = "Darwin" ]; then
-    echo "[>] Starting CLOSE Copilot..."
-    ./itms
+    # 6. Launch if running interactively
+    if [ -t 0 ] || [ -n "$DISPLAY" ] || [ "$(uname)" = "Darwin" ]; then
+        echo "[>] Starting CLOSE Copilot..."
+        ./itms
+    fi
+else
+    echo ""
+    echo "===================================================================="
+    echo "   [!] CLOSE COPILOT INSTALLED BUT LOCKED"
+    echo "===================================================================="
+    echo "Location: $INSTALL_DIR"
+    echo "Status:   Waiting for central enrollment (app launch blocked)"
+    echo "Action:   Obtain an Install Code from $CLOSE_CENTRAL_URL and run:"
+    echo "            itms enroll $CLOSE_CENTRAL_URL <CODE>"
+    echo "===================================================================="
+    echo ""
 fi

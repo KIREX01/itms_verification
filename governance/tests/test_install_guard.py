@@ -207,3 +207,63 @@ class LocalAccessTests(TestCase):
         phone.get(f"/mobile/?pair_token={token}")
         AuthorizedDevice.objects.update(status="BLOCKED")
         self.assertEqual(phone.get("/mobile/").status_code, 403)
+
+
+class EdgeInstallEnforcementTests(_MachineMixin, TestCase):
+    def test_remote_locked_install_blocks_even_superuser(self):
+        self.set_machine("locked-laptop")
+        policy_sync.save_enrollment({
+            "install_id": "inst-locked-1",
+            "central_url": "https://central.example",
+            "secret": "s",
+            "policy_version": 1,
+            "locked": True,
+            "lock_reason": "Suspended by HQ",
+            "revoked": False,
+            "machine_fingerprint": install_guard.machine_fingerprint(),
+        }, encrypt=False)
+        su = User.objects.create_superuser("su", "su@itms-ug.com", "Str0ng-pass!")
+        with override_settings(DEPLOYMENT_ROLE="edge", CLOSE_REQUIRE_ENROLLMENT=True, CLOSE_LOCAL_ACCESS="open"):
+            self.assertEqual(install_guard.install_state(), install_guard.LOCKED)
+            self.assertTrue(install_guard.is_locked())
+            c = Client()
+            c.force_login(su)
+            resp = c.get("/api/pairs/")
+            self.assertEqual(resp.status_code, 423)
+
+    def test_cli_blocks_operations_when_locked(self):
+        import itms_cli
+        with override_settings(DEPLOYMENT_ROLE="edge", CLOSE_REQUIRE_ENROLLMENT=True):
+            self.assertTrue(install_guard.is_locked())
+            with self.assertRaises(SystemExit) as cm:
+                itms_cli._require_edge_enrolled()
+            self.assertEqual(cm.exception.code, 1)
+
+    def test_edge_bootstrap_does_not_create_local_superuser_or_password(self):
+        import tempfile
+        from pathlib import Path
+        from scripts import bootstrap
+
+        User.objects.all().delete()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            (tmp / ".env.example").write_text(
+                (bootstrap.PROJECT_ROOT / ".env.example").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            env_patch = {
+                "DEPLOYMENT_ROLE": "edge",
+                "CLOSE_CREATE_LOCAL_ADMIN": "",
+                "DJANGO_SUPERUSER_PASSWORD": "",
+            }
+            with patch.object(bootstrap, "PROJECT_ROOT", tmp), \
+                 patch.dict(os.environ, env_patch, clear=False), \
+                 patch("django.core.management.call_command") as mock_call:
+                bootstrap.ensure_env_file()
+                env_text = (tmp / ".env").read_text(encoding="utf-8")
+                self.assertIn("DEPLOYMENT_ROLE=edge", env_text)
+                self.assertIn("CLOSE_REQUIRE_ENROLLMENT=1", env_text)
+                self.assertIn("DJANGO_SUPERUSER_PASSWORD=\n", env_text)
+                self.assertTrue(bootstrap.ensure_database_and_operator())
+                mock_call.assert_any_call("migrate", interactive=False)
+        self.assertEqual(User.objects.filter(is_superuser=True).count(), 0)

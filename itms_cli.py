@@ -126,8 +126,35 @@ EXAMPLES:
 """)
 
 
+def _require_edge_enrolled() -> None:
+    """Refuses to start edge operations until enrolled and unlocked by the central server."""
+    import django
+    django.setup()
+    from governance.services import install_guard, policy_sync
+    if install_guard.is_locked():
+        state = install_guard.install_state()
+        reason = install_guard.lock_message(state)
+        enrolled = policy_sync.load_enrollment(decrypt=False) or {}
+        central = (
+            enrolled.get("central_url")
+            or os.environ.get("CLOSE_CENTRAL_URL")
+            or "https://close.kirex.online"
+        ).rstrip("/")
+        print()
+        print("====================================================================")
+        print("  [!] CLOSE COPILOT IS LOCKED")
+        print("====================================================================")
+        print(f"  Status:  {state or install_guard.UNENROLLED}")
+        print(f"  Reason:  {reason}")
+        print(f"  Action:  Activate with an Install Code from {central}:")
+        print(f"             itms enroll {central} <CODE>")
+        print("====================================================================")
+        sys.exit(1)
+
+
 def launch_web(extra_args=None, port=443):
     """Launches the Django Web Operator Console with automatic browser pop-up."""
+    _require_edge_enrolled()
     if extra_args:
         for i, a in enumerate(extra_args):
             if a in ("--port", "-p") and i + 1 < len(extra_args):
@@ -175,6 +202,7 @@ def is_service_installed(service_name="ITMSVerificationService"):
 
 def start_daemon(extra_args=None, port=443):
     """Starts the Web Console as an independent background daemon."""
+    _require_edge_enrolled()
     if is_service_installed():
         import subprocess
         print("[*] Starting ITMSVerificationService Windows Service...")
@@ -388,6 +416,7 @@ def stop_server(extra_args=None):
 
 def run_reset(args=None):
     """Executes clear_data with confirmation guardrails for factory reset."""
+    _require_edge_enrolled()
     args = args or []
     is_factory = any(a in ("--factory", "--factory-reset", "factory") for a in args)
     is_forced = any(a in ("-y", "--yes", "--force", "-f") for a in args)
@@ -489,6 +518,7 @@ def run_admin_2fa(args=None):
 
 def run_audit(args=None):
     """Verifies SHA-256 cryptographic hashes of all vaulted photos."""
+    _require_edge_enrolled()
     print("[*] Running cryptographic SHA-256 vault integrity audit...")
     import django
     django.setup()
@@ -498,6 +528,7 @@ def run_audit(args=None):
 
 def run_fetch(args=None):
     """Dispatches upstream ITMS queries (orders, stock, bonds)."""
+    _require_edge_enrolled()
     args = args or []
     target = args[0].lower() if args else "orders"
     subargs = args[1:]
@@ -520,6 +551,7 @@ def run_fetch(args=None):
 
 def run_reconcile(args=None):
     """Runs daily shift reconciliation and generates discrepancy reports."""
+    _require_edge_enrolled()
     args = args or []
     print("[*] Running shift reconciliation and discrepancy ledger analysis...")
     import django
@@ -530,6 +562,7 @@ def run_reconcile(args=None):
 
 def run_clear_data(args=None):
     """Executes clear_data management command with argument forwarding."""
+    _require_edge_enrolled()
     cleaned_args = []
     if args:
         for a in args:
@@ -551,6 +584,7 @@ def run_clear_data(args=None):
 
 def launch_tui(extra_args=None):
     """Launches the Textual Terminal User Interface."""
+    _require_edge_enrolled()
     try:
         os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
         import django

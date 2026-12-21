@@ -162,6 +162,24 @@ class ApplySnapshotTests(TestCase):
         self.assertGreaterEqual(counts["killed"], 1)
         self.assertFalse(any(s.get_decoded().get("_auth_user_id") == str(local.pk) for s in Session.objects.all()))
 
+    def test_snapshot_syncs_assigned_roles_and_access_expiry(self):
+        user = User.objects.create_user("scoped_op", "scoped@itms-ug.com", "Str0ng-pass!")
+        expiry = timezone.now() + timedelta(days=5)
+        AccountState.objects.update_or_create(
+            user=user,
+            defaults={
+                "status": "ACTIVE",
+                "assigned_roles": ["OPERATOR", "VERIFIER"],
+                "access_expires_at": expiry,
+            },
+        )
+        snapshot = policy_sync.build_snapshot()
+        AccountState.objects.filter(user=user).update(assigned_roles=[], access_expires_at=None)
+        policy_sync.apply_snapshot(snapshot)
+        st = AccountState.objects.get(user=user)
+        self.assertEqual(st.assigned_roles, ["OPERATOR", "VERIFIER"])
+        self.assertIsNotNone(st.access_expires_at)
+
     def test_central_switch_applies_locally(self):
         snapshot = {"users": [], "memberships": [], "company_emails": [], "itms_access": [], "burned": [],
                     "flags": [{"key": "switch.itms.enabled", "bond_code": "", "value": False}]}

@@ -28,10 +28,10 @@ from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
-CENTRAL, OPEN, UNENROLLED, ENROLLED, MOVED, REVOKED = (
-    "CENTRAL", "OPEN", "UNENROLLED", "ENROLLED", "MOVED", "REVOKED",
+CENTRAL, OPEN, UNENROLLED, ENROLLED, MOVED, REVOKED, LOCKED = (
+    "CENTRAL", "OPEN", "UNENROLLED", "ENROLLED", "MOVED", "REVOKED", "LOCKED",
 )
-LOCKED_STATES = (UNENROLLED, MOVED, REVOKED)
+LOCKED_STATES = (UNENROLLED, MOVED, REVOKED, LOCKED)
 
 
 # ---------------------------------------------------------------------------
@@ -120,11 +120,13 @@ def install_state() -> str:
         return UNENROLLED if enrollment_required() else OPEN
     if data.get("machine_fingerprint") and data["machine_fingerprint"] != machine_fingerprint():
         return MOVED
+    if data.get("locked"):
+        return LOCKED
     return ENROLLED
 
 
 def is_locked() -> bool:
-    # UNENROLLED is only reported when enrollment is required; MOVED / REVOKED always lock.
+    # UNENROLLED is only reported when enrollment is required; MOVED / REVOKED / LOCKED always lock.
     return install_state() in LOCKED_STATES
 
 
@@ -139,6 +141,10 @@ def lock_message(state: Optional[str] = None) -> str:
                 "administrator for an enrollment code.")
     if state == REVOKED:
         return "This install has been revoked by the administrator."
+    if state == LOCKED:
+        from governance.services import policy_sync
+        reason = (policy_sync.load_enrollment(decrypt=False).get("lock_reason") or "").strip()
+        return reason or "This install has been locked by the central administrator."
     return ""
 
 

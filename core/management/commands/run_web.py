@@ -129,6 +129,27 @@ class Command(BaseCommand):
         config_service.ensure_migrations_applied()
         config_service.ensure_operator_accounts_synced()
 
+        try:
+            from governance.services import install_guard, policy_sync
+            _install_state = install_guard.install_state()
+            _install_locked = install_guard.is_locked()
+            _enrolled = policy_sync.load_enrollment(decrypt=False) or {}
+        except Exception:
+            _install_state = ""
+            _install_locked = False
+            _enrolled = {}
+
+        if _install_locked:
+            _central = (
+                _enrolled.get("central_url")
+                or os.environ.get("CLOSE_CENTRAL_URL")
+                or "https://close.kirex.online"
+            ).rstrip("/")
+            self.stdout.write(self.style.ERROR("=" * 68))
+            self.stdout.write(self.style.ERROR(f"  [!] INSTALL LOCKED ({_install_state or 'unenrolled'})"))
+            self.stdout.write(self.style.WARNING(f"  Activate before use: itms enroll {_central} <CODE>"))
+            self.stdout.write(self.style.ERROR("=" * 68))
+
         db_info = config_service.get_active_database_info()
         self.stdout.write(f"Active Database: {db_info.get('vendor', 'sqlite').upper()} ({db_info.get('name', 'db.sqlite3')})")
 
@@ -167,7 +188,7 @@ class Command(BaseCommand):
         # 4. Timer to auto-launch browser once server is listening
         is_reloader_child = os.environ.get("RUN_MAIN") == "true"
         is_noreload = noreload or ("--noreload" in sys.argv)
-        should_open_browser = not no_browser and (is_reloader_child or is_noreload)
+        should_open_browser = (not _install_locked) and (not no_browser) and (is_reloader_child or is_noreload)
 
         if should_open_browser:
             def _launch_browser():

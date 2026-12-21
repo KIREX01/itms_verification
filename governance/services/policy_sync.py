@@ -179,6 +179,8 @@ def build_snapshot() -> Dict[str, Any]:
             "status": st.status if st else "ACTIVE",
             "security_stamp": st.security_stamp if st else "",
             "reason": st.reason if st else "",
+            "assigned_roles": list(st.assigned_roles or []) if st else [],
+            "access_expires_at": st.access_expires_at.isoformat() if st and st.access_expires_at else None,
             "grace_until": st.company_email_grace_until.isoformat() if st and st.company_email_grace_until else None,
         })
     from governance.services.groups import role_capabilities
@@ -666,12 +668,13 @@ def _apply_lock(lock: Dict[str, Any], state: Dict[str, Any]) -> None:
     from core.services import config_service
 
     locked = bool(lock.get("locked"))
+    reason = str(lock.get("reason") or "This install has been locked centrally.")
     if locked and not state.get("locked"):
-        config_service.set_maintenance_mode(enabled=True, title="Locked by administrator",
-                                            message=lock.get("reason") or "This install has been locked centrally.")
+        config_service.set_maintenance_mode(enabled=True, title="Locked by administrator", message=reason)
     elif not locked and state.get("locked"):
         config_service.set_maintenance_mode(enabled=False)
     state["locked"] = locked
+    state["lock_reason"] = reason if locked else ""
 
 
 @transaction.atomic
@@ -701,9 +704,14 @@ def apply_snapshot(snapshot: Dict[str, Any]) -> Dict[str, int]:
         state.reason = row.get("reason", "")
         if row.get("security_stamp"):
             state.security_stamp = row["security_stamp"]
+        if "assigned_roles" in row:
+            state.assigned_roles = list(row.get("assigned_roles") or [])
+        from datetime import datetime
+        acc_exp = row.get("access_expires_at")
+        if "access_expires_at" in row:
+            state.access_expires_at = datetime.fromisoformat(acc_exp) if acc_exp else None
         grace = row.get("grace_until")
         if grace:
-            from datetime import datetime
             state.company_email_grace_until = datetime.fromisoformat(grace)
         state.save()
         if stamp_changed or state.status != "ACTIVE" or not user.is_active:

@@ -2390,3 +2390,672 @@ Backend support for **Tier 1 (Zero-Login Backoffice Triage & 1-Click Remote Repa
    - `core/templates/core/tabs/tab_stock.html` & `core/static/core/js/tab_stock.js`: Added `#btn-ins-flag` (`data-cap="flag.raise"`) in `#ins-hero` of `#stock-inspector-card`, wired in `inspectPlate()` to call `openFlagModal("ORDER", order.order_id, plate)` when `order.order_id` exists or `openFlagModal("KIT", kit.id, plate)` when `kit.id` exists.
 5. **Cache Busting**:
    - `core/templates/core/base.html`: Bumped `r_batches.css?v=r3`, `r_dialogs.css?v=r5`, `tab_itms.js?v=r4`, `tab_batches.js?v=r7`, `tab_queue.js?v=r5`, and `tab_stock.js?v=r7`.
+
+---
+
+## 40. Feature: Review Tab Mobile Responsiveness & Consistent Header/Action Cleanup - [COMPLETED]
+
+### 40.1 Requirements
+1. **Restore Legacy Filter Tab Naming (`core/templates/core/tabs/tab_queue.html`)**:
+   - Update `.rv-filters` pill labels to match the legacy naming (`ALL`, `REVIEW`, `APPROVED`, `ISSUES`, `DONE`) for `data-filter` values `ALL`, `PENDING`, `APPROVED`, `ISSUES`, `SUBMITTED`.
+2. **Side-by-Side Search & Batch Selector on Mobile (`core/static/core/css/r_review.css`)**:
+   - Inside `@media (max-width: 900px)`, place `.rv-search` and `.rv-scope` alongside each other in `.rv-toolbar` (instead of `flex: 1 1 100%`) so more kit rows in `#queue-cards-container` fit above the fold.
+   - Maintain a clean desktop layout in `.rv-toolbar`.
+3. **Header `Link` / `Unlink` Underlined Buttons & Remove "No order linked" Alert Box (`core/templates/core/tabs/tab_queue.html`, `core/static/core/js/tab_queue.js`, `core/static/core/css/r_review.css`)**:
+   - In `_applySelectedPairDetail(p)` (`tab_queue.js`) and `.rv-order-line` (`tab_queue.html`), change `#btn-quick-link-order` label from `"Change order"` / `"Link order"` to **`Link`** (alongside **`Unlink`** `#btn-quick-unlink-order`), styled as underlined `.rv-link` buttons with comfortable tap spacing on both mobile and desktop.
+   - Remove the redundant `#qdetail-conflict-banner` (`"No order linked"` dialog/alert box) when no order is linked — rely on `#qdetail-order-no` (`No order linked`) and `#qdetail-status` directly in the pair header `.rv-pair-head` (with consistent presentation on desktop as well).
+4. **Single-Row Icon Action Bar Without Duplicate Link Button (`core/templates/core/tabs/tab_queue.html`, `core/static/core/css/r_review.css`)**:
+   - Remove the `Link order` button from `#mobile-decision-grid` (`.rv-actions`) since order linking/unlinking is handled directly in the header `.rv-order-line` on both mobile and desktop.
+   - Under `@media (max-width: 900px)`, lay out all remaining action buttons in `.rv-actions` (`Approve`, `Swap`, `Edit plate`, `Submit`, `Flag`, `Delete`) as icons on a single compact horizontal row (hiding `.rv-act-label` visually while keeping `sr-only` / `aria-label` / `title` for accessibility). Keep desktop `.rv-actions` consistent cleanly without the redundant `Link order` button.
+
+### 40.2 Implemented Changes - [COMPLETED]
+1. **Filter Tab Labels (`core/templates/core/tabs/tab_queue.html`)**:
+   - Updated `.rv-filters` tabs to `ALL`, `REVIEW`, `APPROVED`, `ISSUES`, `DONE` while preserving `data-filter` (`ALL`, `PENDING`, `APPROVED`, `ISSUES`, `SUBMITTED`), count spans (`#qcount-all`, `#qcount-review`, `#qcount-approved`, `#qcount-issues`, `#qcount-done`), and `setWorkQueueFilter(...)` handlers.
+2. **Mobile Toolbar Side-by-Side Search & Batch Selector (`core/static/core/css/r_review.css`)**:
+   - Kept `.rv-filters` on a single horizontal non-wrapping row (`flex-wrap: nowrap; overflow-x: auto;`) with `min-height: 40px` pills, and placed `.rv-search` (`flex: 1 1 0; min-width: 0`) alongside `.rv-scope` (`flex: 0 1 46%; max-width: 48%; min-width: 0`) on one row under `@media (max-width: 900px)`.
+3. **Header `Link` / `Unlink` & Removed `"No order linked"` Alert (`core/templates/core/tabs/tab_queue.html`, `core/static/core/js/tab_queue.js`, `core/static/core/css/r_review.css`)**:
+   - Updated `#btn-quick-link-order` to consistently display `Link` (paired with `Unlink` `#btn-quick-unlink-order`), styled as underlined `.rv-link` buttons with `text-underline-offset: 3px` and mobile tap target height.
+   - Updated `_applySelectedPairDetail(p)` so `#qdetail-conflict-banner` stays hidden whenever `!p.order` (only showing for actual `hasOrder && p.verification_status === "CONFLICT"` plate mismatches), letting `.rv-pair-head` (`#qdetail-order-no` + `#qdetail-status`) cleanly communicate unlinked status.
+4. **Single-Row Icon Action Bar (`core/templates/core/tabs/tab_queue.html`, `core/static/core/css/r_review.css`)**:
+   - Removed the duplicate `Link order` button from `#mobile-decision-grid` and added explicit `aria-label` attributes to the remaining six action buttons.
+   - Under `@media (max-width: 900px)`, laid out all `.rv-actions` buttons as a single horizontal non-wrapping row (`flex-wrap: nowrap; flex: 1 1 0; min-height: 44px;`) with `.rv-act-label` visually hidden across roles.
+5. **Cache Busting (`core/templates/core/base.html`)**:
+   - Bumped `r_review.css?v=r3` and `tab_queue.js?v=r6`.
+
+---
+
+## 41. Feature: Today Tab Cleanup, Mobile Capture Layout/Scroll Lock & Chrome PWA Installability - [COMPLETED]
+
+### 41.1 Backend Readiness
+- `core/views_mobile.py`, `core/urls.py`, `governance/enforcement.py`, `governance/device_gate.py`, `governance/install_middleware.py`, and `core/middleware/api_auth_middleware.py` now serve:
+  - `GET /site.webmanifest` (HTTP `200`, `start_url: "/?source=pwa"`, `scope: "/"`, `display: "standalone"`)
+  - `GET /mobile/site.webmanifest` (HTTP `200`, `start_url: "/mobile/?source=pwa"`, `scope: "/"`, `display: "standalone"`)
+  - `GET /sw.js` (HTTP `200`, `Service-Worker-Allowed: /`, network-pass-through service worker preserving live auth/CSRF/uploads)
+
+### 41.2 Frontend Requirements
+1. **Today Tab (`core/templates/core/tabs/tab_dashboard.html`, `core/static/core/css/close.css`)**:
+   - Remove the `Submit approved` button that pins to the bottom in the mobile phone view (`#pane-dashboard .c-page-head .c-btn.primary` removed from the `@media (max-width: 900px)` and `(min-width: 601px) and (max-width: 900px)` sticky bottom bar rules in `close.css`, and hidden under `@media (max-width: 900px)` on `#pane-dashboard` while keeping desktop consistent and Step 5 Submit intact).
+   - Remove `<a data-cap="reports.export" href="/api/export/report/" class="t-link">...Export day report (CSV)</a>` from `#pane-dashboard .t-foot` in `tab_dashboard.html`.
+2. **Mobile Capture Naming & Header Cleanup (`core/templates/core/mobile_companion.html`, `core/static/core/css/mobile_companion.css`)**:
+   - Rename `#btn-mode-conveyor` from `"Bikes come to me"` to **`Conveyor`** and `#btn-mode-uturn` from `"I walk to the bikes"` to **`Off-Conveyor`** (matching `v1.3.5-legacy`).
+   - Hide `.mc-day` (date `#mc-day` and connection indicator `#signal-pill` / `#signal-text`) in `.mc-header` without deleting the IDs so existing JS updates remain safe.
+   - Change `#btn-switch-supervisor` label from `"Computer"` to **`App`** (`title="Open the app"`).
+3. **Mobile `/mobile/` Fixed Header + Footer Scroll Lock (`core/static/core/css/mobile_companion.css`)**:
+   - Lock the viewport frame (`html:has(body.mc-body), body.mc-body` `height: 100dvh; overflow: hidden; overscroll-behavior: none;` and `.mc-app` `position: fixed; inset: 0; height: 100dvh; max-height: 100dvh; display: flex; flex-direction: column; overflow: hidden;`).
+   - Keep `.mc-header`, `.outbox-tray`, and `.mc-tabs` non-scrolling (`flex: none`) so **only** `.mc-scroll` (`flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;`) scrolls between the fixed header and bottom icon footer.
+4. **Chrome / PWA Installation & Standalone Polish (`core/templates/core/mobile_companion.html`, `core/templates/core/base.html`, `core/static/core/logos/site.webmanifest`, `core/static/core/js/mobile_companion.js`, `core/static/core/js/app.js`, `core/static/core/css/mobile_companion.css`, `core/static/core/css/close.css`)**:
+   - Point `mobile_companion.html` `<link rel="manifest">` to `/mobile/site.webmanifest` and `base.html` `<link rel="manifest">` to `/site.webmanifest`.
+   - Update `core/static/core/logos/site.webmanifest` with `id`, `start_url: "/?source=pwa"`, `scope: "/"`, and icon `purpose: "any"`.
+   - Add `<meta name="mobile-web-app-capable" content="yes">`, `viewport-fit=cover`, `theme-color`, and Apple PWA meta tags across `base.html` and `mobile_companion.html`.
+   - Register `/sw.js` cleanly in `mobile_companion.js` and `app.js` (when `'serviceWorker' in navigator` and `window.isSecureContext`), and ensure standalone mode (`@media all and (display-mode: standalone)`) respects safe-area insets cleanly without double-scroll or bottom-nav clipping.
+5. **Cache Busting**:
+   - Bump `?v=` query strings in `core/templates/core/base.html` and `core/templates/core/mobile_companion.html` for all modified CSS/JS files.
+
+### 41.3 Implemented Changes - [COMPLETED]
+1. **Today Tab Cleanup (`core/templates/core/tabs/tab_dashboard.html`, `core/static/core/css/close.css`)**:
+   - Removed `#pane-dashboard .c-page-head .c-btn.primary` from mobile fixed-bottom bar rules (`@media (max-width: 900px)` and `(min-width: 601px) and (max-width: 900px)`), added `#pane-dashboard .c-page-head .c-btn.primary { display: none; }` and `#pane-dashboard.c-page { padding-bottom: 24px; }` under `@media (max-width: 900px)` (desktop header & Step 5 Submit intact).
+   - Removed the `Export day report (CSV)` link from `#pane-dashboard .t-foot`.
+2. **Mobile Capture Naming & Header Cleanup (`core/templates/core/mobile_companion.html`, `core/static/core/css/mobile_companion.css`)**:
+   - Renamed `#btn-mode-conveyor` to `Conveyor` and `#btn-mode-uturn` to `Off-Conveyor`.
+   - Updated `#btn-switch-supervisor` label to `App` (`title="Open the app"`).
+   - Hid `.mc-day` (`display: none;`) while preserving `#mc-day`, `#signal-pill`, and `#signal-text` DOM IDs and centering `.mc-head-text` beside `.mc-logo`.
+3. **Mobile Scroll Lock (`core/static/core/css/mobile_companion.css`)**:
+   - Locked `html:has(body.mc-body), body.mc-body` (`height: 100dvh; overflow: hidden; overscroll-behavior: none;`) and `.mc-app` (`position: fixed; inset: 0; height: 100dvh; max-height: 100dvh; overflow: hidden;`), keeping `.mc-header`, `.outbox-tray`, and `.mc-tabs` fixed (`flex: none`) and restricting scrolling strictly to `.mc-scroll` (`flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;`).
+4. **Chrome PWA & Standalone Safe-Area (`core/templates/core/base.html`, `core/templates/core/mobile_companion.html`, `core/static/core/logos/site.webmanifest`, `core/static/core/js/app.js`, `core/static/core/js/mobile_companion.js`, `core/static/core/css/close.css`, `core/static/core/css/mobile_companion.css`)**:
+   - Linked `/site.webmanifest` in `base.html` and `/mobile/site.webmanifest` in `mobile_companion.html`, added `viewport-fit=cover`, `mobile-web-app-capable`, `apple-mobile-web-app-capable`, and `apple-mobile-web-app-status-bar-style` meta tags.
+   - Updated `site.webmanifest` with `"id": "/"`, `"start_url": "/?source=pwa"`, `"scope": "/"`, `"display": "standalone"`, and `"purpose": "any"` icons.
+   - Registered `/sw.js` (`scope: "/"`) in `app.js` and `mobile_companion.js` under `navigator.serviceWorker` and `window.isSecureContext`, and added `@media all and (display-mode: standalone)` safe-area rules in `close.css` and `mobile_companion.css`.
+5. **Cache Busting**:
+   - Bumped `close.css?v=r5` and `app.js?v=r7` in `base.html`, and `close.css?v=r5`, `mobile_companion.css?v=r3`, and `mobile_companion.js?v=r3` in `mobile_companion.html`.
+
+---
+
+## 42. Feature: Dynamic ITMS Orders Connection & Compact Order Details Modal Footer - [COMPLETED]
+
+### 42.1 Requirements
+1. **Dynamic ITMS Orders Connection State (`core/templates/core/tabs/tab_itms.html`, `core/static/core/js/tab_itms.js`, `core/static/core/css/r_orders.css`, `core/templates/core/tabs/tab_settings.html`)**:
+   - When the ITMS account **is connected** (`st.authenticated === true`), hide `#itms-conn-strip` (`data-itms-connected="1"` on `#pane-itms`) so Orders / Archive / Kits get full viewport space on both desktop and mobile; use **Settings** (and the Day bar `#header-itms-badge`) for disconnecting, changing accounts, and bond management.
+   - When the ITMS account **is not connected** (`!st.authenticated`), explicitly show the inline credentials form (`#itms-view-connect`) so the operator can add ITMS credentials right away without redundant stacked banners.
+2. **Compact One-Word Side-by-Side Footer on Order Details Modal (`core/templates/core/modals.html`, `core/static/core/css/r_dialogs.css`)**:
+   - Remove the redundant `Close` button from `#modal-itms-order-details .c-sheet-foot` (the header keeps close `×` / mobile back arrow).
+   - Use concise **one-word** labels (`ITMS`, `Flag`, `Review`, `Install`) on the remaining footer buttons with descriptive `title` / `aria-label`.
+   - Render `#modal-itms-order-details .c-sheet-foot .c-sheet-actions` side-by-side on a single row across both mobile (`@media (max-width: 600px)`) and desktop instead of stacking on separate lines.
+3. **Cache Busting**:
+   - Bump `?v=` versions in `core/templates/core/base.html` for modified CSS/JS files (`tab_itms.js`, `r_orders.css`, `r_dialogs.css`).
+
+### 42.2 Implemented Changes - [COMPLETED]
+1. **Dynamic ITMS Orders Connection State (`tab_itms.html`, `tab_itms.js`, `r_orders.css`, `tab_settings.html`, `r_settings.css`)**:
+   - Updated `fetchItmsStatus()` in `tab_itms.js` to set `pane.dataset.itmsConnected = st.authenticated ? "1" : "0"` on `#pane-itms`, auto-switch from `"CONNECT"` to `"ORDERS"` when `st.authenticated` becomes `true`, and auto-open `"CONNECT"` on initial load or when transitioning from connected to disconnected/expired.
+   - Added `#pane-itms[data-itms-connected="1"] #itms-conn-strip` and `#pane-itms[data-subview="CONNECT"] #itms-conn-strip` `display: none` rules in `r_orders.css` while preserving `#itms-select-bond`, `#itms-session-badge`, `#itms-account-email`, etc. in the DOM.
+   - Added `#itms-signin-status` inside `#itms-view-connect` (`tab_itms.html`, `r_orders.css`, `tab_itms.js`) to surface disconnected/expired status (and prefill expired email if empty) directly inside the inline sign-in view.
+   - Enhanced `.set-itms` in `tab_settings.html` and `r_settings.css` with the `"Manage, change account, or disconnect"` subtitle and `#btn-settings-itms-disconnect` (`disconnectItms()`), synced in `fetchItmsStatus()`.
+2. **Compact Order Details Modal Footer (`modals.html`, `r_dialogs.css`)**:
+   - Added mobile `.c-sheet-back` (`chevron-left`) to `#modal-itms-order-details .c-sheet-head`, removed the redundant footer `Close` button, and renamed footer actions to one-word labels (`ITMS`, `Flag`, `Review`, `Install`) with full `aria-label` and `title` attributes.
+   - Styled `#modal-itms-order-details .c-sheet-foot` and `.c-sheet-actions` in `r_dialogs.css` to keep visible buttons side-by-side on a single row (`flex-direction: row; flex-wrap: nowrap;`) on both desktop and mobile (`@media (max-width: 600px)`).
+3. **Cache Busting**:
+   - Bumped `r_orders.css?v=r4`, `r_settings.css?v=r3`, `r_dialogs.css?v=r6`, and `tab_itms.js?v=r6` in `core/templates/core/base.html`.
+
+---
+
+## 43. Feature: Concise Reports Tab & Mobile Responsiveness Cleanup - [COMPLETED]
+
+### 43.1 Requirements
+1. **Reduce Verbosity Across Reports (`core/templates/core/tabs/tab_reports.html`, `core/static/core/js/tab_reports.js`, `core/static/core/css/r_reports.css`)**:
+   - Replace long explanatory sentences and multi-line guidance prose with crisp **numbers and short labels** stating what each count accounts for:
+     - Summary cards (`.rp-cats`): short titles (`Installed`, `Pending`, `Unallocated`, `Skipped`) and concise sub-labels (e.g., `42% of orders`, `58% of orders`, compact breakdown numbers, `Safe room: X · Photos: Y`) instead of long sentences.
+     - Unallocated & Skipped panels (`#rp-unallocated-panel`, `#rp-unalloc-reasons`, `#rp-skipped-panel`): keep the **quick action buttons as-is** (`Copy plates`, `MVR docket`, `CSV`, `By reason`, `Copy plates`, `CSV`), remove long explanatory paragraphs inside `#rp-unalloc-reasons` (`.muted` + `.rp-reason-do` paragraphs), and keep kit lists (`#report-unallocated-tbody`, `#rp-nos-list`, `#rp-mvr-list`, `#report-skipped-tbody`) focused on **plate + minimal details** (source/reason/warehouse/date) without verbose columns or helper sentences.
+     - Shorten verbose empty/loading messages (`Loading…`, `None`, `0 matches`) while preserving all DOM IDs used by scripts and tests (`report-cat1-count`, `report-cat2-count`, `report-cat3-count`, `report-skipped-count`, `report-nos-list`, `report-mvr-list`, etc.).
+2. **Remove `"Reconcile the day"` Button on Mobile (`core/static/core/css/close.css`, `core/static/core/css/r_reports.css`)**:
+   - Remove `#pane-reports .c-page-head .c-btn.primary` from the mobile fixed-bottom bar rules in `close.css` (`@media (max-width: 900px)` and `(min-width: 601px) and (max-width: 900px)`).
+   - Hide `#pane-reports .c-page-head .c-btn.primary` under `@media (max-width: 900px)` (desktop view retains `"Reconcile the day"` cleanly; mobile removes `#pane-reports` bottom spacer padding as well).
+3. **Cache Busting & Verification**:
+   - Bump `?v=` versions in `core/templates/core/base.html` for modified CSS/JS files (`close.css`, `r_reports.css`, `tab_reports.js`).
+
+### 43.2 Implemented Changes - [COMPLETED]
+1. **Concise Reports Copy & Minimal Kit Details (`core/templates/core/tabs/tab_reports.html`, `core/static/core/js/tab_reports.js`, `core/static/core/css/r_reports.css`)**:
+   - Shortened `.rp-cats` cards to `Installed`, `Pending`, `Unallocated`, and `Skipped` with concise accounting sub-labels (`X% of orders`, `X line · Y inst · Z pend` / `Not on order`, `N in safe room only`, `Safe room: X · Photos: Y`).
+   - Kept all quick action buttons (`Copy plates`, `MVR docket`, `CSV`, `By reason`, `Copy plates`, `CSV`) intact, removed the multi-line `.muted` and `.rp-reason-do` explanation paragraphs inside `#rp-unalloc-reasons` (`Not on ITMS stock` / `Skipped by MVR`, keeping compact `.rp-reason-tag` pills), and tightened `#report-unallocated-tbody` (`Plate`, `Source`, `Bond`, `Date`) and `#report-skipped-tbody` (`Plate`, `Order`, `Reason`, `Bond / VIN`) to minimal details without verbose guidance columns.
+   - Shortened secondary loading, empty, totals, and month labels (`Loading…`, `None`, `0 matches`, `0 unallocated`, `0 skipped`, `Nothing pending`) while preserving all existing element IDs and event handlers.
+2. **Removed `"Reconcile the day"` Button on Mobile (`core/static/core/css/close.css`, `core/static/core/css/r_reports.css`)**:
+   - Removed `#pane-reports .c-page-head .c-btn.primary` from the mobile and tablet fixed-bottom bar rules in `close.css`, hid `#pane-reports .c-page-head .c-btn.primary { display: none; }` under `@media (max-width: 900px)`, and set `#pane-reports.c-page { padding-bottom: 24px; }` on mobile while keeping desktop `"Reconcile the day"` intact.
+3. **Cache Busting (`core/templates/core/base.html`, `core/templates/core/mobile_companion.html`)**:
+   - Bumped `close.css?v=r6`, `r_reports.css?v=r6`, and `tab_reports.js?v=r7`.
+
+---
+
+## 44. Feature: Stock Tab Consolidated Add/Scan, Confirmation, Kit Search & Direct Export - [COMPLETED]
+
+### 44.1 Requirements
+1. **Remove `... More` Wrapper & Show `Export` Upfront (`core/templates/core/tabs/tab_stock.html`, `core/static/core/css/r_stock.css`, `core/static/core/css/app_layout.css`)**:
+   - Remove `#btn-stock-filter-funnel` (`More`) and the `#stock-filter-drawer` mobile-hide wrapper so the `Export` dropdown trigger (`#btn-export-stock-menu`, `#stock-export-dropdown`) sits **upfront directly next to Refresh** (`#btn-refresh-stock-tab`) in `.stock-head-actions` on both desktop and mobile.
+   - Keep `E` keyboard shortcut and all export menu items functional; clean up any stale `#stock-filter-drawer` rules if unused.
+2. **Eliminate Horizontal Scroll on Stock Mode Selectors & Move `+ Add plates` Below (`core/templates/core/tabs/tab_stock.html`, `core/static/core/css/r_stock.css`)**:
+   - Fit all 4 `.stock-tabs` mode buttons (`Dispatch`, `Deliveries`, `Count`, `Ledger`) cleanly in a single non-scrolling row on desktop and mobile (`overflow-x: visible`, equal/balanced columns or compact responsive sizing on `<= 900px` / `<= 600px` so nothing scrolls horizontally).
+   - Move `#btn-toggle-add-plates` (`+ Add plates`) out of `.stock-tabs-row` and place it clearly **below** the `.stock-tabs` selector strip with both icon and label visible so operators can spot and tap it immediately on desktop and mobile.
+3. **Consolidate Scan Controls & Rename `"Paste list"` (`core/templates/core/tabs/tab_stock.html`, `core/static/core/css/r_stock.css`, `core/static/core/js/tab_stock.js`)**:
+   - Inside `#stock-paste-modal`, consolidate the top scanner bar based on the active action: place the **`Scan with phone`** (`openMobileConnectModal()`) trigger right alongside `#stock-universal-scan` (`Scan a plate`) instead of leaving it buried in `.stock-add-actions` at the bottom.
+   - Rename the `"Or type or paste a list"` label (`<label for="stock-paste-area">`) to **`Paste list`**.
+   - Keep `.stock-add-actions` focused on submit/confirm/clear controls appropriate for the active Stock mode.
+4. **Confirmation Before Committing Added Plates (`core/static/core/js/tab_stock.js`)**:
+   - In `processStockPaste()`, prompt the user with an explicit confirmation (`window.confirm(...)`) before executing `submitDispatch(plates)`, `submitAudit(plates)`, or `commitMovement()`.
+   - Include the exact parsed plate count, plate category (`PSV white` / `PMO yellow`), and target action/movement type in the confirmation message; abort cleanly if the user cancels.
+5. **Live Kit Search Bar Across Stock Views (`core/templates/core/tabs/tab_stock.html`, `core/static/core/css/r_stock.css`, `core/static/core/js/tab_stock.js`)**:
+   - Add `#stock-list-search` (with clear button `#btn-stock-search-clear`) visibly above the active Stock table when viewing `Dispatch`, `Deliveries and transfers`, or `Count` (hidden on `Ledger`, which has `#stock-ledger-search`).
+   - Cache `cachedMovementsList` and `cachedAuditsList` in `fetchStockDetails()` alongside `cachedDispatchesList`, and filter displayed rows in real time by `#stock-list-search` (composing with `currentDispatchFilter` pills `All` / `On stock` / `Not on stock` / `Unallocated` on `Dispatch`) across plate number, kit code, GPS tracker, partner/reference, operator, or status so users can verify whether a given kit was scanned during the day.
+6. **Cache Busting & Verification**:
+   - Bump `?v=` query parameters in `core/templates/core/base.html` for modified assets (`r_stock.css`, `tab_stock.js`).
+   - Update this section's status to `[COMPLETED]` with `44.2 Implemented Changes`.
+
+### 44.2 Implemented Changes - [COMPLETED]
+1. **Direct Upfront `Export` (`core/templates/core/tabs/tab_stock.html`, `core/static/core/css/r_stock.css`, `core/static/core/css/app_layout.css`, `core/static/core/js/tab_stock.js`)**:
+   - Removed `#btn-stock-filter-funnel` (`More`) and `#stock-filter-drawer`, placing `#btn-export-stock-menu` and `#stock-export-dropdown` directly alongside `#btn-refresh-stock-tab` in `.stock-head-actions` across both desktop and mobile while preserving `E` hotkey, menu items, and `aria-expanded` state.
+   - Removed stale `#stock-filter-drawer` rules from `r_stock.css` and `app_layout.css`.
+2. **Non-Scrolling Mode Selectors & `+ Add plates` Below (`core/templates/core/tabs/tab_stock.html`, `core/static/core/css/r_stock.css`)**:
+   - Removed `.stock-tabs-row` and converted `.stock-tabs` on `<= 900px` / `<= 600px` into a 4-column single-row grid (`grid-template-columns: repeat(4, minmax(0, 1fr))`, `overflow-x: visible`) using `.short-label` (`Deliveries`) so all 4 mode tabs fit without horizontal scrolling.
+   - Moved `#btn-toggle-add-plates` (`+ Add plates`) into `.stock-add-bar` directly below `.stock-tabs` (`data-stock-tabs="dispatch movements audit"`, `data-cap="stock.scan stock.edit"`), keeping both icon and label visible on mobile and desktop.
+3. **Consolidated Scan Controls & `"Paste list"` Label (`core/templates/core/tabs/tab_stock.html`, `core/static/core/css/r_stock.css`)**:
+   - Consolidated `#stock-universal-scan` and `#btn-stock-scan-phone` (`openMobileConnectModal()`) side-by-side inside `.stock-scan-bar` at the top of `#stock-paste-modal`, renamed the textarea label to `Paste list`, and kept `.stock-add-actions` focused on submit/check/clear controls.
+4. **Confirmation Before Committing Added Plates (`core/static/core/js/tab_stock.js`)**:
+   - Updated `processStockPaste()` to prompt via `window.confirm(...)` with the target action label, parsed plate count, and plate category (`PSV white` / `PMO yellow`), aborting cleanly without mutating state if canceled.
+5. **Live Kit Search Bar Across Active Stock Views (`core/templates/core/tabs/tab_stock.html`, `core/static/core/css/r_stock.css`, `core/static/core/js/tab_stock.js`)**:
+   - Added `.stock-list-toolbar` with `#stock-list-search`, `#btn-stock-search-clear`, and `#stock-list-search-count` above the Stock tables (`data-stock-tabs="dispatch movements audit"`, hidden on `Ledger`).
+   - Cached `cachedMovementsList` and `cachedAuditsList` in `fetchStockDetails()` alongside `cachedDispatchesList` and added `stockMatchesQuery()`, `onStockListSearchInput()`, `clearStockListSearch()`, `applyMovementsFilter()`, and `applyAuditsFilter()` (composing with `currentDispatchFilter` on Dispatch) across plate, kit code, GPS tracker, partner/reference, operator, and status.
+6. **Cache Busting (`core/templates/core/base.html`)**:
+   - Bumped `r_stock.css?v=r6` and `tab_stock.js?v=r8`.
+
+---
+
+## 45. Feature: Required Names & All Fields on Access Requests + Global Backoffice Switch Indicators - [COMPLETED]
+
+### 45.1 Requirements
+1. **Require Names & All Fields on Access Request Templates (`governance/templates/governance/device_access.html`, `governance/templates/governance/request_access.html`, `core/templates/core/access_request.html`)**:
+   - **`device_access.html` (`/device/`)**: Remove `<span class="a-opt">(optional)</span>` from `First name` and `Last name`; mark both `First name *` and `Last name *` with `required` attributes (`#first_name`, `#last_name`), remove `novalidate` or validate `first_name`, `last_name`, and `email` cleanly before submit so empty names cannot pass.
+   - **`request_access.html` (`/access/request/`)**: Remove `<span class="a-opt">(optional)</span>` from `Phone` (`#phone`) and `Note` (`#message`), mark them `Phone *` and `Note *` with `required` attributes, and set `#full_name` placeholder/label to make first and last name clearly expected (`Full name (first & last) *`).
+   - **`core/templates/core/access_request.html`**: Remove `<span class="a-opt">(optional)</span>` from `Reason` (`#req_reason`), mark `Reason *` as `required`.
+2. **Align Admin-Only Setting Controls & Backoffice Dry-Run Lock UI (`core/templates/core/tabs/tab_settings.html`, `core/templates/core/partials/_day_bar.html`, `core/static/core/js/pipeline.js`, `core/static/core/js/tab_settings.js`, `core/static/core/js/app.js`)**:
+   - In `tab_settings.html`: Add `data-cap="platform.admin"` to the `<label>` wrappers for `#settings-strict-bond-toggle` (`bond.strict_bond_scoping`) and `#settings-submit-step3-toggle` (`submission.submit_step3`) so non-admin operators do not see clickable admin-only checkboxes that return 403.
+   - Sync `_day_bar.html` (`#header-dryrun-badge`, `.day-bar-mode-switch`) and `tab_settings.html` (`#settings-dryrun-badge`, `#settings-dryrun-toggle`) with `data.dry_run_locked`: when Backoffice has switched `Dry run (simulate submissions)` ON, show `(Locked)` / disabled tooltip cleanly so the global Backoffice state is immediately clear.
+3. **Cache Busting & Verification**:
+   - Bump `?v=` versions in `core/templates/core/base.html` for any modified CSS/JS files.
+   - Mark Section 45 as `[COMPLETED]` with `45.2 Implemented Changes`.
+
+### 45.2 Implemented Changes
+1. **Required Names & Fields on Access Requests**:
+   - `governance/templates/governance/device_access.html`: Removed `novalidate` and `(optional)` labels; marked `First name *` (`#first_name`), `Last name *` (`#last_name`), and `Email *` (`#email`) as `required`, added `#first-name-hint` and `#last-name-hint`, and updated the inline submit/blur/input validation script to check trimmed names and email format cleanly.
+   - `governance/templates/governance/request_access.html`: Updated `#full_name` label to `Full name (first & last) *` with `placeholder="First and last name"`, removed `(optional)` from `Phone` and `Note`, and marked `#phone` (`Phone *`) and `#message` (`Note *`) as `required`.
+   - `core/templates/core/access_request.html`: Removed `(optional)` from `Reason` and marked `#req_reason` (`Reason *`) as `required`.
+2. **Admin-Only Settings Gating & Backoffice Dry-Run Lock UI**:
+   - `core/templates/core/tabs/tab_settings.html`: Added `data-cap="platform.admin"` to the `<label>` wrappers for `#settings-strict-bond-toggle` and `#settings-submit-step3-toggle`; synced `#settings-dryrun-badge` (`Locked ON by Backoffice Controls`), `#settings-dryrun-toggle` (`disabled` + tooltip), and `#settings-dryrun-locked-note` with `dry_run_locked`.
+   - `core/templates/core/partials/_day_bar.html`: Synced `#header-dryrun-badge` (`Dry Run (Locked)`) and `.day-bar-mode-switch` (`disabled` + tooltip) with `dry_run_locked`.
+   - `core/static/core/js/tab_settings.js`, `core/static/core/js/pipeline.js`, `core/static/core/js/tab_dashboard.js`, `core/static/core/js/app.js`: Added `loadSettings()`, updated `updateDryRunBadges(isDry, isLocked)` and `toggleDryRun()` to propagate `dry_run_locked` across the day bar, settings tab, submission modal (`updateSubModalModeDisplay` / `onSubModalDryRunToggled` / `fetchLatestSubmissionSettings`), and order install dry-run checkbox, and synced `loadSettings()` on startup and visibility restore.
+   - `core/static/core/css/r_daybar.css` & `core/static/core/css/r_settings.css`: Added `.is-locked` / `:disabled` visual states using existing theme tokens.
+3. **Cache Busting (`core/templates/core/base.html`)**:
+   - Bumped `r_settings.css?v=r4`, `r_daybar.css?v=r3`, `tab_dashboard.js?v=r2`, `tab_settings.js?v=r2`, `pipeline.js?v=r6`, and `app.js?v=r8`.
+
+---
+
+## 46. Feature: Backoffice Kill Switches & Policy Clear Layout & Complete Control Alignment - [COMPLETED]
+
+### 46.1 Requirements
+1. **Structured Layout (`Name | Description | Status | Action & Confirmation`) in `backoffice/templates/backoffice/controls.html` & `backoffice/static/backoffice/backoffice.css`**:
+   - Redesign the **Kill switches**, **Features**, and **Identity & onboarding policy** cards on `/backoffice/controls/` so every control row clearly presents four distinct columns/regions:
+     1. **Name**: Human-readable control label (`{{ s.label }}`, `{{ f.label }}`, `{{ p.label }}`) with subtle code key (`<code>{{ s.key }}</code>` / `<code>{{ f.key }}</code>` / `<code>{{ p.key }}</code>`) and scope metadata underneath.
+     2. **Description**: Clear plain-language description (`{{ s.help }}`, `{{ f.help }}`, `{{ p.help }}`) plus usage telemetry (`checks_7d` / `last_checked_at` / stale warning) for Features.
+     3. **Status**: High-contrast status pill (`ON` / `OFF`, `.danger` when active in warning state, active per-bond overrides badges, or `{{ p.formatted_value }}` such as `@itms-ug.com`, `14 days`, `72 hours`, `5 attempts`, `24 hours`).
+     4. **Action & Confirmation**: Clean trigger (`Turn OFF` / `Turn ON`, `Change`, `Edit`) that opens a structured confirmation drawer showing the target change, typed parameter inputs (`type="number"`, `min`, `max`, unit suffix for numeric policies; comma-separated domain input with placeholder for domains; bond + state selector for Features), audit `Reason` (`backoffice/_confirm.html`), optional maintenance title/message when turning Maintenance ON, and `Confirm` submit button.
+2. **Complete Switch & Policy Coverage**:
+   - Render all 9 Kill switches passed from `backoffice/views.py:controls()` (including the newly exposed `resilience.circuit_breakers` and `governance.enforce`).
+   - Update the **Identity & onboarding policy** section to render readable titles (`{{ p.label }}`), units (`{{ p.unit }}`), and bounded numeric/domain inputs rather than raw internal keys as form labels.
+   - Update **Stored policy values** table to show `{{ f.label }}` alongside `<code>{{ f.key }}</code>`, global vs bond scope, stored value, updated by, and timestamp.
+3. **Responsive Mobile Behavior (`backoffice/static/backoffice/backoffice.css`)**:
+   - Keep desktop layout tabular (`Name`, `Description`, `Status`, `Action`) and stack columns cleanly with crisp spacing and full-width touch targets under `@media (max-width: 860px)` (no horizontal clipping or cramped confirmation forms).
+   - Bump `backoffice.css?v=` in `backoffice/templates/backoffice/base.html` and mark Section 46 `[COMPLETED]` with `46.2 Implemented Changes`.
+
+### 46.2 Implemented Changes
+1. **Controls Template Redesign (`backoffice/templates/backoffice/controls.html`)**:
+   - Restructured **Kill switches**, **Features**, and **Identity & onboarding policy** into 4-column `.bo-controls-table` grids (`Name`, `Description`, `Status`, `Action & Confirmation`) with semantic ARIA table roles (`role="table"`, `role="row"`, `role="columnheader"`, `role="cell"`) and mobile `data-label` attributes.
+   - **Kill switches**: Renders all switches (`switches`, including `resilience.circuit_breakers` and `governance.enforce`) with `{{ s.label }}` + `<code>{{ s.key }}</code>`, `{{ s.help }}`, `ON`/`OFF` status pill (`.danger` when `s.danger`), and `<details class="bo-confirm">` drawer featuring a clear confirmation banner, optional `maintenance_title` / `maintenance_message` fields when enabling maintenance mode, `backoffice/_confirm.html` (`reason_required=1`), and `Confirm` button.
+   - **Features**: Renders `{{ f.label }}` + `<code>{{ f.key }}</code>` + `Per bond`/`Global` tag, `{{ f.help }}` + 7-day check telemetry and 90-day `unused 90 days` pill, global `ON`/`OFF` + per-bond override pills, and `<details class="bo-confirm">` drawer with `bond` selector (when `f.per_bond`), `value` selector (On/Off/Remove bond override), `backoffice/_confirm.html` (`reason_required=1`), and `Confirm` button.
+   - **Identity & onboarding policy**: Renders `{{ p.label }}` + `<code>{{ p.key }}</code>`, `{{ p.help }}`, `{{ p.formatted_value }}` status pill, and `<details class="bo-confirm">` drawer with comma-separated domain input + placeholder for `identity.company_domains` or bounded `type="number"` (`min`/`max`/`step="1"`) + unit suffix (`{{ p.unit }}`) for numeric settings, `backoffice/_confirm.html`, and `Save` button. All existing form field names (`action`, `key`, `value`, `bond`, `reason`, `confirm_password`, `maintenance_title`, `maintenance_message`) are preserved.
+   - **Stored policy values**: Updated table to display readable `{{ f.label }}` alongside `<code>{{ f.key }}</code>`, `Scope` pill (`{{ f.bond_code|default:"Global" }}`), `<code>{{ f.value }}</code>`, `Changed by`, and `When`.
+2. **Styling & Mobile Responsiveness (`backoffice/static/backoffice/backoffice.css`)**:
+   - Added `.bo-controls-table`, `.bo-ctrl-head`, `.bo-ctrl-row`, `.bo-ctrl-cell`, `.bo-ctrl-name`, `.bo-ctrl-meta`, `.bo-ctrl-desc`, `.bo-ctrl-telemetry`, `.bo-ctrl-status`, `.bo-ctrl-val-pill`, `.bo-ctrl-action`, `.bo-ctrl-drawer`, `.bo-ctrl-banner`, `.bo-input-unit`, `.bo-unit`, and `.bo-ctrl-submit` rules using existing theme tokens (`--c-surface`, `--c-surface-tint`, `--c-ground`, `--c-line`, `--c-line-soft`, `--c-muted`, `--c-bad`, etc.).
+   - Added `@media (max-width: 860px)` responsive card stacking with `data-label` headings and full-width touch targets (`min-height: 42px`) with zero horizontal overflow.
+3. **Cache Busting (`backoffice/templates/backoffice/base.html`)**:
+   - Bumped `backoffice.css?v=r10` to `backoffice.css?v=r11`.
+
+---
+
+## 47. Feature: Dynamic Queue Render Chunk Size from Backoffice Settings - [COMPLETED]
+
+### 47.1 Requirements
+1. **Consume Server-Configured `render_chunk_size` in Queue Tab (`core/static/core/js/tab_queue.js`)**:
+   - Change `const _QUEUE_RENDER_CHUNK = 80;` to `let _queueRenderChunk = 80;` and update `showMoreQueueCards()` + `loadQueuePairs()` to use `_queueRenderChunk` (when `/api/pairs/` returns `data.render_chunk_size`, clamp between `20` and `500` and apply it before `renderQueueCards()`).
+2. **Cache Busting & Verification**:
+   - Bump `tab_queue.js?v=` in `core/templates/core/base.html`.
+   - Mark Section 47 `[COMPLETED]` with `47.2 Implemented Changes` and verify `node --check core/static/core/js/tab_queue.js`.
+
+### 47.2 Implemented Changes
+1. **Dynamic Render Chunk Size (`core/static/core/js/tab_queue.js`)**:
+   - Replaced `const _QUEUE_RENDER_CHUNK = 80;` with `let _queueRenderChunk = 80;` and updated all chunk references (`_queueRenderLimit` initialization, `showMoreQueueCards()`, `onQueueSearchInput()`, `clearQueueSearch()`, `setWorkQueueFilter()`, and `renderQueueCards()`).
+   - Updated `fetchPairs()` (the `/api/pairs/` loader in `tab_queue.js`) to read `data.render_chunk_size`, validate it as a positive finite number, clamp it to `[20, 500]` via `Math.max(20, Math.min(500, Math.round(serverChunk)))`, assign `_queueRenderChunk`, and reset `_queueRenderLimit = _queueRenderChunk` before calling `renderQueueCards()`.
+2. **Cache Busting (`core/templates/core/base.html`)**:
+   - Bumped `tab_queue.js?v=r6` to `tab_queue.js?v=r7`.
+
+---
+
+## 48. Feature: Backoffice Services 4-Column Control Layout, Readable Labels & Equal-Width Reason/Password Fields - [COMPLETED]
+
+### 48.1 Requirements
+1. **Equal-Width Reason & Password Fields Across All Confirmations (`backoffice/templates/backoffice/_confirm.html`, `backoffice/static/backoffice/backoffice.css`)**:
+   - Wrap `.bo-confirm-reason` and `.bo-confirm-password` inside `.bo-confirm-fields` so wherever Reason and Password inputs appear (inside `.bo-ctrl-drawer` on `controls.html` and `services.html` AND in inline forms like Connections, Run now on this server, machine action bars, and Send to every laptop on `services.html`), both input fields share **exact equal width / length** (`width: 100%; min-width: 0;`) on desktop and stack cleanly under `@media (max-width: 860px)`.
+2. **Structured 4-Column `Name | Description | Status | Action & Confirmation` Layout on `/backoffice/services/` (`backoffice/templates/backoffice/services.html`, `backoffice/static/backoffice/backoffice.css`)**:
+   - Refactor **ITMS sync (`sync_settings`)** and **Other central settings (`other_settings`)** in `services.html` into `.bo-controls-table` 4-column rows matching `controls.html`:
+     - **Name**: `{{ s.label }}` + `<code>{{ s.key }}</code>` + `Synced centrally` (`ok`) or `Default` (`muted`) pill.
+     - **Description**: `{{ s.help }}` (+ interval summary like `Every N min` for interval keys and min/max bounds where applicable).
+     - **Status**: `<span class="pill ok/muted">ON/OFF</span>` for bools, or `<span class="bo-ctrl-val-pill">{{ s.formatted_value }}</span>` for scalar/select/model settings.
+     - **Action & Confirmation**: `<details class="bo-confirm"><summary class="bo-btn small">Edit</summary>` expanding a `.bo-ctrl-drawer` containing the typed value field (checkbox, select, bounded numeric input with `.bo-input-unit` + `.bo-unit`, or text input), `backoffice/_confirm.html` (equal-width Reason & Password inputs), and `Save` button.
+   - Refactor **Connections (`#connections-card`)** to use the 4-column `.bo-controls-table` structure (`Name` / `Description` / `Status` / `Action & Confirmation`) cleanly with mobile card stacking under `@media (max-width: 860px)`.
+   - Ensure **Commands sent to laptops** (`c.command_label` + `<code>{{ c.command }}</code>`) and **Runs on this server** (`r.action_label` + `<code>{{ r.action }}</code>`) display readable human labels alongside codes, and add responsive mobile stacking cleanly where appropriate.
+3. **Cache Busting & Verification**:
+   - Bump `backoffice.css?v=r12` in `backoffice/templates/backoffice/base.html`.
+   - Mark Section 48 as `[COMPLETED]` with `48.2 Implemented Changes`.
+
+### 48.2 Implemented Changes
+1. **Equal-Width Confirmation Inputs (`backoffice/templates/backoffice/_confirm.html`, `backoffice/static/backoffice/backoffice.css`)**:
+   - Wrapped `.bo-confirm-reason` and `.bo-confirm-password` in `.bo-confirm-fields`.
+   - Added `.bo-confirm-fields` 2-column CSS grid (`repeat(2, minmax(0, 1fr))`) with `min-width: 0; width: 100%;` on inputs and `:only-child` full-span fallback when the 15-minute step-up window is fresh.
+   - Stacked `.bo-confirm-fields` at full `width: 100%` inside `.bo-ctrl-drawer` and under `@media (max-width: 860px)` / `@media (max-width: 600px)`, updating `.bo-sup-fix` and `#sup-start` rules so Reason and Password inputs always match in width/length.
+2. **Services 4-Column Control Layout & Readable Labels (`backoffice/templates/backoffice/services.html`, `backoffice/templates/backoffice/_service_setting_row.html`, `backoffice/static/backoffice/backoffice.css`)**:
+   - Converted **ITMS sync (`sync_settings`)** and **Other central settings (`other_settings`)** into 4-column `.bo-controls-table` rows (`Name` | `Description` | `Status` | `Action & Confirmation`) using shared `_service_setting_row.html` with readable `s.label`, `<code>{{ s.key }}</code>`, `Synced centrally`/`Default` pills, `s.help` + interval/range metadata, formatted status pills (`ON`/`OFF` or `.bo-ctrl-val-pill`), and `<details class="bo-confirm">` `.bo-ctrl-drawer` edit forms preserving all `POST` fields (`kind="setting"`, `key`, `value`, `reason`, `confirm_password`).
+   - Converted **Connections (`#connections-card`)** to the 4-column `.bo-controls-table` layout with readable state/failure pills and `<details class="bo-confirm">` drawer preserving `kind="breaker"`, `name`, `action`, `minutes`, `reason`, and `confirm_password`.
+   - Updated **Commands sent to laptops** and **Runs on this server** to show `c.command_label` / `r.action_label` alongside `<code>{{ c.command }}</code>` / `<code>{{ r.action }}</code>`, and added `.bo-table-stack` (`data-label`) + `.bo-svc-action-form` mobile card stacking under `@media (max-width: 860px)`.
+3. **Cache Busting (`backoffice/templates/backoffice/base.html`)**:
+   - Bumped `backoffice.css?v=r11` to `backoffice.css?v=r12`.
+
+---
+
+## 49. Feature: OS-Accurate Backoffice Technical Health & Resource Metrics - [COMPLETED]
+
+### 49.1 Requirements
+1. **OS-Accurate Health Meters (`backoffice/templates/backoffice/technical.html`)**:
+   - **Disk (`#meter-disk`)**: Show `{{ server_health.disk.mount }}` in the subline (`{{ server_health.disk.free_gb }} GB free on {{ server_health.disk.mount }} ({{ server_health.disk.percent_used }}% used)`) so admins know which drive/mount holds `BASE_DIR` on Windows (`F:`) or Linux (`/`).
+   - **Memory (`#meter-memory`)**: Remove the hardcoded `"Memory figures come from Linux servers only."` fallback string; render `{{ server_health.memory_sub }}` dynamically (Windows hosts now populate `total_mb`, `available_mb`, and `percent_used` via `GlobalMemoryStatusEx`).
+   - **Processor (`#meter-load`)**: Render `{{ server_health.load_display|default:"Unavailable" }}` (load averages on Linux, live CPU % on Windows) and `{{ server_health.load_sub }}` (shows core count cleanly), and render a `.bar` indicator when `server_health.cpu_percent is not None` (`.high` when `>= 85`).
+2. **OS-Appropriate Units, Controls & System Metadata (`technical.html`)**:
+   - **`#health-units`**: Prefer `u.state_label|default:u.state|capfirst` inside the status `.pill` so Windows processes (`python.exe (PID ...)` -> `Running`), `ITMSVerificationService` (`Not installed` / `Stopped` / `Running`), active DB (`SQLite 3 Database` / `PostgreSQL Database` -> `Running` / `Error`), and Linux systemd units all display accurate status labels.
+   - **Service controls empty state**: Update `{% empty %}` to explain clearly: `No server service controls apply on {{ server_health.os_name|default:"this host" }}.` (Linux hosts continue rendering all `HOST_ACTIONS`).
+   - **System card (`dl.bo-kv`)**: Add `<dt>Operating system</dt><dd class="tnum">{{ server_health.os_name }} · Python {{ server_health.python_version }} · {{ server_health.cpu_cores }} cores</dd>` cleanly inside System metadata.
+3. **Live Refresh Script (`refreshHealth()` in `technical.html`)**:
+   - Update `unitPill(u)` to use `u.state_label` when present with safe fallback.
+   - Update `refreshHealth()` for `#meter-disk` (`d.disk.mount`), `#meter-memory` (`d.memory_sub` cleanly when available or unavailable), and `#meter-load` (`d.load_display`, `d.load_sub`, `d.cpu_percent`).
+4. **Verification**:
+   - Verify no inline JS syntax errors and mark Section 49 `[COMPLETED]` with `49.2 Implemented Changes`.
+
+### 49.2 Implemented Changes
+1. **OS-Accurate Health Meters (`backoffice/templates/backoffice/technical.html`)**:
+   - Updated `#meter-disk` subline to `{{ server_health.disk.free_gb }} GB free on {{ server_health.disk.mount|default:"/" }} ({{ server_health.disk.percent_used }}% used)`.
+   - Replaced hardcoded `"Memory figures come from Linux servers only."` in `#meter-memory` with `{{ server_health.memory_sub }}` across both populated and unavailable states.
+   - Updated `#meter-load` to render `{{ server_health.load_display|default:"Unavailable" }}`, conditional `.bar` (with `.high` when `>= 85`) when `server_health.cpu_percent is not None`, and `{{ server_health.load_sub }}`.
+2. **Units, Controls & System Metadata (`backoffice/templates/backoffice/technical.html`)**:
+   - Updated `#health-units` status `.pill` to prefer `u.state_label` with safe fallback (`Running` / `Unavailable` / capitalized `u.state`).
+   - Updated Service controls `{% empty %}` message to `No server service controls apply on {{ server_health.os_name|default:"this host" }}.`.
+   - Added `<dt>Operating system</dt><dd class="tnum">{{ server_health.os_name }} · Python {{ server_health.python_version }} · {{ server_health.cpu_cores }} cores</dd>` inside the System `<dl class="bo-kv">`.
+3. **Live Refresh Script (`backoffice/templates/backoffice/technical.html`)**:
+   - Updated `unitPill(u)` to prefer `u.state_label` with safe fallback.
+   - Updated `refreshHealth()` to consume `d.disk.mount`, `d.memory_sub` (both populated and unavailable branches), `d.load_display`, `d.load_sub`, and `d.cpu_percent` (dynamically creating/removing/updating `.bar` on `#meter-load`).
+
+---
+
+## 50. Feature: Discoverable Backoffice Support Hub ("View as User") & Vision Pipeline Controls - [COMPLETED]
+
+### 50.1 Requirements
+1. **Sidebar & Mobile Navigation (`backoffice/templates/backoffice/base.html`)**:
+   - Add a dedicated **Support** navigation link directly under **People** (right after `People` and before `Access requests`):
+     `<a href="{% url 'backoffice:support_hub' %}" class="{% if a == 'support' %}active{% endif %}">{% icon "eye" %}<span>Support</span>{% if nav_unread_photos %}<span class="bo-count" title="Unread or failed photos">{{ nav_unread_photos }}</span>{% endif %}</a>`
+   - Include `'support'` in the mobile bottom `.bo-tabs` `People` active check (`a == 'people' or a == 'support' or a == 'access' or a == 'roles'`).
+2. **New Support Hub Template (`backoffice/templates/backoffice/support.html`)**:
+   - Extends `backoffice/base.html`.
+   - Page heading (`bo-head`): `Support & view as user` + subtitle explaining zero-password troubleshooting (view an operator's screen, run vision OCR on unread photos, sync ITMS, or retry failed installs).
+   - **Unread photos & fleet vision card**: Displays `fleet_unread_count` (`NEW` / `PROCESSING` / `FAILED`) and `fleet_needs_review_count` (`NEEDS_REVIEW`) pills, plus `<details class="bo-confirm"><summary class="bo-btn {% if fleet_unread_count %}primary{% endif %} small">{% icon "match" %}Run vision pipeline</summary>` form (`POST` `action="run_vision"`, checkbox `name="include_needs_review"`, `{% include "backoffice/_confirm.html" %}`, submit button).
+   - **Filter bar**: `q` (search), `bond` select, checkbox `issues=1` (`Needs attention only`), `Filter` button.
+   - **Operators table (`.bo-table.bo-table-stack`)**:
+     - Columns: `Person` | `Roles & bonds` | `Photos & installs` | `Support actions`.
+     - Shows `r.unread_photos` unread/failed photos, `r.stuck_pairs` stuck installs, ITMS status pill (`ITMS ok` / `ITMS expired` / `No ITMS`), and right-aligned actions:
+       1. `<a class="bo-btn small" href="{% url 'backoffice:person_detail' r.user.pk %}#support">Diagnostics</a>`
+       2. `<details class="bo-confirm"><summary class="bo-btn small primary">{% icon "eye" %}Open their screen</summary>` posting directly to `{% url 'backoffice:support_start' r.user.pk %}` with `mode` select (`read_only` Look only vs `assist` Assist and fix), `bond_code` select when `r.bonds|length > 1` (or hidden when 1 bond), `{% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}`, and `Start support session` submit button!
+3. **Quick Links on People List (`backoffice/templates/backoffice/people_list.html`)**:
+   - Add an `Actions` column to the People table linking directly to `<a class="bo-btn small" href="{% url 'backoffice:person_detail' r.user.pk %}#support">{% icon "eye" %}Support</a>` for active non-superusers so Support / View as user is visible from People too.
+4. **Vision Pipeline Trigger in Person Support (`backoffice/templates/backoffice/person_detail.html`)**:
+   - Add a **"Run vision pipeline on photos"** (`<input type="hidden" name="action" value="support_run_vision">`) card inside `.bo-sup-fixes` (`Fix it from here`), with `batch_id` select (`""` = all unread/failed photos for this operator/bond, plus `t.recent_batches`), checkbox `name="include_needs_review"` (`Also retry 'Needs review' photos`), `{% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}`, and `<button class="bo-btn">Run vision pipeline</button>`.
+5. **Vision Pipeline Trigger & Operator Support Links on Photos (`backoffice/templates/backoffice/photos.html`)**:
+   - Inside the filter bar/toolbar, show `{{ unprocessed_count }} unread/failed` and `{{ needs_review_count }} need review` summary plus `<details class="bo-confirm"><summary class="bo-btn small {% if unprocessed_count %}primary{% endif %}">{% icon "match" %}Run vision on filtered photos</summary>` posting `action="run_vision"` with hidden filter values (`q`, `account_email`, `facility`, `status`, `orientation`, `date`), checkbox `include_needs_review`, `{% include "backoffice/_confirm.html" %}`, and submit.
+   - Inside each `.bo-photo-meta` card:
+     - Link `img.batch.operator` directly to `<a href="{% url 'backoffice:person_detail' img.batch.operator.pk %}#support">{{ img.batch.operator.username }} (Support)</a>`.
+     - If `img.status in ('NEW','PROCESSING','FAILED','NEEDS_REVIEW')` and `not img.is_file_pruned`, provide a compact per-photo `<details class="bo-confirm"><summary class="bo-btn small">Run vision</summary>` form (`POST` `action="run_vision"`, `image_id={{ img.id }}`, `_confirm.html`, submit).
+6. **Styling & Cache Busting (`backoffice/static/backoffice/backoffice.css`, `backoffice/templates/backoffice/base.html`)**:
+   - Add clean `.bo-support-actions`, `.bo-photo-actions`, and responsive mobile `.bo-table-stack` styles using existing design tokens, and bump `backoffice.css?v=r12` to `backoffice.css?v=r13` in `base.html`.
+   - Mark Section 50 `[COMPLETED]` with `50.2 Implemented Changes` and verify template checks.
+
+### 50.2 Implemented Changes
+1. **Navigation & Cache Busting (`backoffice/templates/backoffice/base.html`)**:
+   - Added **Support** nav link (`{% url 'backoffice:support_hub' %}` with `{% icon "eye" %}` and `nav_unread_photos` `.bo-count` badge) directly below **People** and before **Access requests**.
+   - Highlighted mobile `.bo-tabs` **People** tab when `a == 'support'`.
+   - Bumped `backoffice.css?v=r12` to `backoffice.css?v=r13`.
+2. **Support Hub (`backoffice/templates/backoffice/support.html`)**:
+   - Created `support.html` extending `backoffice/base.html` with `.bo-head`, Fleet unread photos & vision card (`fleet_unread_count`, `fleet_needs_review_count`, `<details class="bo-confirm">` form with `action="run_vision"`, `include_needs_review`, `_confirm.html`), Filter bar (`q`, `bond`, `issues=1`), `.bo-table.bo-table-stack` operator directory with role/bond pills, unread photo & stuck install counters, ITMS status pill, `Diagnostics` link (`person_detail` `#support`), `<details class="bo-confirm">` `Open their screen` form posting to `{% url 'backoffice:support_start' r.user.pk %}` (`mode`, `bond_code` select/hidden, `_confirm.html` with `reason_required=1`), and pagination.
+3. **People List (`backoffice/templates/backoffice/people_list.html`)**:
+   - Loaded `close_ui` and added `Actions` column linking active non-superusers to `{% url 'backoffice:person_detail' r.user.pk %}#support` (`Support`).
+4. **Person Diagnostics (`backoffice/templates/backoffice/person_detail.html`)**:
+   - Added the 5th card in `.bo-sup-fixes`: **Run vision pipeline on photos** (`action="support_run_vision"`, `batch_id` select, `include_needs_review` checkbox, `_confirm.html` with `reason_required=1`, submit button).
+5. **Photos Browser (`backoffice/templates/backoffice/photos.html`)**:
+   - Added `.bo-photo-vision-bar` sibling to the `<form method="get">` filter form displaying `unprocessed_count` unread/failed and `needs_review_count` need review pills plus `<details class="bo-confirm">` `Run vision on filtered photos` form (`action="run_vision"` preserving `q`, `account_email`, `facility`, `status`, `orientation`, `date` + `include_needs_review` + `_confirm.html`).
+   - Linked `img.batch.operator` to `person_detail#support` and added compact per-photo `<details class="bo-confirm">` `Run vision` form when `!img.is_file_pruned` and status is `NEW`, `PROCESSING`, `FAILED`, or `NEEDS_REVIEW`.
+6. **Styling (`backoffice/static/backoffice/backoffice.css`)**:
+   - Added `details.bo-confirm > summary.bo-btn`, `.bo-support-vision-bar`, `.bo-photo-vision-bar`, `.bo-support-actions`, `.bo-support-drawer`, and `.bo-photo-actions` rules plus `@media (max-width: 860px)` responsive stacking using existing Backoffice design tokens.
+
+---
+
+## 51. Polish: Person `#support` Complete Indicator Alignment & Admin Explanation Card - [COMPLETED]
+
+### 51.1 Requirements
+1. **Support Tab Red Indicator & Counts Strip (`backoffice/templates/backoffice/person_detail.html`)**:
+   - Include `c.unread_photos` in the `#support` tab indicator condition (`{% if c.failed or c.outbox or c.conflict or c.unread_photos or support_triage.itms.tone == 'danger' %}`) so unread/failed photos reliably light up the red attention dot alongside failed/outbox/conflict pairs and ITMS errors.
+   - Add `<li class="{% if t.counts.unread_photos %}bad{% endif %}"><span class="n">{{ t.counts.unread_photos|default:0 }}</span><span class="l">Unread photos</span></li>` inside `.bo-sup-counts` (and update JS `render(t)` to render `cnt(c.unread_photos, "Unread photos", 1)` dynamically).
+2. **Actionable Problem Pair Guidance (`person_detail.html`)**:
+   - For `p.status == 'CONFLICT'` in `Installs with a problem`, render `<a class="bo-btn small" href="#sup-fix-orders">{% icon "orders" %}Sync / match</a>` (or anchor to `#sup-fix-section`) when no retry button applies, so admins immediately see how to resolve `Order Conflict` items without wondering why a red row had no action. Give `.bo-sup-fixes` or its forms clear anchor IDs (`#sup-fix-orders`, `#sup-fix-rematch`).
+3. **`Open their screen` Info Card for Superusers (`person_detail.html`)**:
+   - Add an `{% else %}` branch to `{% if not person.is_superuser %}` rendering:
+     ```html
+     <div class="bo-card">
+         <h2>{% icon "eye" %}Open their screen</h2>
+         <p class="bo-muted">Support sessions apply to non-administrator operator accounts so you can view or assist their screen without asking for passwords. Visit <a href="{% url 'backoffice:support_hub' %}">Support</a> in the sidebar to inspect operators.</p>
+     </div>
+     ```
+     so visiting `/backoffice/people/1/#support` (an administrator profile) never appears missing a section or leaves the admin wondering why "Open their screen" disappeared.
+4. **Verification**:
+   - Verify template syntax + JS handler check + mark Section 51 `[COMPLETED]` with `51.2 Implemented Changes`.
+
+### 51.2 Implemented Changes
+1. **Support Tab Indicator & Counts Strip (`backoffice/templates/backoffice/person_detail.html`, `backoffice/static/backoffice/backoffice.css`, `backoffice/templates/backoffice/base.html`)**:
+   - Added `c.unread_photos` to the `#support` tab `.bo-dot-bad` condition (`{% if c.failed or c.outbox or c.conflict or c.unread_photos or support_triage.itms.tone == 'danger' %}`).
+   - Added `<li class="{% if t.counts.unread_photos %}bad{% endif %}"><span class="n">{{ t.counts.unread_photos|default:0 }}</span><span class="l">Unread photos</span></li>` inside `.bo-sup-counts` and updated JS `render(t)` to output `cnt(c.unread_photos, "Unread photos", 1)` dynamically.
+   - Updated `.bo-sup-counts` desktop grid in `backoffice.css` from 5 to 6 columns (`repeat(6, minmax(0, 1fr))`) and bumped `backoffice.css?v=r13` to `backoffice.css?v=r14` in `backoffice/templates/backoffice/base.html`.
+2. **Actionable Conflict Guidance & Anchor Navigation (`backoffice/templates/backoffice/person_detail.html`)**:
+   - Added `id="sup-fix-orders"` on the `support_sync_orders` form and `id="sup-fix-rematch"` on the `support_rerun_matching` form under `.bo-sup-fixes`.
+   - Rendered `<a class="bo-btn small" href="#sup-fix-orders">{% icon "orders" %}Sync / match</a>` for `p.status == 'CONFLICT'` in both the Django template and JS `render(t)` (`<span class="ico ico-orders" aria-hidden="true"></span>Sync / match`).
+   - Updated `show(name)` in the tab controller script so in-panel anchor hashes such as `#sup-fix-orders` resolve their enclosing `.bo-tabpanel` (`#support`) instead of hiding all panels, and scroll smoothly to the target form.
+3. **Administrator Info Card (`backoffice/templates/backoffice/person_detail.html`)**:
+   - Added the `{% else %}` branch on `{% if not person.is_superuser %}` rendering the `Open their screen` info card explaining that support sessions apply to non-administrator operator accounts and linking to `{% url 'backoffice:support_hub' %}`.
+
+---
+
+## 52. Feature: Sharp Top-to-Bottom Photos, Consolidated Filters & Bond/Account Photo Scoping - [COMPLETED]
+
+### 52.1 Requirements
+1. **Backoffice Photos Template (`backoffice/templates/backoffice/photos.html`)**:
+   - **Consolidate Filters**: Replace the separate `ITMS account` (`account_email`), `Bond` (`facility`), and `Side` (`orientation`) controls with a clean 4-field toolbar:
+     1. `Search` (`q`)
+     2. Unified `Bond / ITMS account` `<select name="scope">` (`All` + `scope_options` from `views.photos`)
+     3. `Status` (`status`)
+     4. `Day` (`date`)
+     Update hidden filter inputs inside the `run_vision` drawer forms to preserve `scope`, `q`, `status`, and `date` (and keep `account_email`/`facility` fallback hidden if present without `scope`).
+   - **Crisp Top-to-Bottom Image Display & Fast Loading**:
+     - Keep `img.thumb_url` (which now resolves `preview_file` -> `vault_file` -> `thumbnail_file` served via `/media/` + Nginx `X-Accel-Redirect`), add `decoding="async"`, and keep `loading="lazy"`.
+   - **Important Photo Details Only**:
+     - Simplify `.bo-photo-meta` to 3 concise lines:
+       - Line 1: Plate (`detected_plate` / `order_guided_plate` / `"No plate read"`) + compact Side badge (`Front`/`Rear`) + Status pill (`img.get_status_display`).
+       - Line 2: Bond (`img.batch.facility_code`) + ITMS account (`img.batch.account_email`) + compact operator Support link (`@username`).
+       - Line 3: Short timestamp (`img.ingested_at|date:"j M, H:i"`) + conditional `Run vision` action when needed. Put `batch_id` in a `title="..."` tooltip instead of printing long batch IDs on every card.
+2. **Backoffice Photo Grid Styling (`backoffice/static/backoffice/backoffice.css` & `base.html`)**:
+   - Update `.bo-photo img, .bo-photo-none` from `aspect-ratio: 4 / 3; object-fit: cover;` to `aspect-ratio: 1 / 1; object-fit: contain; object-position: center; background: var(--c-sunken, #16181d);` so tall vertical front/rear photos fit completely from top to bottom with the upper number plate 100% visible and uncropped.
+   - Bump `backoffice.css?v=r14` to `backoffice.css?v=r15` in `backoffice/templates/backoffice/base.html`.
+3. **Operator App — Bond & Account Photos under Batches (`core/templates/core/tabs/tab_batches.html`, `core/static/core/js/tab_batches.js`, `core/static/core/css/r_batches.css`, `core/templates/core/base.html`)**:
+   - Rename the **"All Server Photos"** sub-tab button/labels/empty states cleanly to **"Photos"** (`#btn-batches-mode-server`: `{% icon "image" %} Photos`; summary `"Loading photos..."`; empty state `"No photos found"`; `aria-label="Bond and account photos"`; JS `counts` `"photo"` instead of `"server photo"`).
+   - Consolidate `#sp-filter-drawer` filters: remove redundant `Account`, `Facility`, and `Side` controls (keeping `Search`, `Status`, `Date`, `Include pruned`) since `/api/images/` is strictly scoped to the user's bond and ITMS account!
+   - In `tab_batches.js` `fetchServerPhotos()`:
+     - Use crisp `const thumbSrc = img.preview_url || img.url || img.thumb_url || "";` instead of blurry `img.thumb_url` first, with `loading="lazy" decoding="async"`.
+     - Simplify card `.bt-sp-cap` / `.bt-sp-meta` to show only essential details: Plate + Status, Side badge, Bond/time, omitting noisy full batch hash IDs/file paths on the card face (`title` tooltip only).
+     - Safely handle optional removed filter inputs (`sp-filter-account`, `sp-filter-facility`, `sp-filter-orientation`) in `fetchServerPhotos()` and `resetServerPhotosFilters()` cleanly.
+   - In `core/static/core/css/r_batches.css`:
+     - Update `#pane-batches .bt-sp-thumb` from `aspect-ratio: 4 / 3` to `aspect-ratio: 1 / 1` and `#pane-batches .bt-sp-thumb img` from `object-fit: cover` to `object-fit: contain; object-position: center;` so full front/rear photos fit top-to-bottom without clipping upper front license plates.
+   - Bump `r_batches.css?v=r3` -> `r_batches.css?v=r4` and `tab_batches.js?v=r7` -> `tab_batches.js?v=r8` in `core/templates/core/base.html`.
+4. **Verification**:
+   - Verify `node --check core/static/core/js/tab_batches.js`, `check_handlers.py`, Django templates, and mark Section 52 `[COMPLETED]`.
+
+---
+
+## 53. Feature: Backoffice Reports Bond & ITMS Account Scoping & Breakdown - [COMPLETED]
+
+### 53.1 Requirements
+1. **ITMS Account & Bond Filter Preservation (`backoffice/templates/backoffice/reports.html`)**:
+   - Preserve `&amp;account={{ selected_account|urlencode }}` across:
+     - Top period links (`24 hours`, `7 days`, `30 days`).
+     - Monthly summary filter `<form method="get">` (add a `<select id="bo-month-account" name="account">` dropdown with `<option value="ALL">All ITMS accounts</option>` and `{% for a in account_options %}`).
+     - All CSV download links (`Download monthly CSV`, `Day by day`, `Orders`, `Photo pairs and submissions`, `Stock movements`).
+   - Update `.bo-month-title` subtitle to show `{% if selected_bond == "ALL" %}All bonds{% else %}Bond {{ selected_bond }}{% endif %}{% if selected_account != "ALL" %} · {{ selected_account }}{% endif %}` cleanly.
+   - Update top page subtitle and empty-state note to reflect selected bond / ITMS account when filtered.
+2. **By Bond & ITMS Account Breakdown Card (`reports.html`)**:
+   - Add a crisp **By Bond & ITMS account** table (`.bo-table.bo-table-stack`) inside `.bo-month` rendering `monthly.account_breakdown` (`bond_code`, `account_email`, `orders_total`, `orders_installed`, `pairs_total`, `pairs_submitted`, `pairs_issues`, `batches`, `photos`), with clickable links on Bond / ITMS account cells to filter directly (`?days={{ days }}&month={{ monthly.month|urlencode }}&bond={{ r.bond_code|urlencode }}` / `&account={{ r.account_email|urlencode }}`).
+   - Update the top `monthly` visibility check to also include `monthly.account_breakdown`.
+3. **Verification**:
+   - Verify Django template compilation and mark Section 53 `[COMPLETED]` with `53.2 Implemented Changes`.
+
+### 53.2 Implemented Changes
+1. **ITMS Account & Bond Filter Preservation (`backoffice/templates/backoffice/reports.html`)**:
+   - Preserved `&amp;account={{ selected_account|urlencode }}` across all top period links (`24 hours`, `7 days`, `30 days`) and all monthly CSV export links (`Download monthly CSV`, `Day by day`, `Orders`, `Photo pairs and submissions`, `Stock movements`).
+   - Added the `<select id="bo-month-account" name="account">` (`All ITMS accounts` + `account_options`) dropdown inside the Monthly summary `<form method="get">`, plus a `Clear` link when `selected_bond != "ALL"` or `selected_account != "ALL"`.
+   - Updated the top page subtitle, top table empty-state note, `.bo-month-title` subtitle, and monthly empty-state message to include `selected_bond` and `selected_account` when filtered.
+2. **By Bond & ITMS Account Breakdown Card (`backoffice/templates/backoffice/reports.html`, `backoffice/static/backoffice/backoffice.css`, `backoffice/templates/backoffice/base.html`)**:
+   - Updated the `monthly` visibility `{% if %}` condition to include `monthly.account_breakdown`.
+   - Added the **By Bond & ITMS account** `.bo-card` above `Day by day` inside `.bo-month` with a `.bo-table.bo-table-stack.bo-month-acct-table` rendering `Bond`, `ITMS account`, `Orders`, `Installed`, `Pairs`, `Submitted`, `Issues`, `Batches`, and `Photos`, with mobile `data-label` attributes, `.bo-bad` issue highlighting, and clickable filter links on non-`-` Bond and non-`(unassigned)` ITMS account cells.
+   - Added `.bo-num` and `.bo-month-acct-table` responsive alignment rules in `backoffice/static/backoffice/backoffice.css` and bumped `backoffice.css?v=r15` to `backoffice.css?v=r16` in `backoffice/templates/backoffice/base.html`.
+
+
+### 52.2 Implemented Changes
+1. **Backoffice Photos (`backoffice/templates/backoffice/photos.html`, `backoffice/static/backoffice/backoffice.css`, `backoffice/templates/backoffice/base.html`)**:
+   - Consolidated the filter bar into 4 controls: `Search` (`#ph-q`), unified `Bond / ITMS account` (`#ph-scope`, `name="scope"` over `scope_options` matching `opt.value == f.scope`), `Status` (`#ph-st`), and `Day` (`#ph-date`), removing separate `ITMS account`, `Bond`, and `Side` selects while preserving `q`, `scope`, `status`, `date` (and conditional `account_email`/`facility` fallback) in both `run_vision` forms.
+   - Simplified `.bo-photo-meta` to 3 concise rows (`.bo-photo-top` for plate + Side/Status, `.bo-photo-sub` for Bond · ITMS account + `@username` Support link, `.bo-photo-foot` for `j M, H:i` timestamp + conditional `Run vision` drawer) and moved `batch_id` into the `.bo-photo-meta` `title` tooltip.
+   - Added `decoding="async"` alongside `loading="lazy"` on photo `<img>` tags, updated `.bo-photo img, .bo-photo-none` in `backoffice.css` to `aspect-ratio: 1 / 1; object-fit: contain; object-position: center; background: var(--c-sunken, #16181d);`, and bumped `backoffice.css?v=r14` to `backoffice.css?v=r15` in `backoffice/templates/backoffice/base.html`.
+2. **Operator App — Bond & Account Photos (`core/templates/core/tabs/tab_batches.html`, `core/static/core/js/tab_batches.js`, `core/static/core/css/r_batches.css`, `core/templates/core/modals.html`, `core/templates/core/base.html`)**:
+   - Renamed the `"All Server Photos"` sub-tab, summary, empty state, ARIA labels (`aria-label="Bond and account photos"`), lightbox fallback title (`Photo`), and JS counter labels (`photo`/`photos`) cleanly to `"Photos"`.
+   - Consolidated `#sp-filter-drawer` to `Status`, `Date`, and `Include pruned` alongside `#sp-filter-q`, removing the redundant `Account`, `Facility`, and `Side` controls while guarding optional DOM lookups cleanly in `fetchServerPhotos()` and `resetServerPhotosFilters()`.
+   - Updated `fetchServerPhotos()` in `tab_batches.js` to prefer `img.preview_url || img.url || img.thumb_url || ""` with `loading="lazy" decoding="async"`, render concise card metadata (plate + status, side badge, bond/time + optional OCR confidence) with raw batch/file details moved to the `title` tooltip, and updated `#pane-batches .bt-sp-thumb` / `#pane-batches .bt-sp-thumb img` in `r_batches.css` to `aspect-ratio: 1 / 1` and `object-fit: contain; object-position: center;`.
+   - Bumped `r_batches.css?v=r3` to `r_batches.css?v=r4` and `tab_batches.js?v=r7` to `tab_batches.js?v=r8` in `core/templates/core/base.html`.
+
+---
+
+## 54. Security Suite: Device Eligibility & Requester Clarity, Sign-ins & Security Events Filters, and Audit Log Filters - [COMPLETED]
+
+### 54.1 Requirements
+1. **Backoffice Devices (`backoffice/templates/backoffice/devices.html`)**:
+   - **Requested by column**: Render `{{ d.req_label }}` (`request_name` or linked user / authorized email fallback), `{{ d.req_email }}`, `{{ d.link_label }}` (linked method pill), `request_note`, and `requested_at|date:"Y-m-d H:i"` so "Requested by" is populated consistently.
+   - **OS / browser / hardware column**:
+     - If `not d.eligible`: render a crisp `<span class="pill danger">Device not eligible to use CLOSE Copilot</span>` badge with subtext `{{ d.ineligible_reason|default:"Missing OS, browser, or hardware details" }}`.
+     - If `d.eligible`: render `d.os_name`, `d.os_version`, `d.device_model`, `d.browser` `d.browser_version`, and hardware `details` (`client` + `server.hints`).
+   - **Actions**: When `not d.eligible`, disable/omit the quick `Approve` button (or show `"Ineligible — cannot approve"` alongside `Block`) so administrators don't approve ineligible headless/missing-telemetry clients.
+2. **Backoffice Sign-ins & Security Events (`backoffice/templates/backoffice/signins.html`)**:
+   - Add an **Event type** `<select name="event_type">` filter inside the top filter form (over `event_types` `[(val, label), ...]`, preserving `who` and `show`) and preserve `event_type` in pagination links.
+   - Render clear human-readable sign-in reasons (`PASSWORD_OK` -> `Password sign-in`, `SESSION_RESUMED` -> `Auto session resume`, `SESSION_NEW_NETWORK` -> `Session new IP/device`, `QR_PAIRED` -> `QR pairing`, `INVITE_SIGNUP` -> `Invite sign-up`, `DEVICE_UNLOCK` -> `Device unlock`, etc.) alongside `LoginAttempt` rows.
+   - Update `SecurityEvent` severity pill conditions to style `INELIGIBLE`, `REJECTED`, `SUSPENDED`, `BURNED`, `DENIED`, `FAILED`, `LOCKED`, `ANOMALY`, `BLOCKED` as `.danger`; `SENT`, `REQUESTED`, `QR_PAIRED`, `SUPPORT_STARTED` as `.warn`; and `OK`, `APPROVED`, `GRANTED`, `SUPPORT_ENDED` as `.ok`.
+3. **Backoffice Audit Log (`backoffice/templates/backoffice/audit.html`)**:
+   - Add **Target type** (`target_type` select over `target_types`) and **Bond** (`bond` input/filter) to the Audit Log filter bar alongside `Action` and `Person / ID / Reason`, and preserve `action`, `target_type`, `bond`, `who` cleanly in pagination links.
+4. **Verification**:
+   - Verify template syntax cleanly and mark Section 54 `[COMPLETED]` with `54.2 Implemented Changes`.
+
+### 54.2 Implemented Changes
+1. **Backoffice Devices (`backoffice/templates/backoffice/devices.html`)**:
+   - **Requested by**: Updated the column to render `{{ d.req_label|default:"—" }}`, `{{ d.req_email }}`, compact `{{ d.link_label }}` `.pill.muted` badge, `d.request_note`, `d.requested_at|date:"Y-m-d H:i"`, and `via laptop install` when `d.install_id` is present.
+   - **OS / browser / hardware**: Added `d.eligible` branching — ineligible devices render `<span class="pill danger">Device not eligible to use CLOSE Copilot</span>` and `{{ d.ineligible_reason|default:"Missing OS, browser, or hardware details" }}`; eligible devices render `d.os_name`, `d.os_version`, `d.device_model`, `d.browser`, `d.browser_version`, and the expandable `<details class="bo-confirm">` hardware/client-hints drawer (`c` and `server.hints`).
+   - **Actions & Pagination**: Omitted the `Approve` form when `not d.eligible` and displayed `"Ineligible device — cannot approve"` alongside the `Block` form; URL-encoded `status` in `.bo-pager` links.
+2. **Backoffice Sign-ins & Security Events (`backoffice/templates/backoffice/signins.html`)**:
+   - Added `<div class="bo-field"><label for="si-event-type">Security event</label><select id="si-event-type" name="event_type">...</select></div>` iterating `event_types` (`val, label`), plus a `Clear` action when filters are active, and preserved `show`, `who`, and `event_type` with `urlencode` in `.bo-pager` links.
+   - Mapped `LoginAttempt.reason` codes (`PASSWORD_OK`, `SESSION_RESUMED`, `SESSION_NEW_NETWORK`, `QR_PAIRED`, `INVITE_SIGNUP`, `DEVICE_UNLOCK`, `BAD_CREDENTIALS`, `LOCKED`, `CLEARED_BY_ADMIN`, `ADMIN_NOT_FROM_THIS_PC`, `DEVICE_NOT_APPROVED`, `SUSPENDED`, `BURNED`) to human-readable labels with raw code preserved in `title="{{ a.reason }}"`.
+   - Expanded `SecurityEvent` severity `.pill` conditions to classify `INELIGIBLE`, `REJECTED`, `SUSPENDED`, `BURNED`, `DENIED`, `FAILED`, `LOCKED`, `REFUSED`, `ANOMALY`, and `BLOCKED` as `.danger`; `SENT`, `REQUESTED`, `QR_PAIRED`, and `SUPPORT_STARTED` as `.warn`; and remaining success/approval events as `.ok`, while displaying optional `e.bond_code` pills in the detail column.
+3. **Backoffice Audit Log (`backoffice/templates/backoffice/audit.html`)**:
+   - Added **Target type** (`<select id="au-target-type" name="target_type">` over `target_types`) and **Bond** (`<input id="au-bond" type="text" name="bond" ...>`) controls to the filter form, updated the `who` placeholder to `"Actor, target, ID or reason"`, added a `Clear` link when filters are active, displayed `e.target_type` / `e.target_id` metadata in the Target cell, and preserved `action`, `target_type`, `bond`, and `who` with `urlencode` in `.bo-pager` links.
+
+---
+
+## 55. Backoffice People, Profile, Roles & Django Groups, and Access Requests UI - [COMPLETED]
+
+### 55.1 Requirements
+1. **Backoffice People List (`backoffice/templates/backoffice/people_list.html`)**:
+   - Add quick status/summary filter pills at the top using `people_counts` (`ALL`, `ACTIVE`, `SUSPENDED`, `BURNED`, `NEEDS_ROLE`) alongside the existing filter form (`q`, `status`, `bond`, `role`), and add a **Django group** filter (`<select name="group">` over `groups` matching `g == group_name`).
+   - Show synced Django Groups (`r.groups` pills) and active bond (`r.active_facility`) in the table alongside Bond Roles (`r.roles`), plus quick links (`Profile` -> `person_detail`, `Support` -> `person_detail#support`, `Account` -> `person_detail#account`). Preserve all active query parameters (`q`, `status`, `bond`, `role`, `group`, `needs_role`) in `.bo-pager` links.
+2. **Backoffice Person Detail — Profile & Django Groups (`backoffice/templates/backoffice/person_detail.html`)**:
+   - Add a **Profile** tab (`data-tab="profile"`, `id="profile"`) alongside `Access`, `Support`, `Sign-ins and devices`, `Account`, and `History`:
+     - Display identity/profile details: `person.username`, `person.get_full_name`, `person.email`, `person.date_joined`, `person.last_login`, `person.is_active`, `person_profile.active_facility`, `origin_request.phone`, and link to `origin_request` (`access_detail`) if available.
+     - Include an **Edit profile** form (`method="post"`, `action=""` or current tab hash): hidden `action="update_profile"`, inputs for `first_name` (`person.first_name`), `last_name` (`person.last_name`), `email` (`person.email`), `active_facility` (`<select name="active_facility">` over `bonds`, preselecting `person_profile.active_facility`), `{% include "backoffice/_confirm.html" %}`, and `"Save profile"` button.
+   - Inside **`#access`**, keep the existing `Roles` (`set_person_roles`), `Bonds` (`set_helper_team_leader`, `add_manual_bond`, `remove_manual_bond`), and `Company email` (`attach_company_email`, `revoke_company_email`) cards intact, and add a **Django Groups & Permissions** `.bo-card`:
+     - List `django_groups.managed_groups` (`g.name` + `g.caps|length` perms) with a `"Sync Django groups"` form (`action="sync_groups"`).
+     - If `custom_groups` is non-empty, allow assigning extra non-managed Django groups (`action="set_custom_groups"`, checkboxes `name="custom_groups"` with `value="{{ g.pk }}"`, checked when `g.pk in person_custom_ids`, plus `{% include "backoffice/_confirm.html" %}`).
+     - Display the resolved Django capability permissions (`django_groups.permissions` & `django_groups.direct_permissions`: `codename`, `label`, `source`).
+3. **Backoffice Roles & Django Groups (`backoffice/templates/backoffice/roles.html`)**:
+   - Keep the 4 per-role edit cards (`Edit {{ col.name }}`, `name="role"`, `name="cap:{{ row.cap }}"`, `action="save"`, `action="reset_defaults"`, `{% include "backoffice/_confirm.html" %}`) intact so existing single-role workflows continue working unchanged.
+   - Upgrade the **Permission × Role matrix** into a live editable form (`action="save_matrix"`):
+     - Each row displays `row.label` and Django permission codename (`<code>{{ row.codename }}</code>`).
+     - Each role cell renders an accessible checkbox (`name="matrix:{{ cell.role }}:{{ row.cap }}"` checked when `cell.has`).
+     - Also provide a compact per-permission `"Assign roles"` `<details>` drawer on each row (`action="save_capability"`, hidden `cap="{{ row.cap }}"`, checkboxes `name="roles"` for every role column `col.role`, plus confirmation) so administrators can set all roles for any single permission in one place.
+     - Include a matrix footer (`{% include "backoffice/_confirm.html" %}` + `"Save matrix"` button).
+   - Add a `"Sync all users' Django groups"` action (`action="sync_all_groups"` + confirmation) and expand the **Django Groups** summary card to list `others` (`name`, `members`, `perms_count`, `description`) and `custom_groups`.
+4. **Backoffice Access Requests List & Detail (`backoffice/templates/backoffice/access_list.html`, `backoffice/templates/backoffice/access_detail.html`)**:
+   - **`access_list.html`**:
+     - Render `status_tabs` (`(code, label, count)`) with counts (`All`, `Pending`, `Approved`, `Invite sent`, `Active account`, `Rejected`, `Expired`, `Revoked`) and add search/filter bar (`q`, `bond`, `role`) preserving `status`.
+     - Show `Status` pill (`.warn` for `PENDING`, `.ok` for `GRANTED`/`USED`, `.danger` for `REJECTED`/`REVOKED`, `.muted` for `EXPIRED`) AND, when `r.linked_user` exists, show username link (`person_detail`) + account standing pill (`r.account_status`: `ACTIVE`/`SUSPENDED`/`BURNED`).
+     - Add an **Actions** column supporting quick inline POST forms (`request_pk={{ r.pk }}`):
+       - `PENDING` / `EXPIRED`: `Review` link (`access_detail`), `Grant` (`action="grant"`), collapsible `Reject` (`action="reject"`).
+       - `GRANTED`: `Re-send` (`action="reissue"`), collapsible confirm `Revoke` (`action="revoke"` + reason + `suspend_user` checkbox + `confirm_password`).
+       - `USED` or `r.linked_user`: collapsible confirm `Revoke` (`action="revoke"` + reason + `suspend_user` checkbox + `confirm_password`), plus if `r.account_status == 'ACTIVE'` collapsible confirm `Suspend` (`action="suspend_account"` + reason + `confirm_password`), or if `r.account_status == 'SUSPENDED'` collapsible confirm `Reinstate` (`action="reinstate_account"`).
+     - Preserve `{{ query }}` across `.bo-pager` pagination links.
+   - **`access_detail.html`**:
+     - Show linked user & current account standing (`target_state`) and active roles (`target_roles`) in the summary card.
+     - In the Action / Decide card:
+       - `PENDING` / `EXPIRED`: `Grant & send invite` (`action="grant"`) + `Reject` (`action="reject"`).
+       - `GRANTED`: `Re-send invite (new code)` (`action="reissue"`), **Revoke invite** (`action="revoke"` with reason + `_confirm.html`), and `Reject` (`action="reject"`).
+       - `USED` (or whenever `existing_user` is present, including `EXPIRED`/`REVOKED`):
+         - Show **Revoke granted access** form (`action="revoke"`, reason input, checkbox `name="suspend_user"` `"Also suspend user account"`, `{% include "backoffice/_confirm.html" %}`).
+         - If `existing_user` and `target_state == 'ACTIVE'`: **Suspend user account** form (`action="suspend_account"`, reason required, `{% include "backoffice/_confirm.html" %}`).
+         - If `existing_user` and `target_state == 'SUSPENDED'`: **Reinstate user account** form (`action="reinstate_account"`, `{% include "backoffice/_confirm.html" %}`).
+         - Quick links to `Manage profile & roles` (`person_detail`) and `Ban permanently` (`person_detail#account`).
+5. **Verification**:
+   - Ensure CSS styling in `backoffice/static/backoffice/backoffice.css` stays clean/responsive across mobile & desktop (bump CSS cache-buster query string in `base.html` if modified), run Django template compile check on all 5 templates, and mark Section 55 `[COMPLETED]` with `55.2 Implemented Changes`.
+
+### 55.2 Implemented Changes
+1. **Backoffice People List (`backoffice/templates/backoffice/people_list.html`)**:
+   - Added quick status/standing filter pills (`All`, `Active`, `Suspended`, `Burned`, `Needs role`) using `people_counts` and preserving `q`, `bond`, `role`, and `group_name`.
+   - Added a **Django group** `<select name="group">` filter (`groups` / `group_name`) and `Clear` button to the filter bar.
+   - Displayed `r.active_facility` (`Active bond`), synced `r.groups` pills, and responsive `.bo-table-stack` rows with quick action links (`Profile` -> `#profile`, `Support` -> `#support`, `Account` -> `#account`), preserving all query parameters (`q`, `status`, `bond`, `role`, `group`, `needs_role`) in pagination links.
+2. **Backoffice Person Detail — Profile & Django Groups (`backoffice/templates/backoffice/person_detail.html`)**:
+   - Added the **Profile** tab (`data-tab="profile"`, `#profile`) showing identity/profile details (`person.username`, `person.get_full_name`, `person.email`, `person_profile.active_facility`, `origin_request.phone`, `state`, `date_joined`, `last_login`, `origin_request` link) alongside an **Edit profile** form (`action="update_profile"` with `first_name`, `last_name`, `email`, `active_facility`, and `backoffice/_confirm.html`).
+   - Added the **Django Groups & Permissions** card inside `#access` displaying `django_groups.managed_groups` with a `"Sync Django groups"` form (`action="sync_groups"`), editable `custom_groups` checkboxes (`action="set_custom_groups"`), and a responsive table of resolved `django_groups.permissions` and `django_groups.direct_permissions`.
+   - Preserved `Roles` (`set_person_roles`), `Bonds` (`set_helper_team_leader`, `add_manual_bond`, `remove_manual_bond`), and `Company email` (`attach_company_email`, `revoke_company_email`) forms and handlers intact.
+3. **Backoffice Roles & Django Groups (`backoffice/templates/backoffice/roles.html`)**:
+   - Upgraded the **Permission × Role matrix** to an editable matrix (`action="save_matrix"`) using HTML5 `form="bo-matrix-form"` on matrix checkboxes (`matrix:<role>:<cap>`) and a non-nested `#bo-matrix-form` submit footer with `backoffice/_confirm.html` (`"Save matrix"`).
+   - Added per-permission `"Assign roles"` `<details>` drawers (`action="save_capability"`, `cap`, `roles` checkboxes, and `backoffice/_confirm.html`) without nesting `<form>` elements.
+   - Kept the 4 per-role edit cards (`action="save"`, `action="reset_defaults"`) intact, added `"Sync all users' Django groups"` (`action="sync_all_groups"`), and expanded the **Django Groups** summary table to list `others` and `custom_groups`.
+4. **Backoffice Access Requests List & Detail (`backoffice/templates/backoffice/access_list.html`, `backoffice/templates/backoffice/access_detail.html`)**:
+   - **`access_list.html`**: Rendered `status_tabs` with counts (`All`, `Pending`, `Approved`, `Invite sent`, `Active account`, `Rejected`, `Expired`, `Revoked`), added search/filter bar (`q`, `bond`, `role`), displayed linked user + `r.account_status` standing, added non-nested inline POST action forms and collapsible confirmation drawers (`grant`, `reissue`, `reject`, `revoke`, `suspend_account`, `reinstate_account`), and preserved `{{ query }}` across pagination links.
+   - **`access_detail.html`**: Added linked user (`existing_user`), `target_state`, and `target_roles` in the summary card, and added status-aware forms for `PENDING`/`EXPIRED` (`grant`, `reject`), `GRANTED` (`reissue`, `reject`, `revoke`), `USED`/linked account (`revoke` with `suspend_user`, `suspend_account`, `reinstate_account`), plus quick links to `person_detail` and `person_detail#account`.
+5. **Styling & Cache Busting (`backoffice/static/backoffice/backoffice.css`, `backoffice/templates/backoffice/base.html`)**:
+   - Added responsive styles for `.bo-filter-count`, `.bo-row-actions`, `.bo-access-actions`, `.bo-subcard`, `.bo-profile-grid`, `.bo-group-checks`, `.bo-matrix-table`, `.bo-matrix-check`, `.bo-cap-drawer`, and `.bo-role-cards`, with mobile sticky first column and card stacking under `@media (max-width: 860px)`.
+   - Bumped `backoffice.css?v=r16` to `backoffice.css?v=r17` in `backoffice/templates/backoffice/base.html`.
+
+---
+
+## 56. Backoffice Inbox Completeness, Account Device Slot Limits, QR Pairing & Time-Limited Helper Access UI - [COMPLETED]
+
+### 56.1 Requirements
+1. **Backoffice Inbox (`backoffice/templates/backoffice/overview.html`)**:
+   - Use `attention_total` for the top subtitle (`Things waiting for you across every bond.` vs `Nothing is waiting for you.`) and show every pending/alert category in the `Needs you` list:
+     - Keep all existing items verbatim (`stats.needs_role`, `stats.pending_requests`, `nav_pending_devices`, `stats.open_flags`, `stats.failed_24h`, `expired_itms` with `"has expired"`, `grace_users`).
+     - Show `(including {{ stats.ineligible_pending }} ineligible)` on the pending devices row when `stats.ineligible_pending > 0`.
+     - Add actionable Inbox rows linking directly to their resolution views:
+       - `nav_unread_photos`: unread/OCR-failed photos -> `{% url 'backoffice:support_hub' %}?issues=1`
+       - `stats.outbox_waiting`: offline outbox installs waiting to send -> `{% url 'backoffice:support_hub' %}?issues=1`
+       - `stats.conflicts`: plate/order conflicts to resolve -> `{% url 'backoffice:support_hub' %}?issues=1`
+       - `stats.locked_accounts`: locked-out usernames (`class="bad"`) -> `{% url 'backoffice:signins' %}?show=failed`
+       - `stats.security_alerts_24h`: security alerts in the last 24 hours (`class="bad"`) -> `{% url 'backoffice:signins' %}`
+       - `stats.expired_temp_devices`: expired temporary device access -> `{% url 'backoffice:devices' %}?status=EXPIRED`
+       - `stats.expiring_soon_devices`: temporary device access expiring within 4 hours -> `{% url 'backoffice:devices' %}?status=APPROVED`
+       - `stats.expired_temp_accounts`: accounts whose temporary access window expired (`class="bad"`) -> `{% url 'backoffice:people_list' %}`
+       - `stats.pending_installs`: laptop install(s) awaiting enrollment -> `{% url 'backoffice:installs' %}`
+       - `stats.offline_installs`: active laptop install(s) offline > 30 min -> `{% url 'backoffice:installs' %}`
+       - `stats.email_failed`: failed email notification(s) -> `{% url 'backoffice:services' %}`
+     - Also show `attention_total` pill next to `Needs you` if > 0.
+2. **Backoffice Devices (`backoffice/templates/backoffice/devices.html`)**:
+   - Add a crisp top policy summary banner using `sec_cfg`:
+     `Max {{ sec_cfg.max_devices_per_account }} device(s) per account ({{ sec_cfg.max_desktop_devices }} laptop/desktop + {{ sec_cfg.max_mobile_devices }} phone/tablet) · Helper window: {{ sec_cfg.helper_access_hours }}h` with a link `"Change policy"` -> `{% url 'backoffice:controls' %}`.
+   - In each row:
+     - Show `d.slot_info.slot_summary` badge (`.pill.warn` when `not d.slot_info.allowed`, `.pill.muted` otherwise) when `d.slot_info` exists, plus `"Helper (time-limited)"` `.pill.warn` if `d.is_helper`.
+     - In Status column, display `d.expires_at` (`Expires {{ d.expires_at|date:"Y-m-d H:i" }}` or `.pill.danger` `Expired` if `d.status == 'EXPIRED'`) vs `Permanent` for approved devices without expiry.
+     - In `approve_device` form (for eligible devices not yet `APPROVED`):
+       - Keep `user_pk` selector intact.
+       - Add optional `duration_hours` selector (`""` = Auto [{{ sec_cfg.helper_access_hours }}h for Helpers / Permanent otherwise], `"12"` = 12 hours, `"24"` = 24 hours, `"72"` = 3 days, `"168"` = 7 days, `"0"` = Permanent).
+       - Add `replace_existing` checkbox (`"Replace old device if slot full"`, checked cleanly only if user wants to swap out the previous phone/laptop).
+     - For `APPROVED` or `EXPIRED` devices: add compact `extend_device` form (`action="extend_device"`, `duration_hours` selector `+12h`, `+24h`, `+7d`, `0` = Permanent, `"Update window"` button) alongside `Block`.
+3. **Backoffice Person Detail (`backoffice/templates/backoffice/person_detail.html`)**:
+   - Display `device_slot_summary.slot_summary` and `is_helper` badge in `#profile` and `#signins` -> `Devices`.
+   - Under `#account` (when `state.status == 'ACTIVE'` and not burned): add a **Temporary access window** form (`action="set_temp_access"`, displaying current `state.access_expires_at` or `Permanent`, `<select name="duration_hours">` with `12`, `24`, `72`, `168`, `0` [Clear / Permanent], plus `{% include "backoffice/_confirm.html" %}` and `"Save access window"` button).
+   - Under `#signins` -> `Devices`: include `d.device_type`, `d.status`, and `d.expires_at` (`Expires Y-m-d H:i` vs `Permanent`).
+4. **Backoffice Sign-ins (`backoffice/templates/backoffice/signins.html`)**:
+   - Classify `'EXPIRED'` and `'LIMIT'` (`DEVICE_EXPIRED`, `DEVICE_LIMIT_REACHED`) as `.danger` pills in the Security Events table.
+5. **Verification**:
+   - Verify template syntax, inline handlers (`scripts/check_handlers.py`), CSS cache-buster (`backoffice.css` if changed), run `pytest` on `backoffice/tests/test_backoffice.py`, and mark Section 56 `[COMPLETED]` with `56.2 Implemented Changes`.
+
+### 56.2 Implemented Changes
+1. **Backoffice Inbox (`backoffice/templates/backoffice/overview.html`)**:
+   - Switched top subtitle and `Needs you` list gating to `attention_total`, showing an `attention_total` `.pill.warn` count badge on `Needs you`.
+   - Kept all existing rows (`stats.needs_role`, `stats.pending_requests`, `nav_pending_devices`, `stats.open_flags`, `stats.failed_24h`, `expired_itms` with `"has expired"`, `grace_users`) and added `(including {{ stats.ineligible_pending }} ineligible)` on pending devices.
+   - Added actionable rows for `nav_unread_photos`, `stats.outbox_waiting`, `stats.conflicts`, `stats.locked_accounts`, `stats.security_alerts_24h`, `stats.expired_temp_devices`, `stats.expiring_soon_devices`, `stats.expired_temp_accounts`, `stats.pending_installs`, `stats.offline_installs`, and `stats.email_failed` linking to their respective resolution screens.
+2. **Backoffice Devices (`backoffice/templates/backoffice/devices.html`)**:
+   - Added the top `sec_cfg` policy summary banner (`max_devices_per_account`, `max_desktop_devices`, `max_mobile_devices`, `helper_access_hours`) with a `"Change policy"` link to `{% url 'backoffice:controls' %}`.
+   - Added `d.is_helper` (`"Helper (time-limited)"`) and `d.slot_info.slot_summary` badges, `d.expires_at` / `Expired` / `Permanent` status indicators, `duration_hours` and `replace_existing` controls in `approve_device`, and the `extend_device` (`+12h`, `+24h`, `+7d`, `Permanent` -> `"Update window"`) form for `APPROVED`/`EXPIRED` devices, wrapped cleanly inside `.bo-table-stack` for mobile responsiveness.
+3. **Backoffice Person Detail (`backoffice/templates/backoffice/person_detail.html`)**:
+   - Displayed `device_slot_summary.slot_summary`, `is_helper` badge, and `state.access_expires_at` in `#profile`, plus `device_slot_summary.slot_summary`, `is_helper`, `d.device_type`, `d.status`, and `d.expires_at` under `#signins` -> `Devices`.
+   - Added the **Temporary access window** card (`action="set_temp_access"`, current expiry/Permanent badge, `duration_hours` select `12`/`24`/`72`/`168`/`0`, `backoffice/_confirm.html`, `"Save access window"`) under `#account` for active non-burned users.
+4. **Backoffice Sign-ins (`backoffice/templates/backoffice/signins.html`)**:
+   - Classified `'EXPIRED'` and `'LIMIT'` (`DEVICE_EXPIRED`, `DEVICE_LIMIT_REACHED`) as `.danger` pills in the Security events table.
+5. **Styling & Cache Busting (`backoffice/static/backoffice/backoffice.css`, `backoffice/templates/backoffice/base.html`)**:
+   - Added `.bo-dev-actions`, `.bo-dev-form`, `.bo-dev-form-row`, `.bo-dev-extend`, `.bo-dev-block` styles and `@media (max-width: 860px)` responsive stacking; bumped `backoffice.css?v=r17` to `backoffice.css?v=r18`.
+
+---
+
+## 57. Backoffice Services — Email Delivery & Outbox Controls UI - [COMPLETED]
+
+### 57.1 Requirements
+1. **Email Delivery & Outbox Card (`backoffice/templates/backoffice/services.html`)**:
+   - Place a structured **Email delivery & outbox** `.bo-card` (`id="email-delivery-card"`) right below `#connections-card` (preserving all `#connections-card` text including `"waiting to be sent"` and `"given up"` intact!).
+   - Display status pills & summary from `email_health`:
+     - API status: `.pill.ok` `"Resend configured"` when `email_health.configured` else `.pill.warn` `"Dev console fallback (RESEND_API_KEY not set)"`.
+     - Sender address: `{{ email_health.from_email }}`.
+     - Counters: `{{ email_health.pending }}` waiting, `{{ email_health.failed }}` failed, `{{ email_health.sent_24h }}` sent in 24h.
+   - Include non-nested forms (`method="post"`, hidden `kind="email"`):
+     - **Send test email**: `to_email` input (`value="{{ request.user.email }}"`), `{% include "backoffice/_confirm.html" %}`, `<button name="action" value="test_email">Send test email</button>`.
+     - **Queue actions**: `{% include "backoffice/_confirm.html" %}` with `<button name="action" value="flush_outbox">Flush waiting queue</button>`, conditional (or enabled) `<button name="action" value="retry_failed">Retry failed emails</button>`, and `<button class="bo-btn danger" name="action" value="clear_failed">Dismiss failed</button>` when `email_health.failed > 0`.
+   - Recent `EmailOutbox` table (`.bo-table.bo-table-stack`): `When`, `Kind`, `To`, `Subject`, `Attempts`, `Status` (`.ok` for `SENT`, `.warn` for `PENDING`, `.danger` for `FAILED`), `Error`.
+2. **Verification**:
+   - Compile `services.html`, check for no nested `<form>` tags, run `pytest core/tests/test_circuit_breaker.py backoffice/tests/test_backoffice.py`, and mark Section 57 `[COMPLETED]` with `57.2 Implemented Changes`.
+
+### 57.2 Implemented Changes
+1. **Email Delivery & Outbox Card (`backoffice/templates/backoffice/services.html`)**:
+   - Added `#email-delivery-card` directly below `#connections-card` while preserving all `#connections-card` copy (`"waiting to be sent"` and `"given up"`).
+   - Rendered `email_health` status pills (`Resend configured` vs `Dev console fallback (RESEND_API_KEY not set)`, `From: {{ email_health.from_email }}`, `waiting`, `failed`, and `sent in 24h`).
+   - Added two standalone non-nested `<form method="post">` blocks (`kind="email"`): **Send test email** (`to_email` prefilled with `request.user.email`, `backoffice/_confirm.html`, `action="test_email"`) and **Outbox queue controls** (`backoffice/_confirm.html`, `action="flush_outbox"`, `action="retry_failed"`, and conditional `action="clear_failed"` when `email_health.failed`).
+   - Added the responsive `.bo-table.bo-table-stack` **Recent outbox** table displaying `When`, `Kind`, `To`, `Subject`, `Attempts`, `Status` (`.ok` / `.warn` / `.danger`), and `Error` across `email_health.recent`.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

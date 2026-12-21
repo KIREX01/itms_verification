@@ -22,8 +22,15 @@ class OnboardingFlowTests(TestCase):
         self.admin = User.objects.create_superuser("owner", "owner@example.com", "Owner-pass-1")
 
     def _request(self, **over):
-        data = dict(full_name="Akena Eric", email="eric.private@gmail.com", requested_role=Role.TEAM_LEADER,
-                    bond_code="AGM", company_email="tl.example@itms-ug.com")
+        data = dict(
+            full_name="Akena Eric",
+            email="eric.private@gmail.com",
+            requested_role=Role.TEAM_LEADER,
+            bond_code="AGM",
+            company_email="tl.example@itms-ug.com",
+            phone="+256700000001",
+            message="Assigned to AGM installation verification shift",
+        )
         data.update(over)
         return onboarding.submit_request(**data)
 
@@ -121,7 +128,7 @@ class OnboardingFlowTests(TestCase):
         self.assertEqual(c.get("/access/request/").status_code, 200)
         r = c.post("/access/request/", {
             "full_name": "Web Person", "email": "web@gmail.com", "requested_role": Role.HELPER,
-            "bond_code": "AGM"})
+            "bond_code": "AGM", "phone": "+256700000002", "message": "Helper at AGM bond"})
         self.assertContains(r, "Request sent")
         req = AccessRequest.objects.get(email="web@gmail.com")
         _, token, code = onboarding.grant(req, self.admin)

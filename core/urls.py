@@ -10,7 +10,9 @@ urlpatterns = [
     # Static Assets & Metadata Direct Routing
     path("favicon.ico", RedirectView.as_view(url="/static/core/logos/favicon.ico", permanent=True)),
     path("apple-touch-icon.png", RedirectView.as_view(url="/static/core/logos/apple-touch-icon.png", permanent=True)),
-    path("site.webmanifest", RedirectView.as_view(url="/static/core/logos/site.webmanifest", permanent=True)),
+    path("site.webmanifest", views_mobile.app_webmanifest_view, name="app_webmanifest"),
+    path("mobile/site.webmanifest", views_mobile.mobile_webmanifest_view, name="mobile_webmanifest"),
+    path("sw.js", views_mobile.service_worker_view, name="service_worker"),
 
     # Authentication & Operator Onboarding
     path("login/", views.login_view, name="login"),

@@ -99,10 +99,12 @@ def submit_pair(
         if backend_mode == "mock":
             backend_mode = "web"
     
-    if dry_run is not None:
+    if config_service.is_dry_run_enforced_by_backoffice():
+        is_dry_run = True
+    elif dry_run is not None:
         is_dry_run = bool(dry_run)
     else:
-        is_dry_run = config_service.get_setting("submission.dry_run_mode", getattr(settings, "ITMS_WEB_DRY_RUN", True))
+        is_dry_run = config_service.is_dry_run_mode(getattr(settings, "ITMS_WEB_DRY_RUN", True))
 
     if submit_step3 is not None:
         is_submit_step3 = bool(submit_step3)
@@ -250,7 +252,11 @@ def submit_pair(
             is_archive_fail = res.get("code") in ("ARCHIVE_VERIFICATION_FAILED", "ARCHIVE_VERIFICATION_TIMEOUT")
 
             if is_net_err and not is_archive_fail:
-                outbox_enabled = bool(config_service.get_setting("outbox.enabled", True))
+                try:
+                    from governance.services import switches
+                    outbox_enabled = bool(switches.is_on("outbox.enabled"))
+                except Exception:
+                    outbox_enabled = bool(config_service.get_setting("outbox.enabled", True))
                 if outbox_enabled:
                     pair.verification_status = VehicleInstallationPair.VerificationStatus.OFFLINE_OUTBOX
                     pair.save(update_fields=["verification_status"])

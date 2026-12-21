@@ -65,9 +65,27 @@ def _client_ip(request) -> str:
         return request.META.get("REMOTE_ADDR", "")
 
 
-def _validate(full_name: str, email: str, role: str, bond: str, company_email: str) -> None:
-    if not (full_name or "").strip():
-        raise OnboardingError("Please enter your full name.")
+def clean_full_name(value: str) -> str:
+    """Normalizes and validates that a full name includes both first and last name."""
+    normalized = " ".join((value or "").split())
+    parts = [p for p in normalized.split(" ") if p]
+    if len(parts) < 2:
+        raise OnboardingError("Please enter your full name (first and last name).")
+    cleaned_parts = [clean_name(p, "full name (first and last name)") for p in parts]
+    return " ".join(cleaned_parts)[:150]
+
+
+def _validate(
+    full_name: str,
+    email: str,
+    role: str,
+    bond: str,
+    company_email: str,
+    phone: str = "",
+    message: str = "",
+    require_contact_fields: bool = False,
+) -> str:
+    cleaned_name = clean_full_name(full_name)
     if not EMAIL_RE.match(email or ""):
         raise OnboardingError("Please enter a valid email address.")
     if role not in Role.values:
@@ -84,6 +102,13 @@ def _validate(full_name: str, email: str, role: str, bond: str, company_email: s
             raise OnboardingError(
                 f"The company email must end with @{', @'.join(identity.allowed_company_domains())}."
             )
+    if require_contact_fields:
+        digits = re.sub(r"\D+", "", phone or "")
+        if len(digits) < 7 or not re.fullmatch(r"[+\d\s()-]{7,24}", (phone or "").strip()):
+            raise OnboardingError("Please enter a valid phone number.")
+        if len((message or "").strip()) < 3:
+            raise OnboardingError("Please fill in the note / reason for your access request.")
+    return cleaned_name
 
 
 def submit_request(full_name: str, email: str, requested_role: str, bond_code: str,
@@ -95,7 +120,10 @@ def submit_request(full_name: str, email: str, requested_role: str, bond_code: s
     """
     email = identity.normalize_email(email)
     company_email = identity.normalize_email(company_email)
-    _validate(full_name, email, requested_role, bond_code, company_email)
+    cleaned_name = _validate(
+        full_name, email, requested_role, bond_code, company_email,
+        phone=phone, message=message, require_contact_fields=True,
+    )
 
     ip = _client_ip(request)
     if ip and _throttled(f"close:onb:ip:{ip}", REQUESTS_PER_IP_PER_HOUR, 3600):
@@ -109,7 +137,7 @@ def submit_request(full_name: str, email: str, requested_role: str, bond_code: s
 
     existing = AccessRequest.objects.filter(email=email, status=AccessRequest.Status.PENDING).first()
     req = existing or AccessRequest(email=email)
-    req.full_name = full_name.strip()
+    req.full_name = cleaned_name
     req.phone = (phone or "").strip()
     req.requested_role = requested_role
     req.bond_code = bond_code
@@ -119,6 +147,12 @@ def submit_request(full_name: str, email: str, requested_role: str, bond_code: s
     req.source = AccessRequest.Source.SELF
     req.save()
     _notify_admins(req, request)
+    try:
+        from governance.services.fleet import security_event
+        security_event("ACCESS_REQUESTED", request=request, username=email, bond_code=bond_code,
+                       reason=f"{requested_role} request by {cleaned_name}"[:200])
+    except Exception:
+        pass
     return req
 
 
@@ -131,11 +165,11 @@ def invite_by_team_leader(tl, full_name: str, email: str, role: str, company_ema
         raise OnboardingError("Team Leaders can invite Helpers and Quality Inspectors only.")
     email = identity.normalize_email(email)
     company_email = identity.normalize_email(company_email)
-    _validate(full_name, email, role, bond, company_email)
+    cleaned_name = _validate(full_name, email, role, bond, company_email)
     if identity.is_burned_email(email):
         raise OnboardingError("This person can't be invited.")
     req = AccessRequest.objects.create(
-        full_name=full_name.strip(), email=email, phone=(phone or "").strip(), requested_role=role,
+        full_name=cleaned_name, email=email, phone=(phone or "").strip(), requested_role=role,
         bond_code=bond, company_email=company_email, message=(message or "").strip(),
         source=AccessRequest.Source.TEAM_LEADER, invited_by=tl, client_ip=_client_ip(request),
     )
@@ -218,6 +252,12 @@ def grant(req: AccessRequest, actor, role: Optional[str] = None, bond_code: Opti
     audit.record(actor, "onboarding.grant", target_type="access_request", target_id=req.pk,
                  target_label=req.email, bond_code=bond,
                  after={"role": role, "bond": bond, "company_email": company}, reason=note, request=request)
+    try:
+        from governance.services.fleet import security_event
+        security_event("ACCESS_GRANTED", request=request, user=actor, username=req.email, bond_code=bond,
+                       reason=f"{role} invite sent"[:200])
+    except Exception:
+        pass
     _send_invite(req, token, code, request)
     return req, token, code
 
@@ -236,6 +276,12 @@ def reject(req: AccessRequest, actor, note: str = "", request=None) -> AccessReq
     req.save()
     audit.record(actor, "onboarding.reject", target_type="access_request", target_id=req.pk,
                  target_label=req.email, reason=note, request=request)
+    try:
+        from governance.services.fleet import security_event
+        security_event("ACCESS_REJECTED", request=request, user=actor, username=req.email,
+                       reason=(note or "Access request rejected")[:200])
+    except Exception:
+        pass
     return req
 
 
@@ -251,6 +297,82 @@ def reissue_invite(req: AccessRequest, actor, request=None) -> Tuple[AccessReque
                  target_label=req.email, request=request)
     _send_invite(req, token, code, request)
     return req, token, code
+
+
+def sync_expired_invites() -> int:
+    """Mark GRANTED invites whose expiry timestamp has passed as EXPIRED."""
+    return AccessRequest.objects.filter(
+        status=AccessRequest.Status.GRANTED,
+        invite_expires_at__isnull=False,
+        invite_expires_at__lte=timezone.now(),
+    ).update(status=AccessRequest.Status.EXPIRED)
+
+
+@transaction.atomic
+def revoke(req: AccessRequest, actor, reason: str = "", suspend_user: bool = False,
+           request=None) -> AccessRequest:
+    """
+    Revoke an access request (granted invite or already-created account).
+    Clears any pending invite, removes the granted bond role on the linked user,
+    and optionally suspends their user account immediately.
+    """
+    from django.contrib.auth.models import User
+    from governance.models import AccountState
+    from governance.services import accounts, memberships
+
+    if not authz.is_platform_admin(actor):
+        raise authz.CapabilityDenied("platform.access_grant")
+    if req.status == AccessRequest.Status.REVOKED:
+        raise OnboardingError("This request has already been revoked.")
+
+    note = (reason or "").strip() or "Revoked by administrator"
+    prev_status = req.status
+    req.status = AccessRequest.Status.REVOKED
+    req.reviewed_by = actor
+    req.reviewed_at = timezone.now()
+    req.review_note = note
+    req.invite_token_hash = ""
+    req.invite_code_hash = ""
+    req.save()
+
+    target_user = req.created_user or User.objects.filter(email__iexact=req.email).first()
+    removed_roles = []
+    if target_user is not None:
+        grant_bond = (req.granted_bond or req.bond_code or "").upper()
+        grant_role = req.granted_role or req.requested_role
+        qs = BondMembership.objects.filter(user=target_user, status=BondMembership.Status.ACTIVE)
+        if grant_bond and grant_role:
+            qs = qs.filter(bond_code=grant_bond, role=grant_role)
+        for m in qs:
+            removed_roles.append(f"{m.role}@{m.bond_code}")
+            m.status = BondMembership.Status.REMOVED
+            m.status_reason = note[:255]
+            m.save(update_fields=["status", "status_reason", "updated_at"])
+        remaining_roles = sorted(set(
+            BondMembership.objects.filter(user=target_user, status=BondMembership.Status.ACTIVE)
+            .values_list("role", flat=True)
+        ))
+        state, _ = AccountState.objects.get_or_create(user=target_user)
+        state.assigned_roles = remaining_roles
+        state.save(update_fields=["assigned_roles"])
+        memberships._touch_groups(target_user)
+        if suspend_user and state.status == AccountState.Status.ACTIVE:
+            accounts.suspend(target_user, note, actor=actor, request=request)
+
+    audit.record(
+        actor, "onboarding.revoke", target_type="access_request", target_id=req.pk,
+        target_label=req.email, bond_code=req.granted_bond or req.bond_code,
+        before={"status": prev_status},
+        after={"status": req.status, "roles_removed": removed_roles, "suspended_user": bool(suspend_user and target_user)},
+        reason=note, request=request,
+    )
+    try:
+        from governance.services.fleet import security_event
+        security_event("ACCESS_REVOKED", request=request, user=actor, username=req.email,
+                       bond_code=req.granted_bond or req.bond_code, reason=note[:200])
+    except Exception:
+        pass
+    return req
 
 
 def find_live_invite(token: str) -> Optional[AccessRequest]:

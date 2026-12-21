@@ -712,7 +712,8 @@ def get_or_create_mobile_batch(
     from core.models import VehicleInstallationPair
 
     today = timezone.localdate()
-    limit = max_photos or getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)
+    from core.services import config_service
+    limit = max_photos or max(20, min(2000, int(config_service.get_setting("mobile.max_batch_photos", getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)) or 200)))
     is_auth_user = bool(user and getattr(user, "is_authenticated", False))
 
     # 1. Pair Affinity Guard: If this bike already has an image uploaded today, keep both in the SAME batch!

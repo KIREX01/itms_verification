@@ -37,6 +37,8 @@ class AccountState(models.Model):
     changed_at = models.DateTimeField(default=timezone.now)
     # Migration grace period for existing users who still need to attach a company email.
     company_email_grace_until = models.DateTimeField(null=True, blank=True)
+    # Optional temporary access expiry (e.g. time-limited Helper / shift accounts).
+    access_expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
     assigned_roles = models.JSONField(default=list, blank=True,
                                       help_text="Roles the administrator assigned; bonds come from ITMS access.")
 
@@ -286,6 +288,7 @@ class AccessRequest(models.Model):
         REJECTED = "REJECTED", "Rejected"
         USED = "USED", "Account created"
         EXPIRED = "EXPIRED", "Expired / locked"
+        REVOKED = "REVOKED", "Revoked"
 
     class Source(models.TextChoices):
         SELF = "SELF", "Requested by the person"
@@ -544,11 +547,25 @@ class SecurityEvent(_AppendOnly):
         DEVICE_REQUESTED = "DEVICE_REQUESTED", "Device requested access"
         DEVICE_APPROVED = "DEVICE_APPROVED", "Device approved"
         DEVICE_BLOCKED = "DEVICE_BLOCKED", "Device blocked"
+        DEVICE_INELIGIBLE = "DEVICE_INELIGIBLE", "Ineligible device blocked"
+        DEVICE_LIMIT_REACHED = "DEVICE_LIMIT_REACHED", "Account device limit reached"
+        DEVICE_EXPIRED = "DEVICE_EXPIRED", "Temporary device access expired"
         QR_PAIRED = "QR_PAIRED", "Phone paired by QR"
         ADMIN_2FA_OK = "ADMIN_2FA_OK", "Admin 2-step code accepted"
         ADMIN_2FA_FAILED = "ADMIN_2FA_FAILED", "Admin 2-step code rejected"
+        ACTIVATION_SENT = "ACTIVATION_SENT", "Access code sent"
+        ACTIVATION_OK = "ACTIVATION_OK", "Access code accepted"
         ACTIVATION_FAILED = "ACTIVATION_FAILED", "Activation code rejected"
+        ACCESS_REQUESTED = "ACCESS_REQUESTED", "Access request submitted"
+        ACCESS_GRANTED = "ACCESS_GRANTED", "Access request granted"
+        ACCESS_REJECTED = "ACCESS_REJECTED", "Access request rejected"
+        ACCESS_REVOKED = "ACCESS_REVOKED", "Access request revoked"
         LOGIN_LOCKED = "LOGIN_LOCKED", "Sign-in locked out"
+        SUPPORT_STARTED = "SUPPORT_STARTED", "Support session started"
+        SUPPORT_ENDED = "SUPPORT_ENDED", "Support session ended"
+        ACCOUNT_SUSPENDED = "ACCOUNT_SUSPENDED", "Account suspended"
+        ACCOUNT_BURNED = "ACCOUNT_BURNED", "Account burned"
+        PERMISSION_DENIED = "PERMISSION_DENIED", "Unauthorized access denied"
         ANOMALY_MAC_MISMATCH = "ANOMALY_MAC_MISMATCH", "MAC address mismatch"
         ANOMALY_IP_JUMP = "ANOMALY_IP_JUMP", "IP address jump"
         INSTALL_TOKEN_REFUSED = "INSTALL_TOKEN_REFUSED", "Enrollment token refused"

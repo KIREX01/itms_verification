@@ -140,6 +140,27 @@ class TestMobileCompanion:
         assert "btn-mode-uturn" in content
         assert "btn-abort-uturn" in content
 
+    def test_pwa_manifests_and_service_worker_accessible(self):
+        """PWA manifests and root service worker must return 200 without auth redirects."""
+        anon = Client()
+        sw_resp = anon.get("/sw.js")
+        assert sw_resp.status_code == 200
+        assert "application/javascript" in sw_resp["Content-Type"]
+        assert sw_resp["Service-Worker-Allowed"] == "/"
+
+        app_mf = anon.get("/site.webmanifest")
+        assert app_mf.status_code == 200
+        app_data = json.loads(app_mf.content.decode("utf-8"))
+        assert app_data["start_url"].startswith("/")
+        assert app_data["display"] == "standalone"
+
+        mob_mf = anon.get("/mobile/site.webmanifest")
+        assert mob_mf.status_code == 200
+        mob_data = json.loads(mob_mf.content.decode("utf-8"))
+        assert mob_data["start_url"].startswith("/mobile/")
+        assert mob_data["scope"] == "/"
+        assert mob_data["display"] == "standalone"
+
     def test_on_conveyor_guided_pairing_workflow(self):
         """
         Tests the 1-by-1 On-Conveyor workflow:

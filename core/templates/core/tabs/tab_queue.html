@@ -28,19 +28,19 @@
         <div class="rv-toolbar">
             <div class="c-seg rv-filters" role="tablist" aria-label="Show">
                 <button type="button" role="tab" class="queue-filter-pill active" data-filter="ALL" onclick="setWorkQueueFilter('ALL')">
-                    All <span class="rv-count tnum" id="qcount-all"></span>
+                    ALL <span class="rv-count tnum" id="qcount-all"></span>
                 </button>
                 <button type="button" role="tab" class="queue-filter-pill" data-filter="PENDING" onclick="setWorkQueueFilter('PENDING')">
-                    To review <span class="rv-count tnum" id="qcount-review"></span>
+                    REVIEW <span class="rv-count tnum" id="qcount-review"></span>
                 </button>
                 <button type="button" role="tab" class="queue-filter-pill" data-filter="APPROVED" onclick="setWorkQueueFilter('APPROVED')">
-                    Approved <span class="rv-count tnum" id="qcount-approved"></span>
+                    APPROVED <span class="rv-count tnum" id="qcount-approved"></span>
                 </button>
                 <button type="button" role="tab" class="queue-filter-pill" data-filter="ISSUES" onclick="setWorkQueueFilter('ISSUES')">
-                    Need attention <span class="rv-count tnum" id="qcount-issues"></span>
+                    ISSUES <span class="rv-count tnum" id="qcount-issues"></span>
                 </button>
                 <button type="button" role="tab" class="queue-filter-pill" data-filter="SUBMITTED" onclick="setWorkQueueFilter('SUBMITTED')">
-                    Done <span class="rv-count tnum" id="qcount-done"></span>
+                    DONE <span class="rv-count tnum" id="qcount-done"></span>
                 </button>
             </div>
             <label class="c-search rv-search">
@@ -97,7 +97,7 @@
                                 <span class="rv-status" id="qdetail-status">Ready to approve</span>
                                 <span class="rv-order-line">
                                     <span id="qdetail-order-no">No order linked</span>
-                                    <button type="button" class="rv-link" id="btn-quick-link-order" onclick="openLinkOrderModal()" title="Link or change the ITMS order (L)">Link order</button>
+                                    <button type="button" class="rv-link" id="btn-quick-link-order" onclick="openLinkOrderModal()" title="Link or change the ITMS order (L)">Link</button>
                                     <button type="button" class="rv-link" id="btn-quick-unlink-order" onclick="unlinkOrderFromSelectedPair()" style="display:none;" title="Remove the link to this order">Unlink</button>
                                 </span>
                             </div>
@@ -168,26 +168,23 @@
 
                     <!-- Actions (sticky at the bottom on phones) -->
                     <div class="rv-actions" id="mobile-decision-grid">
-                        <button type="button" class="c-btn primary rv-act rv-act-main" id="btn-action-approve" data-cap="queue.approve" onclick="executePairAction('approve')" title="Approve this pair and go to the next one (A)">
+                        <button type="button" class="c-btn primary rv-act rv-act-main" id="btn-action-approve" data-cap="queue.approve" onclick="executePairAction('approve')" title="Approve this pair and go to the next one (A)" aria-label="Approve">
                             {% icon "yes" %} <span class="rv-act-label">Approve</span> <kbd>A</kbd>
                         </button>
-                        <button type="button" class="c-btn rv-act" data-cap="queue.edit" onclick="executePairAction('swap')" title="Swap the front and rear photos (S)">
+                        <button type="button" class="c-btn rv-act" data-cap="queue.edit" onclick="executePairAction('swap')" title="Swap the front and rear photos (S)" aria-label="Swap front and rear">
                             {% icon "swap" %} <span class="rv-act-label">Swap front and rear</span> <kbd>S</kbd>
                         </button>
-                        <button type="button" class="c-btn rv-act" data-cap="queue.edit" onclick="openEditPlateModal()" title="Correct the plate number (E)">
+                        <button type="button" class="c-btn rv-act" data-cap="queue.edit" onclick="openEditPlateModal()" title="Correct the plate number (E)" aria-label="Edit plate">
                             {% icon "edit" %} <span class="rv-act-label">Edit plate</span> <kbd>E</kbd>
                         </button>
-                        <button type="button" class="c-btn rv-act" data-cap="queue.edit" onclick="openLinkOrderModal()" title="Link or change the ITMS order (L)">
-                            {% icon "link" %} <span class="rv-act-label">Link order</span> <kbd>L</kbd>
-                        </button>
-                        <button type="button" class="c-btn rv-act rv-act-submit" id="btn-submit-action" data-cap="itms.submit" onclick="executePairAction('submit')" title="Send this one pair to ITMS now (Enter)">
+                        <button type="button" class="c-btn rv-act rv-act-submit" id="btn-submit-action" data-cap="itms.submit" onclick="executePairAction('submit')" title="Send this one pair to ITMS now (Enter)" aria-label="Submit this pair">
                             {% icon "send" %} <span class="rv-act-label">Submit this pair</span> <kbd>Enter</kbd>
                         </button>
                         <span class="rv-act-gap" aria-hidden="true"></span>
-                        <button type="button" class="c-btn rv-act rv-act-flag" id="btn-action-flag" data-cap="flag.raise" onclick="openFlagForSelectedPair()" title="Flag a problem with this pair, its order or kit. It stays out of the next submit until the team leader answers.">
+                        <button type="button" class="c-btn rv-act rv-act-flag" id="btn-action-flag" data-cap="flag.raise" onclick="openFlagForSelectedPair()" title="Flag a problem with this pair, its order or kit. It stays out of the next submit until the team leader answers." aria-label="Flag a problem">
                             {% icon "flag" %} <span class="rv-act-label">Flag a problem</span>
                         </button>
-                        <button type="button" class="c-btn ghost danger rv-act" id="btn-action-delete" data-cap="pair.delete" onclick="openDeletePairModal()" title="Delete this pair and its photos">
+                        <button type="button" class="c-btn ghost danger rv-act" id="btn-action-delete" data-cap="pair.delete" onclick="openDeletePairModal()" title="Delete this pair and its photos" aria-label="Delete pair">
                             {% icon "delete" %} <span class="rv-act-label">Delete pair</span>
                         </button>
                     </div>

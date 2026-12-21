@@ -346,11 +346,11 @@
     <button type="button" class="c-btn icon lb-close modal-close" onclick="closeModal('modal-photo-lightbox')" aria-label="Close">{% icon "no" %}</button>
 </div>
 
-<!-- Server photo lightbox (All Server Photos gallery) -->
+<!-- Photo lightbox (Photos gallery) -->
 <div class="modal-overlay c-dialog" id="modal-server-photo-lightbox" onclick="closeModal('modal-server-photo-lightbox')">
     <div class="c-sheet w-xl" role="dialog" aria-modal="true" aria-labelledby="sp-lb-title" onclick="event.stopPropagation()">
         <header class="c-sheet-head">
-            <h2 id="sp-lb-title">Server photo</h2>
+            <h2 id="sp-lb-title">Photo</h2>
             <span class="badge tnum" id="sp-lb-pos">0 / 0</span>
             <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-server-photo-lightbox')" aria-label="Close">{% icon "no" %}</button>
         </header>
@@ -358,7 +358,7 @@
             <div class="sp-lb-stage">
                 <button type="button" class="c-btn icon sp-lb-nav" id="sp-lb-prev-btn" onclick="stepServerPhotoLightbox(-1)" aria-label="Previous photo" title="Previous (Left arrow)">{% icon "chevron-left" %}</button>
                 <div class="sp-lb-img-wrap">
-                    <img id="sp-lb-img" src="" alt="Server photo" onerror="photoMissingFallback(this)">
+                    <img id="sp-lb-img" src="" alt="Photo" onerror="photoMissingFallback(this)">
                     <span class="sp-lb-pruned" id="sp-lb-pruned-note" style="display:none;">Original file pruned from storage</span>
                 </div>
                 <button type="button" class="c-btn icon sp-lb-nav" id="sp-lb-next-btn" onclick="stepServerPhotoLightbox(1)" aria-label="Next photo" title="Next (Right arrow)">{% icon "chevron-right" %}</button>
@@ -718,6 +718,7 @@
 <div class="modal-overlay c-dialog" id="modal-itms-order-details">
     <div class="c-sheet w-lg" role="dialog" aria-modal="true" aria-labelledby="itms-modal-insp-title">
         <header class="c-sheet-head">
+            <button type="button" class="c-btn icon ghost c-sheet-back" onclick="closeModal('modal-itms-order-details')" aria-label="Back">{% icon "chevron-left" %}</button>
             <h2 id="itms-modal-insp-title">Order details</h2>
             <span class="badge badge-green" id="itms-modal-insp-status-badge">Loaded</span>
             <button type="button" class="c-btn icon ghost modal-close" onclick="closeModal('modal-itms-order-details')" aria-label="Close">{% icon "no" %}</button>
@@ -746,12 +747,11 @@
             </div>
         </div>
         <footer class="c-sheet-foot">
-            <div class="c-sheet-actions spread">
-                <a href="#" id="link-modal-itms-kit-web" target="_blank" rel="noopener noreferrer" class="c-btn lead" style="display:none;">{% icon "external" %} Open in ITMS</a>
-                <button type="button" class="c-btn" id="btn-modal-itms-flag" data-cap="flag.raise" style="display:none;" title="Flag a problem with this order or kit">{% icon "flag" %} Flag a problem</button>
-                <button type="button" class="c-btn" id="btn-modal-itms-jump-queue" style="display:none;">{% icon "review" %} Open in Review</button>
-                <button type="button" class="c-btn" onclick="closeModal('modal-itms-order-details')">Close</button>
-                <button type="button" class="c-btn primary" id="btn-modal-itms-quick-install" onclick="openCurrentOrderInInstallModal()" style="display:none;">{% icon "bolt" %} Record install</button>
+            <div class="c-sheet-actions">
+                <a href="#" id="link-modal-itms-kit-web" target="_blank" rel="noopener noreferrer" class="c-btn" style="display:none;" aria-label="Open in ITMS" title="Open in ITMS">{% icon "external" %} ITMS</a>
+                <button type="button" class="c-btn" id="btn-modal-itms-flag" data-cap="flag.raise" style="display:none;" aria-label="Flag a problem" title="Flag a problem with this order or kit">{% icon "flag" %} Flag</button>
+                <button type="button" class="c-btn" id="btn-modal-itms-jump-queue" style="display:none;" aria-label="Open in Review" title="Open in Review">{% icon "review" %} Review</button>
+                <button type="button" class="c-btn primary" id="btn-modal-itms-quick-install" onclick="openCurrentOrderInInstallModal()" style="display:none;" aria-label="Record install" title="Record install">{% icon "bolt" %} Install</button>
             </div>
         </footer>
     </div>

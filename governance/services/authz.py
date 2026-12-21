@@ -40,11 +40,22 @@ def _is_authenticated(user) -> bool:
 
 
 def account_status(user) -> str:
+    from django.utils import timezone
     from governance.models import AccountState
 
     if not getattr(user, "pk", None):
         return AccountState.Status.ACTIVE
-    status = AccountState.objects.filter(user_id=user.pk).values_list("status", flat=True).first()
+    row = AccountState.objects.filter(user_id=user.pk).values_list("status", "access_expires_at").first()
+    if not row:
+        return AccountState.Status.ACTIVE
+    status, expires_at = row
+    if (
+        status == AccountState.Status.ACTIVE
+        and expires_at is not None
+        and expires_at <= timezone.now()
+        and not getattr(user, "is_superuser", False)
+    ):
+        return "EXPIRED"
     return status or AccountState.Status.ACTIVE
 
 
@@ -88,22 +99,28 @@ def roles_by_bond(user) -> Dict[str, Set[str]]:
 def capabilities_at(user, bond_code: str) -> FrozenSet[str]:
     if is_platform_admin(user):
         return ALL_CAPABILITIES
-    from governance.services.groups import role_capabilities
+    from governance.services.groups import role_capabilities, user_direct_capabilities
     role_caps = role_capabilities()
-    roles = roles_by_bond(user).get((bond_code or "").upper(), set())
+    by_bond = roles_by_bond(user)
+    norm_bond = (bond_code or "").upper()
+    roles = by_bond.get(norm_bond, set())
     caps: Set[str] = set()
     for role in roles:
         caps |= role_caps.get(role, frozenset())
+    extra_caps = user_direct_capabilities(user)
+    if extra_caps and (not norm_bond or norm_bond in by_bond):
+        caps |= extra_caps
     return frozenset(caps)
 
 
 def bonds_for(user, capability: str) -> Set[str]:
     """All bonds where the user holds `capability` (or any role, for ANY_MEMBER)."""
-    from governance.services.groups import role_capabilities
+    from governance.services.groups import role_capabilities, user_direct_capabilities
     role_caps = role_capabilities()
+    extra_caps = user_direct_capabilities(user)
     out: Set[str] = set()
     for bond, roles in roles_by_bond(user).items():
-        if capability == ANY_MEMBER:
+        if capability == ANY_MEMBER or capability in extra_caps:
             out.add(bond)
             continue
         for role in roles:
@@ -179,4 +196,42 @@ def capability_summary(user) -> Dict:
         "bonds": {b: sorted(r) for b, r in sorted(by_bond.items())},
         "capabilities": caps,
         "account_status": account_status(user) if _is_authenticated(user) else "",
+    }
+
+
+def django_group_details(user) -> Dict:
+    """Inspect a user's Django Groups and resolved capability permission codenames."""
+    from governance.capabilities import CAPABILITY_LABELS, CODENAME_TO_CAPABILITY, MANAGED_GROUP_NAMES
+
+    if not getattr(user, "pk", None):
+        return {"managed_groups": [], "custom_groups": [], "permissions": [], "direct_permissions": []}
+    managed, custom, perm_rows = [], [], []
+    seen_codes = set()
+    for g in user.groups.prefetch_related("permissions__content_type").order_by("name"):
+        g_codes = [
+            p.codename for p in g.permissions.all()
+            if p.content_type.app_label == "governance" and p.codename in CODENAME_TO_CAPABILITY
+        ]
+        item = {"id": g.pk, "name": g.name, "caps": [CODENAME_TO_CAPABILITY[c] for c in sorted(g_codes)]}
+        if g.name in MANAGED_GROUP_NAMES:
+            managed.append(item)
+        else:
+            custom.append(item)
+        for code in sorted(g_codes):
+            if code not in seen_codes:
+                seen_codes.add(code)
+                cap = CODENAME_TO_CAPABILITY[code]
+                perm_rows.append({"codename": f"governance.{code}", "cap": cap,
+                                  "label": CAPABILITY_LABELS.get(cap, cap), "source": g.name})
+    direct_rows = []
+    for p in user.user_permissions.select_related("content_type").all():
+        if p.content_type.app_label == "governance" and p.codename in CODENAME_TO_CAPABILITY:
+            cap = CODENAME_TO_CAPABILITY[p.codename]
+            direct_rows.append({"codename": f"governance.{p.codename}", "cap": cap,
+                                "label": CAPABILITY_LABELS.get(cap, cap), "source": "Direct permission"})
+    return {
+        "managed_groups": managed,
+        "custom_groups": custom,
+        "permissions": perm_rows,
+        "direct_permissions": direct_rows,
     }

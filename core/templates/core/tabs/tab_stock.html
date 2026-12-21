@@ -15,42 +15,38 @@
                 <button type="button" class="c-btn icon" id="btn-refresh-stock-tab" onclick="refreshStockTab()" title="Refresh (R)" aria-label="Refresh (R)">
                     <span id="btn-refresh-stock-spinner" class="stock-spin">{% icon "refresh" %}</span>
                 </button>
-                <button type="button" class="c-btn stock-more-btn" id="btn-stock-filter-funnel" onclick="toggleMobileFilterPanel('stock-filter-drawer', this)" aria-expanded="false" aria-controls="stock-filter-drawer">
-                    {% icon "more" %} More
-                </button>
-                <div class="stock-drawer" id="stock-filter-drawer">
-                    <div class="stock-menu-wrap">
-                        <button type="button" class="c-btn" onclick="toggleStockExportMenu(event)" aria-haspopup="menu" title="Download stock lists as CSV (E), or email the daily report">
-                            {% icon "download" %} Export <kbd>E</kbd> {% icon "chevron-down" %}
-                        </button>
-                        <!-- Every stock export lives here (the lists no longer repeat them). -->
-                        <div id="stock-export-dropdown" class="stock-menu" role="menu" style="display:none;">
-                            <p class="stock-menu-label">Download as CSV</p>
-                            <button type="button" role="menuitem" onclick="exportStockCSV()" data-stock-tabs="ledger">Day ledger</button>
-                            <button type="button" role="menuitem" onclick="exportDispatchCSV()" data-stock-tabs="dispatch">Taken to the line</button>
-                            <button type="button" role="menuitem" onclick="exportMovementsCSV()" data-stock-tabs="movements">Deliveries and transfers</button>
-                            <button type="button" role="menuitem" onclick="exportAuditCSV()" data-stock-tabs="audit">Count scans</button>
-                            <button type="button" role="menuitem" onclick="exportUnregistered()" data-stock-tabs="audit">Kits not registered on ITMS</button>
-                            <button type="button" role="menuitem" onclick="exportCategoryFromStock('blocked')" data-stock-tabs="dispatch">Not on stock</button>
-                            <hr class="stock-menu-sep">
-                            <button type="button" role="menuitem" id="btn-open-email-report" data-stock-tabs="ledger" onclick="openEmailStockReportModal()" title="Email the daily stock report">{% icon "mail" %} Email the daily report</button>
-                        </div>
+                <div class="stock-menu-wrap">
+                    <button type="button" class="c-btn" id="btn-export-stock-menu" onclick="toggleStockExportMenu(event)" aria-haspopup="menu" aria-expanded="false" title="Download stock lists as CSV (E), or email the daily report">
+                        {% icon "download" %} Export <kbd>E</kbd> {% icon "chevron-down" %}
+                    </button>
+                    <!-- Every stock export lives here (the lists no longer repeat them). -->
+                    <div id="stock-export-dropdown" class="stock-menu" role="menu" style="display:none;">
+                        <p class="stock-menu-label">Download as CSV</p>
+                        <button type="button" role="menuitem" onclick="exportStockCSV()" data-stock-tabs="ledger">Day ledger</button>
+                        <button type="button" role="menuitem" onclick="exportDispatchCSV()" data-stock-tabs="dispatch">Taken to the line</button>
+                        <button type="button" role="menuitem" onclick="exportMovementsCSV()" data-stock-tabs="movements">Deliveries and transfers</button>
+                        <button type="button" role="menuitem" onclick="exportAuditCSV()" data-stock-tabs="audit">Count scans</button>
+                        <button type="button" role="menuitem" onclick="exportUnregistered()" data-stock-tabs="audit">Kits not registered on ITMS</button>
+                        <button type="button" role="menuitem" onclick="exportCategoryFromStock('blocked')" data-stock-tabs="dispatch">Not on stock</button>
+                        <hr class="stock-menu-sep">
+                        <button type="button" role="menuitem" id="btn-open-email-report" data-stock-tabs="ledger" onclick="openEmailStockReportModal()" title="Email the daily stock report">{% icon "mail" %} Email the daily report</button>
                     </div>
                 </div>
             </div>
         </header>
 
         <!-- Mode tabs (lists need stock.view; Helpers only add plates) -->
-        <div class="stock-tabs-row">
         <div class="stock-tabs" role="tablist" aria-label="Stock sections" data-cap="stock.view">
             <button type="button" role="tab" class="stock-mode-btn active" aria-selected="true" id="btn-mode-dispatch" onclick="setStockMode('dispatch')">Dispatch</button>
             <button type="button" role="tab" class="stock-mode-btn" aria-selected="false" id="btn-mode-movements" onclick="setStockMode('movements')"><span class="long-label">Deliveries and transfers</span><span class="short-label">Deliveries</span></button>
             <button type="button" role="tab" class="stock-mode-btn" aria-selected="false" id="btn-mode-audit" onclick="setStockMode('audit')">Count</button>
             <button type="button" role="tab" class="stock-mode-btn" aria-selected="false" id="btn-mode-ledger" onclick="setStockMode('ledger')">Ledger</button>
         </div>
-        <!-- Add plates is folded away until needed (like the old filter funnel). "/" and V open it too. -->
-        <button type="button" class="c-btn sm stock-add-toggle" id="btn-toggle-add-plates" aria-expanded="false" aria-controls="stock-paste-modal"
-                data-stock-tabs="dispatch movements audit" data-cap="stock.scan stock.edit" onclick="toggleStockAddBox()" title="Show or hide the Add plates box">{% icon "add" %}<span>Add plates</span></button>
+
+        <!-- Add plates is folded away until needed. "/" and V open it too. -->
+        <div class="stock-add-bar" data-stock-tabs="dispatch movements audit" data-cap="stock.scan stock.edit">
+            <button type="button" class="c-btn sm stock-add-toggle" id="btn-toggle-add-plates" aria-expanded="false" aria-controls="stock-paste-modal"
+                    data-stock-tabs="dispatch movements audit" data-cap="stock.scan stock.edit" onclick="toggleStockAddBox()" title="Show or hide the Add plates box">{% icon "add" %}<span>Add plates</span></button>
         </div>
 
         <div class="stock-entry-row">
@@ -81,16 +77,19 @@
                     </select>
                 </div>
 
-                <label class="c-field stock-scan-field">
-                    <span>Scan a plate <span class="muted stock-scan-hint" id="stock-scan-hint">Recorded as soon as you press Enter.</span></span>
-                    <span class="c-search">
-                        {% icon "scan" %}
-                        <input type="text" id="stock-universal-scan" placeholder="Scan a barcode or type one plate (/)" autocomplete="off" autocapitalize="characters" aria-label="Scan a barcode or type one plate">
-                    </span>
-                </label>
+                <div class="c-field stock-scan-field">
+                    <label for="stock-universal-scan">Scan a plate <span class="muted stock-scan-hint" id="stock-scan-hint">Recorded as soon as you press Enter.</span></label>
+                    <div class="stock-scan-bar">
+                        <span class="c-search">
+                            {% icon "scan" %}
+                            <input type="text" id="stock-universal-scan" placeholder="Scan a barcode or type one plate (/)" autocomplete="off" autocapitalize="characters" aria-label="Scan a barcode or type one plate">
+                        </span>
+                        <button type="button" class="c-btn stock-scan-phone-btn" id="btn-stock-scan-phone" onclick="openMobileConnectModal()" title="Use your phone camera to scan plates">{% icon "phone" %}<span>Scan with phone</span></button>
+                    </div>
+                </div>
 
                 <label class="c-field">
-                    <span>Or type or paste a list</span>
+                    <span>Paste list</span>
                     <textarea id="stock-paste-area" class="c-textarea stock-paste-area" rows="4" placeholder="UEA 101K&#10;UEA 102K, UEA 103K" aria-describedby="stock-paste-hint" oninput="renderStockAddPreview()"></textarea>
                     <span class="stock-hint" id="stock-paste-hint">Paste a column from Excel or a list from WhatsApp. One plate per line; commas, tabs or wide gaps also work.</span>
                 </label>
@@ -119,7 +118,6 @@
                     <button type="button" class="c-btn bad-outline" id="btn-view-blocked-stock" onclick="openNotOnStockModal()" style="display:none;" title="Plates not on stock that need an ITMS transfer">
                         {% icon "alert" %} Not on stock <span class="tnum" id="lbl-blocked-stock-count">0</span>
                     </button>
-                    <button type="button" class="c-btn" onclick="openMobileConnectModal()">{% icon "phone" %} Scan with a phone</button>
                     <button type="button" class="c-btn ghost" onclick="clearStockAddBox()">Clear</button>
                 </div>
 
@@ -176,6 +174,16 @@
 
         <div class="stock-work">
             <div class="stock-modes" data-cap="stock.view">
+
+                <div class="stock-list-toolbar" data-stock-tabs="dispatch movements audit">
+                    <label class="c-search stock-list-search-box" for="stock-list-search">
+                        {% icon "search" %}
+                        <span class="sr-only">Search active stock kits</span>
+                        <input type="text" id="stock-list-search" placeholder="Search plate, kit code, GPS, partner, operator or status..." autocomplete="off" autocapitalize="characters" aria-label="Search active stock kits" oninput="onStockListSearchInput(this.value)">
+                        <button type="button" class="c-btn ghost icon sm" id="btn-stock-search-clear" onclick="clearStockListSearch()" style="display:none;" aria-label="Clear search" title="Clear search (Esc)">{% icon "no" %}</button>
+                    </label>
+                    <span class="stock-search-count muted tnum" id="stock-list-search-count" hidden></span>
+                </div>
 
                 <!-- MODE 1: Dispatch -->
                 <section id="mode-dispatch" class="stock-mode-container c-panel active" style="display:flex;" aria-labelledby="stock-disp-h">

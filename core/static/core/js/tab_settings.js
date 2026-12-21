@@ -5,38 +5,125 @@
  * Full Device/MAC/IP Firewall & Time-Bound Access Management lives in the TUI.
  */
 
+async function loadSettings() {
+    try {
+        const res = await fetch("/api/settings/");
+        const data = await res.json();
+        if (data && data.success) {
+            if (data.dry_run !== undefined || data.dry_run_locked !== undefined) {
+                updateDryRunBadges(Boolean(data.dry_run), Boolean(data.dry_run_locked));
+            }
+            if (data.user_settings) {
+                const strictChk = document.getElementById("settings-strict-bond-toggle");
+                if (strictChk && data.user_settings.bond_strict_bond_scoping !== undefined) {
+                    strictChk.checked = Boolean(data.user_settings.bond_strict_bond_scoping.value);
+                }
+                const step3Chk = document.getElementById("settings-submit-step3-toggle");
+                if (step3Chk && data.user_settings.submission_submit_step3 !== undefined) {
+                    step3Chk.checked = Boolean(data.user_settings.submission_submit_step3.value);
+                }
+            }
+        }
+    } catch (err) {
+        console.warn("Failed to load settings:", err);
+    }
+}
+
 async function toggleDryRun() {
+    if (window.isDryRunLocked) {
+        showToast("Dry run mode is locked ON from Backoffice Controls.", "warning");
+        updateDryRunBadges(true, true);
+        return;
+    }
     try {
         const res = await fetch("/api/settings/toggle-dry-run/", { method: "POST" });
         const data = await res.json();
         if (data.success) {
             const isDry = data.dry_run ?? data.dry_run_mode;
+            const isLocked = Boolean(data.dry_run_locked);
             showToast(data.message, "info");
-            updateDryRunBadges(isDry);
+            updateDryRunBadges(isDry, isLocked);
             fetchStats();
+        } else {
+            showToast(data.error || "Could not change dry run mode.", "warning");
+            await loadSettings();
         }
     } catch (err) {
         showToast("Failed to toggle mode: " + err, "error");
     }
 }
 
-function updateDryRunBadges(isDry) {
+function updateDryRunBadges(isDry, isLocked) {
+    if (typeof isLocked === "boolean") {
+        window.isDryRunLocked = isLocked;
+    }
+    const locked = Boolean(window.isDryRunLocked);
+    const effectiveDry = locked ? true : Boolean(isDry);
+
     const chk = document.getElementById("settings-dryrun-toggle");
-    if (chk) chk.checked = Boolean(isDry);
+    if (chk) {
+        chk.checked = effectiveDry;
+        chk.disabled = locked;
+        chk.title = locked ? "Locked ON by Backoffice Controls" : "Toggle dry run mode";
+        const chkLabel = chk.closest("label");
+        if (chkLabel) {
+            chkLabel.classList.toggle("is-locked", locked);
+            chkLabel.title = locked ? "Locked ON by Backoffice Controls" : "";
+        }
+    }
 
     const badge = document.getElementById("settings-dryrun-badge");
     if (badge) {
-        badge.className = isDry ? "set-mode is-dry" : "set-mode is-live";
-        badge.innerText = isDry ? "Dry run: nothing is sent" : "Submitting live";
+        badge.className = effectiveDry
+            ? (locked ? "set-mode is-dry is-locked" : "set-mode is-dry")
+            : "set-mode is-live";
+        badge.innerText = locked
+            ? "Locked ON by Backoffice Controls"
+            : (effectiveDry ? "Dry run: nothing is sent" : "Submitting live");
+        badge.title = locked
+            ? "Dry run is locked ON globally by Backoffice Controls"
+            : (effectiveDry ? "Dry run: nothing is sent to stock.itms.ug" : "Submitting live to stock.itms.ug");
+    }
+
+    const lockNote = document.getElementById("settings-dryrun-locked-note");
+    if (lockNote) {
+        lockNote.hidden = !locked;
     }
 
     const headerBadge = document.getElementById("header-dryrun-badge");
     if (headerBadge) {
-        headerBadge.className = isDry ? "day-bar-pill badge-yellow" : "day-bar-pill badge-red";
-        headerBadge.innerText = isDry ? "Dry Run" : "Live";
-        headerBadge.title = isDry
-            ? "Dry run: nothing is sent to stock.itms.ug"
-            : "Live mode: submissions are sent to stock.itms.ug";
+        headerBadge.className = effectiveDry
+            ? (locked ? "day-bar-pill badge-yellow is-locked" : "day-bar-pill badge-yellow")
+            : "day-bar-pill badge-red";
+        headerBadge.innerText = locked
+            ? "Dry Run (Locked)"
+            : (effectiveDry ? "Dry Run" : "Live");
+        headerBadge.title = locked
+            ? "Locked ON by Backoffice Controls: nothing is sent to stock.itms.ug"
+            : (effectiveDry
+                ? "Dry run: nothing is sent to stock.itms.ug"
+                : "Live mode: submissions are sent to stock.itms.ug");
+    }
+
+    const switchBtn = document.querySelector(".day-bar-mode-switch");
+    if (switchBtn) {
+        switchBtn.disabled = locked;
+        switchBtn.classList.toggle("is-locked", locked);
+        switchBtn.title = locked
+            ? "Locked ON by Backoffice Controls"
+            : "Switch between Live and Dry Run";
+    }
+
+    const orderInstallDryChk = document.getElementById("order-install-dry-run-chk");
+    if (orderInstallDryChk) {
+        if (locked) {
+            orderInstallDryChk.checked = true;
+            orderInstallDryChk.disabled = true;
+            orderInstallDryChk.title = "Locked ON by Backoffice Controls";
+        } else {
+            orderInstallDryChk.disabled = false;
+            orderInstallDryChk.title = "";
+        }
     }
 }
 

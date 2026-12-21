@@ -4,30 +4,75 @@
 {% block content %}
 <div class="bo-head"><div><h1>Photos</h1><p>Every uploaded photo, from every account and bond. Use it to check who uploaded what, and under which ITMS account.</p></div></div>
 
-<form method="get" class="bo-card bo-photo-filters">
-    <div class="bo-inline">
-        <div class="bo-field" style="min-width:220px;"><label for="ph-q">Search</label><input id="ph-q" type="search" name="q" value="{{ f.q }}" placeholder="Plate, batch, email or file"></div>
-        <div class="bo-field"><label for="ph-acc">ITMS account</label><select id="ph-acc" name="account_email"><option value="">All</option>{% for a in accounts %}<option value="{{ a }}" {% if a == f.account_email %}selected{% endif %}>{{ a }}</option>{% endfor %}</select></div>
-        <div class="bo-field"><label for="ph-fac">Bond</label><select id="ph-fac" name="facility"><option value="">All</option>{% for c in facilities %}<option value="{{ c }}" {% if c == f.facility %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></div>
-        <div class="bo-field"><label for="ph-st">Status</label><select id="ph-st" name="status"><option value="">All</option>{% for v, l in statuses %}<option value="{{ v }}" {% if v == f.status %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-        <div class="bo-field"><label for="ph-or">Side</label><select id="ph-or" name="orientation"><option value="">All</option>{% for v, l in orientations %}<option value="{{ v }}" {% if v == f.orientation %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-        <div class="bo-field"><label for="ph-date">Day</label><input id="ph-date" type="date" name="date" value="{{ f.date }}"></div>
+<div class="bo-card bo-photo-filters">
+    <form method="get">
+        <div class="bo-inline">
+            <div class="bo-field" style="min-width:220px;"><label for="ph-q">Search</label><input id="ph-q" type="search" name="q" value="{{ f.q }}" placeholder="Plate, batch, email or file"></div>
+            <div class="bo-field"><label for="ph-scope">Bond / ITMS account</label><select id="ph-scope" name="scope"><option value="">All</option>{% for opt in scope_options %}<option value="{{ opt.value }}" {% if opt.value == f.scope %}selected{% endif %}>{{ opt.label }}</option>{% endfor %}</select></div>
+            <div class="bo-field"><label for="ph-st">Status</label><select id="ph-st" name="status"><option value="">All</option>{% for v, l in statuses %}<option value="{{ v }}" {% if v == f.status %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+            <div class="bo-field"><label for="ph-date">Day</label><input id="ph-date" type="date" name="date" value="{{ f.date }}"></div>
+        </div>
+        <div class="bo-inline" style="margin-top:8px;"><button class="bo-btn primary">Show</button>{% if query %}<a class="bo-btn" href="{% url 'backoffice:photos' %}">Clear</a>{% endif %}
+            <span class="bo-muted">{{ page.paginator.count }} photo{{ page.paginator.count|pluralize }}</span></div>
+    </form>
+    <div class="bo-photo-vision-bar">
+        <div class="bo-chips">
+            <span class="pill {% if unprocessed_count %}danger{% else %}ok{% endif %}">{{ unprocessed_count }} unread/failed</span>
+            <span class="pill {% if needs_review_count %}warn{% else %}muted{% endif %}">{{ needs_review_count }} need review</span>
+        </div>
+        <details class="bo-confirm">
+            <summary class="bo-btn small {% if unprocessed_count %}primary{% endif %}">{% icon "match" %}Run vision on filtered photos</summary>
+            <form method="post" class="bo-ctrl-drawer">{% csrf_token %}
+                <input type="hidden" name="action" value="run_vision">
+                <input type="hidden" name="q" value="{{ f.q }}">
+                <input type="hidden" name="scope" value="{{ f.scope }}">
+                {% if not f.scope and f.account_email %}<input type="hidden" name="account_email" value="{{ f.account_email }}">{% endif %}
+                {% if not f.scope and f.facility %}<input type="hidden" name="facility" value="{{ f.facility }}">{% endif %}
+                <input type="hidden" name="status" value="{{ f.status }}">
+                <input type="hidden" name="date" value="{{ f.date }}">
+                <label class="bo-ctrl-check"><input type="checkbox" name="include_needs_review"><span>Also retry 'Needs review' photos</span></label>
+                {% include "backoffice/_confirm.html" %}
+                <div class="bo-ctrl-submit"><button type="submit" class="bo-btn primary small">Run vision pipeline</button></div>
+            </form>
+        </details>
     </div>
-    <div class="bo-inline" style="margin-top:8px;"><button class="bo-btn primary">Show</button>{% if query %}<a class="bo-btn" href="{% url 'backoffice:photos' %}">Clear</a>{% endif %}
-        <span class="bo-muted">{{ page.paginator.count }} photo{{ page.paginator.count|pluralize }}</span></div>
-</form>
+</div>
 
 <div class="bo-photo-grid">
     {% for img in page %}
     <article class="bo-photo">
-        {% if img.thumb_url %}<a href="{{ img.full_url }}" target="_blank" rel="noopener" title="Open the full photo"><img src="{{ img.thumb_url }}" alt="{{ img.get_orientation_display }} photo {{ img.detected_plate|default:'' }}" loading="lazy"></a>
+        {% if img.thumb_url %}<a href="{{ img.full_url }}" target="_blank" rel="noopener" title="Open the full photo"><img src="{{ img.thumb_url }}" alt="{{ img.get_orientation_display }} photo {{ img.detected_plate|default:'' }}" loading="lazy" decoding="async"></a>
         {% else %}<div class="bo-photo-none">Photo file removed</div>{% endif %}
-        <div class="bo-photo-meta">
-            <strong class="plate-text">{{ img.detected_plate|default:img.order_guided_plate|default:"No plate read" }}</strong>
-            <span class="bo-muted">{{ img.get_orientation_display }} · {{ img.get_status_display }}</span>
-            <span title="ITMS account">{{ img.batch.account_email|default:"No account" }}</span>
-            <span class="bo-muted">{{ img.batch.facility_code|default:"No bond" }} · {{ img.batch.batch_id|default:"No batch" }}</span>
-            <span class="bo-muted">{% if img.batch.operator %}{{ img.batch.operator.username }} · {% endif %}{{ img.ingested_at|date:"Y-m-d H:i" }}</span>
+        <div class="bo-photo-meta" title="Batch: {{ img.batch.batch_id|default:'No batch' }}">
+            <div class="bo-photo-top">
+                <strong class="plate-text">{{ img.detected_plate|default:img.order_guided_plate|default:"No plate read" }}</strong>
+                <span class="bo-photo-tag">{{ img.get_orientation_display }} · {{ img.get_status_display }}</span>
+            </div>
+            <div class="bo-photo-sub bo-muted">
+                <span>{{ img.batch.facility_code|default:"No bond" }} · {{ img.batch.account_email|default:"No account" }}</span>{% if img.batch.operator %} · <a href="{% url 'backoffice:person_detail' img.batch.operator.pk %}#support" title="Open operator support">@{{ img.batch.operator.username }}</a>{% endif %}
+            </div>
+            <div class="bo-photo-foot">
+                <span class="bo-muted tnum">{{ img.ingested_at|date:"j M, H:i" }}</span>
+                {% if not img.is_file_pruned %}
+                    {% if img.status == 'NEW' or img.status == 'PROCESSING' or img.status == 'FAILED' or img.status == 'NEEDS_REVIEW' %}
+                    <details class="bo-confirm bo-photo-run">
+                        <summary class="bo-btn small">Run vision</summary>
+                        <form method="post" class="bo-ctrl-drawer">{% csrf_token %}
+                            <input type="hidden" name="action" value="run_vision">
+                            <input type="hidden" name="image_id" value="{{ img.id }}">
+                            <input type="hidden" name="q" value="{{ f.q }}">
+                            <input type="hidden" name="scope" value="{{ f.scope }}">
+                            {% if not f.scope and f.account_email %}<input type="hidden" name="account_email" value="{{ f.account_email }}">{% endif %}
+                            {% if not f.scope and f.facility %}<input type="hidden" name="facility" value="{{ f.facility }}">{% endif %}
+                            <input type="hidden" name="status" value="{{ f.status }}">
+                            <input type="hidden" name="date" value="{{ f.date }}">
+                            {% include "backoffice/_confirm.html" %}
+                            <div class="bo-ctrl-submit"><button type="submit" class="bo-btn primary small">Run vision</button></div>
+                        </form>
+                    </details>
+                    {% endif %}
+                {% endif %}
+            </div>
         </div>
     </article>
     {% empty %}

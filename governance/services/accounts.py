@@ -88,6 +88,12 @@ def suspend(user, reason: str, actor=None, request=None) -> AccountState:
     audit.record(actor, "account.suspend", target_type="user", target_id=user.pk, target_label=user.username,
                  before=before, after={"status": state.status, "sessions_killed": killed},
                  reason=reason, request=request)
+    try:
+        from governance.services.fleet import security_event
+        security_event("ACCOUNT_SUSPENDED", request=request, user=user, username=user.username,
+                       reason=(reason or "Suspended by administrator")[:200])
+    except Exception:
+        pass
     return state
 
 
@@ -166,4 +172,10 @@ def burn(user, reason: str, actor=None, request=None) -> AccountState:
                         "roles_removed": [f"{r}@{b}" for b, r in removed_roles],
                         "emails_burned": sorted({login_email, company_email} - {""})},
                  reason=reason, request=request)
+    try:
+        from governance.services.fleet import security_event
+        security_event("ACCOUNT_BURNED", request=request, user=user, username=user.username,
+                       reason=(reason or "Permanently burned")[:200])
+    except Exception:
+        pass
     return state

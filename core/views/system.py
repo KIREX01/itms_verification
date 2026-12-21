@@ -227,6 +227,7 @@ def api_export_report(request: HttpRequest) -> HttpResponse:
             else f"itms_order_stages_all_{date_str}.csv"
         )
         backup_file_path = exports_dir / filename
+        _acc_email, fac_code = report_service.report_scope_for_user(request.user)
 
         if is_all:
             orders_qs = InstallationOrder.objects.all().order_by("order_status", "registration_number")
@@ -235,6 +236,8 @@ def api_export_report(request: HttpRequest) -> HttpResponse:
                 Q(order_number__endswith=selected_suffix) |
                 Q(order_number__icontains=selected_suffix)
             ).order_by("order_status", "registration_number")
+        if fac_code:
+            orders_qs = orders_qs.filter(facility_code__iexact=fac_code)
 
         def stream_stages_generator():
             with open(backup_file_path, "wb") as disk_file:
@@ -389,6 +392,7 @@ def api_export_report(request: HttpRequest) -> HttpResponse:
         return response
 
     # 4. Default: Verification Pairs Master Report
+    _acc_email, fac_code = report_service.report_scope_for_user(request.user)
     pairs = (
         VehicleInstallationPair.objects.all()
         .select_related("order", "front_image", "rear_image")
@@ -411,6 +415,8 @@ def api_export_report(request: HttpRequest) -> HttpResponse:
         )
         .order_by("-updated_at")
     )
+    if fac_code:
+        pairs = pairs.filter(Q(facility_code__iexact=fac_code) | Q(order__facility_code__iexact=fac_code))
 
     if not is_all:
         work_d, _ = date_service.resolve_date_and_suffix(target_date)
@@ -509,16 +515,15 @@ def api_export_report(request: HttpRequest) -> HttpResponse:
 
 
 # Settings an authenticated (non-admin) operator may change from the web Settings tab.
-# Everything not listed here (itms.*, maintenance.*, security*, submission.* except dry-run,
-# outbox.*, bond.strict_bond_scoping, crawl/database/network/vision/storage/...) is admin-only.
+# Everything not listed here (itms.*, maintenance.*, security*, submission.*,
+# outbox.*, sync.*, bond.active_bond_code, bond.strict_bond_scoping, crawl/database/network/vision/storage/...) is admin-only.
 _ADMIN_ONLY_SETTING_PREFIXES = (
     "crawl.", "database.", "network.", "vision.", "matcher.", "storage.", "simulation.",
     "system.developer_mode", "itms.", "maintenance.", "security.", "security_access.", "outbox.",
-    "submission.",
+    "submission.", "sync.", "queue.", "mobile.",
 )
-_ADMIN_ONLY_SETTING_KEYS = {"bond.strict_bond_scoping"}
-# Explicit operator exceptions inside admin-only prefixes.
-_OPERATOR_SETTING_EXCEPTIONS = {"submission.dry_run_mode"}
+_ADMIN_ONLY_SETTING_KEYS = {"bond.strict_bond_scoping", "bond.active_bond_code"}
+_OPERATOR_SETTING_EXCEPTIONS: set[str] = set()
 
 
 def _is_operator_setting_key(key: str) -> bool:
@@ -577,8 +582,24 @@ def api_settings(request: HttpRequest) -> JsonResponse:
                         "code": "ADMIN_REQUIRED",
                     }, status=403)
 
+        from governance.services import audit, flags, switches
         for k, v in items_to_set:
-            config_service.set_setting(k, v)
+            old_val = config_service.get_setting(k, None)
+            if k in switches.SWITCHES:
+                switches.set_switch(k, str(v).strip().lower() in ("true", "1", "yes", "on"),
+                                    actor=request.user, reason="Updated via /api/settings/", request=request)
+            elif k.startswith("sync.") or k.startswith("submission.") or k.startswith("vision.") or k.startswith("network.") or k.startswith("storage."):
+                config_service.set_setting(k, v)
+                if is_admin and old_val != v:
+                    audit.record(request.user, "settings.update", target_type="setting", target_id=k,
+                                 target_label=k, before={"value": old_val}, after={"value": v},
+                                 reason="Updated via /api/settings/", request=request)
+            else:
+                config_service.set_setting(k, v)
+                if is_admin and old_val != v:
+                    audit.record(request.user, "settings.update", target_type="setting", target_id=k,
+                                 target_label=k, before={"value": old_val}, after={"value": v},
+                                 reason="Updated via /api/settings/", request=request)
             if "yolo_weights" in k:
                 try:
                     from core.vision import detector
@@ -589,11 +610,13 @@ def api_settings(request: HttpRequest) -> JsonResponse:
 
         cfg = config_service.load_config()
         db_info = config_service.get_active_database_info()
+        effective_dry = config_service.is_dry_run_mode(cfg.get("submission", {}).get("dry_run_mode", True))
         return JsonResponse({
             "success": True,
             "message": f"Updated {len(updated_keys)} setting(s).",
             "updated_keys": updated_keys,
-            "dry_run": cfg.get("submission", {}).get("dry_run_mode", True),
+            "dry_run": effective_dry,
+            "dry_run_locked": config_service.is_dry_run_enforced_by_backoffice(),
             "submit_step3": cfg.get("submission", {}).get("submit_step3", True),
             "developer_mode": config_service.is_developer_mode() if is_admin else False,
             "user_settings": config_service.get_user_settings(),
@@ -605,9 +628,11 @@ def api_settings(request: HttpRequest) -> JsonResponse:
 
     cfg = config_service.load_config()
     db_info = config_service.get_active_database_info()
+    effective_dry = config_service.is_dry_run_mode(cfg.get("submission", {}).get("dry_run_mode", True))
     return JsonResponse({
         "success": True,
-        "dry_run": cfg.get("submission", {}).get("dry_run_mode", True),
+        "dry_run": effective_dry,
+        "dry_run_locked": config_service.is_dry_run_enforced_by_backoffice(),
         "submit_step3": cfg.get("submission", {}).get("submit_step3", True),
         "developer_mode": config_service.is_developer_mode() if is_admin else False,
         "user_settings": config_service.get_user_settings(),
@@ -627,19 +652,45 @@ def api_toggle_dry_run(request: HttpRequest) -> JsonResponse:
     if not (request.user and getattr(request.user, "is_authenticated", False)):
         return JsonResponse({"success": False, "error": "Authentication required.", "code": "AUTHENTICATION_REQUIRED"}, status=401)
 
+    from governance.services import authz, switches
+    is_admin = bool(authz.is_platform_admin(request.user))
+    if authz.enforcement_enabled() and not is_admin:
+        return JsonResponse({
+            "success": False,
+            "error": "Only the administrator can switch dry run on or off.",
+            "code": "ADMIN_REQUIRED",
+        }, status=403)
+
     mode_param = request.POST.get("mode") or request.POST.get("dry_run")
     if mode_param is not None and str(mode_param).strip() != "":
         new_val = str(mode_param).strip().lower() in ("true", "1", "yes", "dry_run", "dry")
     else:
-        curr = config_service.get_setting("submission.dry_run_mode", True)
+        curr = config_service.is_dry_run_mode(True)
         new_val = not curr
 
-    config_service.set_setting("submission.dry_run_mode", new_val)
-    settings.ITMS_WEB_DRY_RUN = new_val
+    if config_service.is_dry_run_enforced_by_backoffice() and not is_admin and not new_val:
+        return JsonResponse({
+            "success": False,
+            "error": "Dry run mode is locked ON from Backoffice Controls.",
+            "code": "BACKOFFICE_LOCKED",
+        }, status=403)
+
+    if is_admin:
+        switches.set_switch(
+            "submission.dry_run_mode",
+            new_val,
+            actor=request.user,
+            reason="Toggled from operator console",
+            request=request,
+        )
+    else:
+        config_service.set_setting("submission.dry_run_mode", new_val)
+        settings.ITMS_WEB_DRY_RUN = new_val
     return JsonResponse({
         "success": True,
         "dry_run": new_val,
         "dry_run_mode": new_val,
+        "dry_run_locked": config_service.is_dry_run_enforced_by_backoffice(),
         "message": f"Simulation mode {'ENABLED' if new_val else 'DISABLED'}.",
     })
 

@@ -61,10 +61,10 @@ def device_access_view(request: HttpRequest) -> HttpResponse:
 
     form = {k: (request.POST.get(k) or "").strip() for k in ("first_name", "last_name", "email")}
     form["email"] = form["email"].lower()
-    # Names are optional here (sign-up asks for them); when given they must look like names.
+    # Names are always required when requesting device access.
     try:
-        first = onboarding.clean_name(form["first_name"], "first name") if form["first_name"] else ""
-        last = onboarding.clean_name(form["last_name"], "last name") if form["last_name"] else ""
+        first = onboarding.clean_name(form["first_name"], "first name")
+        last = onboarding.clean_name(form["last_name"], "last name")
     except onboarding.OnboardingError as exc:
         return _blocked(request, error=str(exc), form=form)
     try:

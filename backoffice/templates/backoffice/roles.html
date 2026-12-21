@@ -2,33 +2,106 @@
 {% load close_ui %}
 {% block title %}Roles & permissions{% endblock %}
 {% block content %}
-<div class="bo-head"><div><h1>Roles &amp; permissions</h1>
-    <p>Each role is a group. Tick what a role may do; everyone in that role gets it at the bonds where they hold the role.
-       People join and leave groups automatically when roles are granted, removed, suspended or burned.</p></div></div>
-
-<div class="bo-card bo-scroll">
-<table class="bo-table">
-    <tr><th>Permission</th>
-        {% for col in columns %}<th style="text-align:center;">{{ col.name }}<div class="bo-muted" style="font-weight:400;">{{ col.members }} member{{ col.members|pluralize }}</div>
-            {% if col.differs %}<span class="pill warn">customised</span>{% endif %}</th>{% endfor %}</tr>
-    {% for row in rows %}
-    <tr><td>{{ row.label }}<div class="bo-muted"><code>{{ row.cap }}</code></div></td>
-        {% for has in row.cells %}<td style="text-align:center;">{% if has %}<span class="pill ok" title="Allowed">{% icon "yes" %}<span class="sr-only">Allowed</span></span>{% else %}<span class="bo-muted" title="Not allowed">—<span class="sr-only">Not allowed</span></span>{% endif %}</td>{% endfor %}</tr>
-    {% endfor %}
-</table>
+<div class="bo-head">
+    <div>
+        <h1>Roles &amp; permissions</h1>
+        <p>Each role is a Django group holding capability permissions. Tick what each role may do across the matrix or per role, or assign all roles for a single permission. People join and leave groups automatically when roles are granted, removed, suspended, or burned.</p>
+    </div>
+    <details class="bo-confirm">
+        <summary class="bo-btn small">{% icon "refresh" %}Sync all users' Django groups</summary>
+        <form method="post" class="bo-ctrl-drawer" style="margin-top:8px;">{% csrf_token %}
+            <input type="hidden" name="action" value="sync_all_groups">
+            <p class="bo-ctrl-banner">Re-sync managed Django groups across every user account?</p>
+            {% include "backoffice/_confirm.html" %}
+            <div class="bo-ctrl-submit">
+                <button type="submit" class="bo-btn primary small">Sync all groups</button>
+            </div>
+        </form>
+    </details>
 </div>
 
-<div class="bo-grid" style="grid-template-columns:repeat(auto-fill, minmax(280px, 1fr));">
+<div class="bo-card">
+    <div class="bo-card-head">
+        <h2>Permission × Role matrix</h2>
+        <span class="bo-muted">Live matrix across all managed Django Role Groups</span>
+    </div>
+    <div class="bo-scroll">
+        <table class="bo-table bo-matrix-table">
+            <thead>
+                <tr>
+                    <th>Permission</th>
+                    {% for col in columns %}
+                    <th class="bo-matrix-col">
+                        <div>{{ col.name }}</div>
+                        <div class="bo-muted" style="font-weight:400;">{{ col.members }} member{{ col.members|pluralize }}</div>
+                        {% if col.differs %}<span class="pill warn">customised</span>{% endif %}
+                    </th>
+                    {% endfor %}
+                    <th>Quick assign</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr>
+                    <td>
+                        <strong>{{ row.label }}</strong>
+                        <div class="bo-muted"><code>{{ row.codename }}</code></div>
+                    </td>
+                    {% for cell in row.role_cells %}
+                    <td class="bo-matrix-col">
+                        <label class="bo-matrix-check" title="{{ cell.name }}: {{ row.label }}">
+                            <input type="checkbox" form="bo-matrix-form" name="matrix:{{ cell.role }}:{{ row.cap }}" aria-label="{{ row.label }} for {{ cell.name }}" {% if cell.has %}checked{% endif %}>
+                        </label>
+                    </td>
+                    {% endfor %}
+                    <td class="bo-matrix-assign">
+                        <details class="bo-confirm">
+                            <summary class="bo-btn small">Assign roles</summary>
+                            <form method="post" class="bo-ctrl-drawer bo-cap-drawer">{% csrf_token %}
+                                <input type="hidden" name="action" value="save_capability">
+                                <input type="hidden" name="cap" value="{{ row.cap }}">
+                                <p class="bo-ctrl-banner">Roles holding <strong>{{ row.label }}</strong></p>
+                                <div class="bo-cap-roles">
+                                    {% for cell in row.role_cells %}
+                                    <label class="bo-ctrl-check">
+                                        <input type="checkbox" name="roles" value="{{ cell.role }}" {% if cell.has %}checked{% endif %}>
+                                        <span>{{ cell.name }}</span>
+                                    </label>
+                                    {% endfor %}
+                                </div>
+                                {% include "backoffice/_confirm.html" %}
+                                <div class="bo-ctrl-submit">
+                                    <button type="submit" class="bo-btn primary small">Save roles</button>
+                                </div>
+                            </form>
+                        </details>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <form id="bo-matrix-form" method="post" class="bo-inline bo-form-foot bo-matrix-foot">{% csrf_token %}
+        <input type="hidden" name="action" value="save_matrix">
+        {% include "backoffice/_confirm.html" %}
+        <button type="submit" class="bo-btn primary">Save matrix</button>
+    </form>
+</div>
+
+<div class="bo-grid bo-role-cards">
 {% for col in columns %}
 <div class="bo-card">
     <h2>Edit {{ col.name }}</h2>
     <form method="post">{% csrf_token %}
         <input type="hidden" name="role" value="{{ col.role }}">
+        <div class="bo-role-cap-list">
         {% for row in rows %}
-        <label style="display:flex; gap:8px; align-items:flex-start; padding:3px 0; font-size:13px;">
+        <label class="bo-role-cap-item">
             <input type="checkbox" name="cap:{{ row.cap }}" {% for c in col.caps %}{% if c == row.cap %}checked{% endif %}{% endfor %}>
-            <span>{{ row.label }}</span></label>
+            <span>{{ row.label }}</span>
+        </label>
         {% endfor %}
+        </div>
         <div class="bo-inline" style="margin-top:10px;">
             {% include "backoffice/_confirm.html" %}
             <button class="bo-btn primary" name="action" value="save">Save</button>
@@ -40,8 +113,34 @@
 </div>
 
 <div class="bo-card">
-    <h2>Other groups</h2>
-    {% for g in others %}<span class="pill">{{ g.name }} · {{ g.members }}</span>{% endfor %}
-    <p class="bo-muted" style="margin-bottom:0;">Platform Administrator = backoffice owners. Suspended = suspended or burned accounts (no permissions).</p>
+    <h2>Django Groups</h2>
+    <p class="bo-muted bo-note">System standing groups and any extra custom Django groups created for targeted permissions.</p>
+    <div class="bo-scroll">
+        <table class="bo-table bo-table-stack">
+            <thead>
+                <tr><th>Group</th><th>Type</th><th>Members</th><th>Governance perms</th><th>Purpose</th></tr>
+            </thead>
+            <tbody>
+                {% for g in others %}
+                <tr>
+                    <td data-label="Group"><strong>{{ g.name }}</strong></td>
+                    <td data-label="Type"><span class="pill muted">Managed</span></td>
+                    <td data-label="Members">{{ g.members }}</td>
+                    <td data-label="Governance perms">{{ g.perms_count }}</td>
+                    <td data-label="Purpose" class="bo-muted">{{ g.description }}</td>
+                </tr>
+                {% endfor %}
+                {% for g in custom_groups %}
+                <tr>
+                    <td data-label="Group"><strong>{{ g.name }}</strong></td>
+                    <td data-label="Type"><span class="pill">Custom</span></td>
+                    <td data-label="Members">{{ g.members }}</td>
+                    <td data-label="Governance perms">{{ g.perms_count }}</td>
+                    <td data-label="Purpose" class="bo-muted">Extra custom Django group assignable per person.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
 </div>
 {% endblock %}

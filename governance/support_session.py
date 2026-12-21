@@ -117,6 +117,12 @@ def start_support_session(
         after={"mode": clean_mode, "bond_code": effective_bond, "ttl_seconds": safe_ttl},
         request=request,
     )
+    try:
+        from governance.services.fleet import security_event
+        security_event("SUPPORT_STARTED", request=request, user=actor, username=target.username,
+                       bond_code=effective_bond, reason=f"{clean_mode}: {clean_reason}"[:200])
+    except Exception:
+        pass
     return _format_status(payload, now_ts=now_ts)
 
 
@@ -141,6 +147,14 @@ def stop_support_session(request: HttpRequest, ended_reason: str = "manual_exit"
             after={"ended_reason": ended_reason, "mode": raw.get("mode", "")},
             request=request,
         )
+        try:
+            from governance.services.fleet import security_event
+            security_event("SUPPORT_ENDED", request=request, user=actor_user,
+                           username=str(raw.get("target_username", "")),
+                           bond_code=str(raw.get("bond_code", "")),
+                           reason=f"{ended_reason}"[:200])
+        except Exception:
+            pass
     return raw
 
 

@@ -144,6 +144,7 @@ let batchSubmissionAborted = false;
 let isBatchSubmitting = false;
 let currentSubmissionTask = null; // { type: "single", pair: {...} } or { type: "batch", pairs: [...] }
 let currentSubmissionDryRun = true;
+let currentSubmissionDryRunLocked = false;
 
 /**
  * Fetches the latest system configuration from /api/settings/
@@ -154,9 +155,10 @@ async function fetchLatestSubmissionSettings() {
         const res = await fetch("/api/settings/");
         const data = await res.json();
         if (data && data.dry_run !== undefined) {
-            currentSubmissionDryRun = Boolean(data.dry_run);
+            currentSubmissionDryRunLocked = Boolean(data.dry_run_locked);
+            currentSubmissionDryRun = currentSubmissionDryRunLocked ? true : Boolean(data.dry_run);
             if (typeof updateDryRunBadges === "function") {
-                updateDryRunBadges(currentSubmissionDryRun);
+                updateDryRunBadges(currentSubmissionDryRun, currentSubmissionDryRunLocked);
             }
             return currentSubmissionDryRun;
         }
@@ -165,7 +167,8 @@ async function fetchLatestSubmissionSettings() {
     }
     const headerBadge = document.getElementById("header-dryrun-badge");
     if (headerBadge) {
-        currentSubmissionDryRun = headerBadge.innerText.includes("Dry Run");
+        currentSubmissionDryRunLocked = headerBadge.innerText.includes("Locked");
+        currentSubmissionDryRun = currentSubmissionDryRunLocked || headerBadge.innerText.includes("Dry Run");
     }
     return currentSubmissionDryRun;
 }
@@ -174,20 +177,29 @@ async function fetchLatestSubmissionSettings() {
  * Updates UI labels and mode badge in the submission confirmation modal.
  */
 function updateSubModalModeDisplay(isDry) {
+    const locked = Boolean(currentSubmissionDryRunLocked || window.isDryRunLocked);
+    const effectiveDry = locked ? true : Boolean(isDry);
+
     const modeBadge = document.getElementById("sub-modal-mode-badge");
     if (modeBadge) {
-        modeBadge.innerText = isDry ? "Dry run" : "Live";
-        modeBadge.className = isDry ? "badge badge-yellow" : "badge badge-red";
+        modeBadge.innerText = locked ? "Dry run (Locked)" : (effectiveDry ? "Dry run" : "Live");
+        modeBadge.className = effectiveDry ? "badge badge-yellow" : "badge badge-red";
     }
 
     const dryChk = document.getElementById("sub-modal-dryrun-chk");
-    if (dryChk) dryChk.checked = isDry;
+    if (dryChk) {
+        dryChk.checked = effectiveDry;
+        dryChk.disabled = locked;
+        dryChk.title = locked ? "Locked ON by Backoffice Controls" : "";
+    }
 
     const desc = document.getElementById("sub-confirm-dryrun-desc");
     if (desc) {
-        desc.innerText = isDry
-            ? "Dry run is on: every step runs, but nothing is sent to stock.itms.ug."
-            : "Dry run is off: the photos and records are sent to stock.itms.ug.";
+        desc.innerText = locked
+            ? "Dry run is locked ON by Backoffice Controls: every step runs, but nothing is sent to stock.itms.ug."
+            : (effectiveDry
+                ? "Dry run is on: every step runs, but nothing is sent to stock.itms.ug."
+                : "Dry run is off: the photos and records are sent to stock.itms.ug.");
     }
 
     const btnConfirm = document.getElementById("btn-sub-start-confirm");
@@ -195,11 +207,11 @@ function updateSubModalModeDisplay(isDry) {
         const sendIcon = (typeof icon === "function") ? icon("send") : "";
         if (currentSubmissionTask.type === "batch") {
             const count = (currentSubmissionTask.pairs || []).length;
-            btnConfirm.innerHTML = isDry
+            btnConfirm.innerHTML = effectiveDry
                 ? `${sendIcon} Dry run ${count} orders <kbd>Enter</kbd>`
                 : `${sendIcon} Submit ${count} orders <kbd>Enter</kbd>`;
         } else {
-            btnConfirm.innerHTML = isDry
+            btnConfirm.innerHTML = effectiveDry
                 ? `${sendIcon} Dry run this pair <kbd>Enter</kbd>`
                 : `${sendIcon} Confirm and submit <kbd>Enter</kbd>`;
         }
@@ -216,11 +228,17 @@ function updateSubModalModeDisplay(isDry) {
 async function onSubModalDryRunToggled() {
     const dryChk = document.getElementById("sub-modal-dryrun-chk");
     if (!dryChk) return;
+    if (currentSubmissionDryRunLocked || window.isDryRunLocked) {
+        dryChk.checked = true;
+        updateSubModalModeDisplay(true);
+        showToast("Dry run mode is locked ON from Backoffice Controls.", "warning");
+        return;
+    }
     const isDry = dryChk.checked;
     currentSubmissionDryRun = isDry;
     updateSubModalModeDisplay(isDry);
     if (typeof updateDryRunBadges === "function") {
-        updateDryRunBadges(isDry);
+        updateDryRunBadges(isDry, false);
     }
 
     try {
@@ -231,7 +249,19 @@ async function onSubModalDryRunToggled() {
         });
         const data = await res.json();
         if (data && data.success) {
-            showToast(isDry ? "Dry run on: nothing will be sent to ITMS." : "Dry run off: submissions go to ITMS.", "info");
+            const serverLocked = Boolean(data.dry_run_locked);
+            const serverDry = serverLocked ? true : Boolean(data.dry_run ?? isDry);
+            currentSubmissionDryRunLocked = serverLocked;
+            currentSubmissionDryRun = serverDry;
+            updateSubModalModeDisplay(serverDry);
+            if (typeof updateDryRunBadges === "function") {
+                updateDryRunBadges(serverDry, serverLocked);
+            }
+            showToast(serverDry ? "Dry run on: nothing will be sent to ITMS." : "Dry run off: submissions go to ITMS.", "info");
+        } else if (data) {
+            await fetchLatestSubmissionSettings();
+            updateSubModalModeDisplay(currentSubmissionDryRun);
+            showToast(data.error || "Could not change dry run mode.", "warning");
         }
     } catch (err) {
         console.warn("Error persisting modal dry-run toggle:", err);

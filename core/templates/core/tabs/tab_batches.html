@@ -23,7 +23,7 @@
                     {% icon "batches" %} Batches
                 </button>
                 <button type="button" role="tab" id="btn-batches-mode-server" aria-selected="false" onclick="switchBatchesMode('server')">
-                    {% icon "image" %} All Server Photos
+                    {% icon "image" %} Photos
                 </button>
             </div>
         </div>
@@ -59,34 +59,22 @@
         </div>
 
         <div id="batches-mode-server-view" class="bt-mode-pane" style="display:none;">
-            <div class="c-panel bt-sp-filters" role="region" aria-label="Server photo filters">
+            <div class="c-panel bt-sp-filters" role="region" aria-label="Photo filters">
                 <div class="bt-sp-filter-row">
                     <label class="c-search bt-sp-search">
                         {% icon "search" %}
-                        <span class="sr-only">Search server photos</span>
-                        <input type="search" id="sp-filter-q" placeholder="Search plate, filename, batch ID, or email" autocomplete="off" oninput="onServerPhotosFilterInput()" onkeydown="if(event.key==='Enter'){event.preventDefault();fetchServerPhotos(1);}">
+                        <span class="sr-only">Search photos</span>
+                        <input type="search" id="sp-filter-q" placeholder="Search plate, filename, or batch ID" autocomplete="off" oninput="onServerPhotosFilterInput()" onkeydown="if(event.key==='Enter'){event.preventDefault();fetchServerPhotos(1);}">
                     </label>
                     <button type="button" class="c-btn bt-filter-btn" id="btn-sp-filter-funnel" onclick="toggleMobileFilterPanel('sp-filter-drawer', this)" aria-controls="sp-filter-drawer" aria-expanded="false" title="Show filters">
                         {% icon "filter" %} Filters
                     </button>
                     <div class="bt-sp-filter-actions">
                         <button type="button" class="c-btn sm" onclick="resetServerPhotosFilters()" title="Clear all filters">{% icon "no" %} Reset</button>
-                        <button type="button" class="c-btn sm icon" onclick="fetchServerPhotos()" title="Refresh server photos" aria-label="Refresh server photos">{% icon "refresh" %}</button>
+                        <button type="button" class="c-btn sm icon" onclick="fetchServerPhotos()" title="Refresh photos" aria-label="Refresh photos">{% icon "refresh" %}</button>
                     </div>
                 </div>
                 <div class="bt-sp-drawer" id="sp-filter-drawer">
-                    <label class="c-field bt-sp-field">
-                        <span>Account</span>
-                        <select id="sp-filter-account" class="c-select" onchange="fetchServerPhotos(1)" aria-label="Account">
-                            <option value="ALL">All accounts</option>
-                        </select>
-                    </label>
-                    <label class="c-field bt-sp-field">
-                        <span>Facility</span>
-                        <select id="sp-filter-facility" class="c-select" onchange="fetchServerPhotos(1)" aria-label="Facility">
-                            <option value="ALL">All facilities</option>
-                        </select>
-                    </label>
                     <label class="c-field bt-sp-field">
                         <span>Status</span>
                         <select id="sp-filter-status" class="c-select" onchange="fetchServerPhotos(1)" aria-label="Status">
@@ -104,15 +92,6 @@
                         </select>
                     </label>
                     <label class="c-field bt-sp-field">
-                        <span>Side</span>
-                        <select id="sp-filter-orientation" class="c-select" onchange="fetchServerPhotos(1)" aria-label="Orientation">
-                            <option value="ALL">Front &amp; Rear</option>
-                            <option value="FRONT">Front only</option>
-                            <option value="REAR">Rear only</option>
-                            <option value="UNKNOWN">Unknown</option>
-                        </select>
-                    </label>
-                    <label class="c-field bt-sp-field">
                         <span>Date</span>
                         <input type="date" id="sp-filter-date" class="c-input" onchange="fetchServerPhotos(1)" aria-label="Ingested date">
                     </label>
@@ -124,7 +103,7 @@
             </div>
 
             <div class="bt-sp-bar">
-                <span id="sp-summary-text" class="muted tnum">Loading server photos...</span>
+                <span id="sp-summary-text" class="muted tnum">Loading photos...</span>
                 <div class="bt-sp-pager">
                     <button type="button" class="c-btn sm" id="sp-btn-prev" onclick="changeServerPhotosPage(-1)" disabled>{% icon "chevron-left" %} Prev</button>
                     <span class="tnum muted" id="sp-page-info">Page 1 of 1</span>
@@ -132,9 +111,9 @@
                 </div>
             </div>
 
-            <section class="c-panel bt-sp-panel" aria-label="All server photos" aria-live="polite">
+            <section class="c-panel bt-sp-panel" aria-label="Bond and account photos" aria-live="polite">
                 <div id="server-photos-grid" class="bt-sp-grid">
-                    <div class="bt-empty"><span class="muted">Select All Server Photos to load the gallery.</span></div>
+                    <div class="bt-empty"><span class="muted">Select Photos to load the gallery.</span></div>
                 </div>
                 <div class="bt-sp-foot" id="sp-pager-bottom" style="display:none;">
                     <span id="sp-summary-text-bottom" class="muted tnum"></span>

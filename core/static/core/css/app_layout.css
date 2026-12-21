@@ -410,9 +410,6 @@ footer.app-footer {
         gap: 6px !important;
         width: 100% !important;
     }
-    #stock-filter-drawer {
-        width: 100% !important;
-    }
     .history-subnav-strip,
     .itms-subnav-strip,
     .batches-header-title-block,

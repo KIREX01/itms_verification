@@ -29,6 +29,9 @@ VIEW_CAPABILITIES: Dict[str, Dict[str, Spec]] = {
     "serve_media": {"GET": (C.QUEUE_VIEW, C.CAPTURE_UPLOAD, C.STOCK_VIEW, C.STOCK_SCAN)},
 
     # --- self-protecting / public ---
+    "app_webmanifest_view": {"GET": PUBLIC},
+    "mobile_webmanifest_view": {"GET": PUBLIC},
+    "service_worker_view": {"GET": PUBLIC},
     "api_itms_status": {"GET": PUBLIC},
     "api_security_overview": {"GET": ADMIN},
     "api_security_action": {"POST": ADMIN},
@@ -83,7 +86,7 @@ VIEW_CAPABILITIES: Dict[str, Dict[str, Spec]] = {
     # --- settings & system ---
     "api_settings": {"GET": ANY_MEMBER, "POST": C.SETTINGS_OPERATOR},
     "api_shift_date": {"GET": ANY_MEMBER, "POST": C.SETTINGS_OPERATOR},
-    "api_toggle_dry_run": {"POST": C.ITMS_SUBMIT},
+    "api_toggle_dry_run": {"POST": ADMIN},
     "api_vault_folder": {"GET": ADMIN, "POST": ADMIN},
     "api_browse_vault_folder": {"GET": ADMIN, "POST": ADMIN},
     "api_browse_path": {"GET": ADMIN, "POST": ADMIN},

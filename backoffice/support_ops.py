@@ -147,8 +147,19 @@ def get_person_triage(person: User) -> Dict[str, Any]:
     batches_qs = IngestionBatch.objects.all()
     if bonds:
         batches_qs = batches_qs.filter(Q(facility_code__in=bonds) | Q(operator=person))
+        imgs_qs = EvidenceImage.objects.filter(is_file_pruned=False).exclude(vault_file="").filter(
+            Q(batch__facility_code__in=bonds) | Q(batch__operator=person)
+        )
     else:
         batches_qs = batches_qs.filter(operator=person)
+        imgs_qs = EvidenceImage.objects.filter(is_file_pruned=False, batch__operator=person).exclude(vault_file="")
+
+    status_counts["unread_photos"] = imgs_qs.filter(
+        status__in=[EvidenceImage.Status.NEW, EvidenceImage.Status.PROCESSING, EvidenceImage.Status.FAILED],
+    ).count()
+    status_counts["needs_review"] = imgs_qs.filter(
+        status=EvidenceImage.Status.NEEDS_REVIEW,
+    ).count()
 
     recent_batches = []
     for b in batches_qs.order_by("-created_at")[:10]:
@@ -348,4 +359,166 @@ def rerun_batch_matching(person: User, actor: User, reason: str, batch_id: str =
         "incomplete_pairs": summary.incomplete,
         "rematched": matched,
         "message": f"Pairing finished ({summary.complete_pairs} complete, {summary.incomplete} incomplete); matched {matched} pair(s) against orders.",
+    }
+
+
+def run_vision_pipeline_for_scope(
+    actor: User,
+    reason: str,
+    *,
+    person: Optional[User] = None,
+    batch_id: str = "",
+    image_id: Optional[str] = None,
+    account_email: str = "",
+    facility: str = "",
+    q: str = "",
+    date_str: str = "",
+    status_filter: str = "",
+    orientation: str = "",
+    include_needs_review: bool = False,
+    limit: int = 60,
+) -> Dict[str, Any]:
+    """
+    Run the plate detection + OCR vision pipeline from Backoffice on unread, failed,
+    or explicitly targeted EvidenceImage records, then re-pair and match to ITMS orders.
+    """
+    from datetime import date as dt_date
+    from core.matcher import association, order_matcher
+    from core.services import vault_service
+
+    qs = (
+        EvidenceImage.objects.select_related("batch")
+        .filter(is_file_pruned=False)
+        .exclude(vault_file="")
+    )
+
+    if image_id:
+        import uuid as _uuid
+        try:
+            parsed_id = _uuid.UUID(str(image_id).strip())
+        except (ValueError, TypeError):
+            return {
+                "ok": False,
+                "processed": 0,
+                "detected": 0,
+                "needs_review": 0,
+                "failed": 0,
+                "message": "Invalid photo ID.",
+            }
+        qs = qs.filter(id=parsed_id)
+    else:
+        target_statuses = [
+            EvidenceImage.Status.NEW,
+            EvidenceImage.Status.PROCESSING,
+            EvidenceImage.Status.FAILED,
+        ]
+        if include_needs_review:
+            target_statuses.append(EvidenceImage.Status.NEEDS_REVIEW)
+        if status_filter:
+            req_st = status_filter.strip().upper()
+            if req_st in (EvidenceImage.Status.NEW, EvidenceImage.Status.PROCESSING, EvidenceImage.Status.FAILED, EvidenceImage.Status.NEEDS_REVIEW):
+                qs = qs.filter(status=req_st)
+            else:
+                qs = qs.filter(status__in=target_statuses)
+        else:
+            qs = qs.filter(status__in=target_statuses)
+
+        if person is not None:
+            bonds = _resolve_support_bonds(person)
+            if bonds:
+                qs = qs.filter(Q(batch__facility_code__in=bonds) | Q(batch__operator=person))
+            else:
+                qs = qs.filter(batch__operator=person)
+        if batch_id:
+            qs = qs.filter(batch__batch_id=batch_id.strip())
+        if account_email:
+            qs = qs.filter(batch__account_email__iexact=account_email.strip())
+        if facility:
+            qs = qs.filter(batch__facility_code__iexact=facility.strip())
+        if orientation:
+            qs = qs.filter(orientation=orientation.strip().upper())
+        if q:
+            qt = q.strip()
+            qs = qs.filter(
+                Q(detected_plate__icontains=qt)
+                | Q(order_guided_plate__icontains=qt)
+                | Q(original_source_path__icontains=qt)
+                | Q(batch__batch_id__icontains=qt)
+                | Q(batch__account_email__icontains=qt)
+                | Q(batch__source_label__icontains=qt)
+            )
+        if date_str:
+            try:
+                qs = qs.filter(ingested_at__date=dt_date.fromisoformat(date_str.strip()))
+            except ValueError:
+                pass
+
+    safe_limit = max(1, min(120, int(limit or 60)))
+    targets = list(qs.order_by("-ingested_at")[:safe_limit])
+    if not targets:
+        return {
+            "ok": False,
+            "processed": 0,
+            "detected": 0,
+            "needs_review": 0,
+            "failed": 0,
+            "message": "No unread or failed photos matched this selection.",
+        }
+
+    detected = 0
+    needs_review = 0
+    failed = 0
+    touched_batches: List[str] = []
+    seen_batches = set()
+
+    for img in targets:
+        if img.retry_count or img.status != EvidenceImage.Status.PROCESSING:
+            img.retry_count = 0
+            img.status = EvidenceImage.Status.PROCESSING
+            img.save(update_fields=["retry_count", "status"])
+        res = vault_service.process_single_image_vision(img)
+        st = res.get("status")
+        if res.get("success") and st == EvidenceImage.Status.PLATE_DETECTED:
+            detected += 1
+        elif res.get("success") and st == EvidenceImage.Status.NEEDS_REVIEW:
+            needs_review += 1
+        else:
+            failed += 1
+        if img.batch and img.batch.batch_id not in seen_batches:
+            seen_batches.add(img.batch.batch_id)
+            touched_batches.append(img.batch.batch_id)
+
+    complete_pairs = 0
+    rematched = 0
+    if touched_batches:
+        for b_id in touched_batches:
+            summary = association.run_association(batch_id=b_id)
+            complete_pairs += summary.complete_pairs
+        pair_qs = VehicleInstallationPair.objects.filter(
+            is_deleted=False,
+        ).exclude(
+            verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED
+        ).filter(
+            Q(front_image__batch__batch_id__in=touched_batches)
+            | Q(rear_image__batch__batch_id__in=touched_batches)
+        )
+        for pair in pair_qs[:300]:
+            order_matcher.match_pair_to_order(pair)
+            rematched += 1
+
+    processed = len(targets)
+    return {
+        "ok": processed > 0 and (detected > 0 or needs_review > 0 or failed == 0),
+        "processed": processed,
+        "detected": detected,
+        "needs_review": needs_review,
+        "failed": failed,
+        "batches": len(touched_batches),
+        "complete_pairs": complete_pairs,
+        "rematched": rematched,
+        "message": (
+            f"Vision ran on {processed} photo(s): {detected} plate(s) read, "
+            f"{needs_review} need review, {failed} failed; "
+            f"{complete_pairs} pair(s) formed and {rematched} matched to orders."
+        ),
     }

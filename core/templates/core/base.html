@@ -3,7 +3,10 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>{% block title %}CLOSE Copilot | Plate Audit & Inspection Platform{% endblock %}</title>
     
     <!-- Favicon & Touch Icons -->
@@ -12,7 +15,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="{% static 'core/logos/favicon-32x32.png' %}">
     <link rel="icon" type="image/png" sizes="16x16" href="{% static 'core/logos/favicon-16x16.png' %}">
     <link rel="apple-touch-icon" sizes="180x180" href="{% static 'core/logos/apple-touch-icon.png' %}">
-    <link rel="manifest" href="{% static 'core/logos/site.webmanifest' %}">
+    <link rel="manifest" href="/site.webmanifest">
 
     <!-- Open Graph & Link Sharing Metadata (WhatsApp, Telegram, Slack, Twitter/X, LinkedIn) -->
     <meta property="og:site_name" content="CLOSE Copilot">
@@ -33,17 +36,17 @@
     
     <!-- CLOSE Copilot Unified Design System -->
     <script>(function(){try{var t=localStorage.getItem("close-theme");document.documentElement.dataset.theme=(t==="light"?"light":"dark");}catch(e){document.documentElement.dataset.theme="dark";}})();</script>
-    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r4">
+    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r6">
     <link rel="stylesheet" href="{% static 'core/css/r_today.css' %}?v=r2">
-    <link rel="stylesheet" href="{% static 'core/css/r_review.css' %}?v=r2">
-    <link rel="stylesheet" href="{% static 'core/css/r_batches.css' %}?v=r3">
-    <link rel="stylesheet" href="{% static 'core/css/r_stock.css' %}?v=r5">
-    <link rel="stylesheet" href="{% static 'core/css/r_orders.css' %}?v=r3">
-    <link rel="stylesheet" href="{% static 'core/css/r_reports.css' %}?v=r5">
+    <link rel="stylesheet" href="{% static 'core/css/r_review.css' %}?v=r3">
+    <link rel="stylesheet" href="{% static 'core/css/r_batches.css' %}?v=r4">
+    <link rel="stylesheet" href="{% static 'core/css/r_stock.css' %}?v=r6">
+    <link rel="stylesheet" href="{% static 'core/css/r_orders.css' %}?v=r4">
+    <link rel="stylesheet" href="{% static 'core/css/r_reports.css' %}?v=r6">
     <link rel="stylesheet" href="{% static 'core/css/r_history.css' %}?v=r2">
-    <link rel="stylesheet" href="{% static 'core/css/r_settings.css' %}?v=r2">
-    <link rel="stylesheet" href="{% static 'core/css/r_dialogs.css' %}?v=r5">
-    <link rel="stylesheet" href="{% static 'core/css/r_daybar.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'core/css/r_settings.css' %}?v=r4">
+    <link rel="stylesheet" href="{% static 'core/css/r_dialogs.css' %}?v=r6">
+    <link rel="stylesheet" href="{% static 'core/css/r_daybar.css' %}?v=r3">
     <meta name="theme-color" content="#0E1013">
     <meta name="csrf-token" content="{{ csrf_token }}">
     {% if active_bond.code %}<script>window.activeBond = { code: "{{ active_bond.code|escapejs }}", name: "{{ active_bond.name|default:active_bond.code|escapejs }}" };</script>{% endif %}
@@ -211,19 +214,19 @@
     <script src="{% static 'core/js/utils.js' %}?v=r3"></script>
     <script src="{% static 'core/js/day_bar.js' %}?v=r2"></script>
     <script src="{% static 'core/js/navigation.js' %}?v=r3"></script>
-    <script src="{% static 'core/js/tab_dashboard.js' %}?v=r1"></script>
-    <script src="{% static 'core/js/tab_itms.js' %}?v=r5"></script>
+    <script src="{% static 'core/js/tab_dashboard.js' %}?v=r2"></script>
+    <script src="{% static 'core/js/tab_itms.js' %}?v=r6"></script>
     <script src="{% static 'core/js/tab_orders.js' %}?v=r1"></script>
-    <script src="{% static 'core/js/tab_batches.js' %}?v=r7"></script>
-    <script src="{% static 'core/js/tab_queue.js' %}?v=r5"></script>
+    <script src="{% static 'core/js/tab_batches.js' %}?v=r8"></script>
+    <script src="{% static 'core/js/tab_queue.js' %}?v=r7"></script>
     <script src="{% static 'core/js/tab_history.js' %}?v=r1"></script>
-    <script src="{% static 'core/js/tab_settings.js' %}?v=r1"></script>
-    <script src="{% static 'core/js/tab_reports.js' %}?v=r6"></script>
-    <script src="{% static 'core/js/tab_stock.js' %}?v=r7"></script>
-    <script src="{% static 'core/js/pipeline.js' %}?v=r5"></script>
+    <script src="{% static 'core/js/tab_settings.js' %}?v=r2"></script>
+    <script src="{% static 'core/js/tab_reports.js' %}?v=r7"></script>
+    <script src="{% static 'core/js/tab_stock.js' %}?v=r8"></script>
+    <script src="{% static 'core/js/pipeline.js' %}?v=r6"></script>
     <script src="{% static 'core/js/governance.js' %}?v=r1"></script>
     <script src="{% static 'core/js/device_report.js' %}?v=r1"></script>
-    <script src="{% static 'core/js/app.js' %}?v=r6"></script>
+    <script src="{% static 'core/js/app.js' %}?v=r8"></script>
     <script src="{% static 'core/js/shell.js' %}?v=r1"></script>
 
     {% block extra_js %}{% endblock %}

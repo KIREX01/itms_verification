@@ -95,4 +95,8 @@
     cursor: pointer; transition: color var(--ease), border-color var(--ease);
 }
 .close-ui .day-bar-mode-switch:hover { color: var(--c-ink); border-color: var(--c-ink); }
+.close-ui .day-bar-mode-switch:disabled,
+.close-ui .day-bar-mode-switch.is-locked { opacity: 0.5; cursor: not-allowed; color: var(--c-faint); }
+.close-ui .day-bar-mode-switch:disabled:hover,
+.close-ui .day-bar-mode-switch.is-locked:hover { color: var(--c-faint); border-color: var(--c-line); }
 .close-ui .day-bar-mode-switch.gov-hidden { display: none; }

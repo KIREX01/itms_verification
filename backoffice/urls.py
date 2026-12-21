@@ -11,6 +11,7 @@ urlpatterns = [
     path("people/", views.people_list, name="people_list"),
     path("people/<int:pk>/", views.person_detail, name="person_detail"),
     path("people/<int:pk>/support/", views.support_start, name="support_start"),
+    path("support/", views.support_hub, name="support_hub"),
     path("support/stop/", views.support_stop, name="support_stop"),
     path("api/people/<int:pk>/triage/", views.api_person_triage, name="api_person_triage"),
     path("bonds/", views.bonds, name="bonds"),

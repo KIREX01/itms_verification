@@ -3375,6 +3375,10 @@ function checkSecureContextBanner() {
 // Initialization
 // ============================================================================
 function initMobileCompanion() {
+    if ("serviceWorker" in navigator && window.isSecureContext) {
+        navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+    }
+
     try {
         checkSecureContextBanner();
     } catch (e) {

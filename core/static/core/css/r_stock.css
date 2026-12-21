@@ -13,9 +13,7 @@
 #pane-stock .stock-sub:empty { display: none; }
 #pane-stock .view-only-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--c-muted); background: none; border: none; padding: 0; }
 #pane-stock .view-only-chip.gov-hidden { display: none !important; }
-#pane-stock .stock-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#pane-stock .stock-drawer { display: flex; flex-wrap: wrap; gap: 8px; }
-#pane-stock .stock-more-btn { display: none; }
+#pane-stock .stock-head-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
 #pane-stock .stock-spin { display: inline-flex; }
 #pane-stock .stock-spin.rotating { animation: stock-spin 0.9s linear infinite; }
 @keyframes stock-spin { to { transform: rotate(360deg); } }
@@ -33,12 +31,16 @@
 #pane-stock .stock-menu-sep { margin: 6px 4px; border: none; border-top: 1px solid var(--c-line-soft); }
 
 /* Mode tabs */
-#pane-stock .stock-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--c-line); }
+#pane-stock .stock-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--c-line); overflow-x: visible; }
 #pane-stock .stock-tabs.gov-hidden { display: none !important; }
 #pane-stock .stock-mode-btn { min-height: 44px; padding: 0 16px; margin-bottom: -1px; border: none; border-bottom: 3px solid transparent;
     background: transparent; color: var(--c-muted); font: inherit; cursor: pointer; }
 #pane-stock .stock-mode-btn:hover { color: var(--c-ink); }
 #pane-stock .stock-mode-btn.active { color: var(--c-ink); font-weight: 700; border-bottom-color: var(--c-ink); }
+
+/* Add plates trigger bar below mode tabs */
+#pane-stock .stock-add-bar { display: flex; align-items: center; gap: 8px; }
+#pane-stock .stock-add-bar.gov-hidden { display: none !important; }
 
 /* Add plates box + not-on-stock panel */
 #pane-stock .stock-entry-row { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
@@ -81,7 +83,9 @@
 #pane-stock .stock-cat .swatch { width: 18px; height: 12px; border: 2px solid var(--c-plate-ink); border-radius: 2px; background: var(--c-plate-psv); box-sizing: border-box; }
 #pane-stock .stock-cat .swatch.pmo { background: var(--c-plate); }
 
-#pane-stock .stock-scan-field .c-search { min-height: 44px; }
+#pane-stock .stock-scan-bar { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+#pane-stock .stock-scan-bar .c-search { flex: 1 1 220px; min-width: 0; min-height: 44px; }
+#pane-stock .stock-scan-phone-btn { flex: 0 0 auto; min-height: 44px; }
 #pane-stock .stock-scan-hint { font-weight: 400; margin-left: 6px; }
 #pane-stock .stock-paste-area { font-size: 17px; font-weight: 700; font-stretch: 80%; letter-spacing: 0.04em; resize: vertical; min-height: 104px; }
 #pane-stock .stock-hint { font-size: 13px; font-weight: 400; color: var(--c-muted); }
@@ -124,8 +128,11 @@
 
 /* Lists and plate details */
 #pane-stock .stock-work { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
-#pane-stock .stock-modes { flex: 999 1 600px; min-width: 0; }
+#pane-stock .stock-modes { flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 #pane-stock .stock-modes.gov-hidden { display: none !important; }
+#pane-stock .stock-list-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+#pane-stock .stock-list-search-box { flex: 1 1 260px; min-width: 0; min-height: 44px; }
+#pane-stock .stock-search-count { font-size: 13px; white-space: nowrap; }
 #pane-stock .stock-mode-container { flex-direction: column; overflow: hidden; }
 #pane-stock .stock-table { min-width: 720px; }
 #pane-stock .stock-table td { vertical-align: middle; }
@@ -195,13 +202,12 @@
 
 /* Tablet: details under the lists. Phone: details open as a sheet. */
 @media (max-width: 900px) {
-    #pane-stock .stock-more-btn { display: inline-flex; }
-    #pane-stock .stock-drawer { display: none; flex-basis: 100%; }
-    #pane-stock .stock-drawer.is-open { display: flex; }
-    #pane-stock .stock-head-actions { justify-content: flex-start; }
-    #pane-stock .stock-menu { left: 0; right: auto; }
-    #pane-stock .stock-tabs { flex-wrap: nowrap; overflow-x: auto; }
-    #pane-stock .stock-mode-btn { white-space: nowrap; padding: 0 12px; }
+    #pane-stock .stock-head-actions { justify-content: flex-end; flex-wrap: nowrap; }
+    #pane-stock .stock-menu { left: auto; right: 0; max-width: calc(100vw - 24px); }
+    #pane-stock .stock-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; overflow-x: visible; }
+    #pane-stock .stock-mode-btn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; text-align: center; min-width: 0; font-size: 14px; }
+    #pane-stock .stock-tabs .long-label { display: none; }
+    #pane-stock .stock-tabs .short-label { display: inline; }
     #pane-stock .stock-add, #pane-stock .stock-nos, #pane-stock .stock-inspector { padding: 16px; }
     #pane-stock .stock-add-actions .c-btn { flex: 1 1 auto; }
     #pane-stock .stock-add-actions .stock-go { flex-basis: 100%; margin-left: 0; order: -1; min-height: 48px; }
@@ -258,7 +264,7 @@
 #pane-stock .stock-inspector { box-shadow: var(--shadow-card); }
 #pane-stock [hidden], #pane-stock #stock-category-select { display: none !important; }
 @media (min-width: 901px) {
-    #pane-stock .stock-head-actions, #pane-stock .stock-drawer { flex-wrap: nowrap; }
+    #pane-stock .stock-head-actions { flex-wrap: nowrap; }
 }
 #pane-stock .stock-nos-list td:first-child { white-space: nowrap; vertical-align: top; }
 #pane-stock .stock-count-top .stock-audit-summary { align-self: center; }
@@ -274,14 +280,11 @@
 
 /* ---- Add plates: folded away until opened from the + button ---- */
 #pane-stock:not(.add-open) #stock-paste-modal { display: none !important; }
-#pane-stock .stock-add-toggle { flex: none; }
+#pane-stock .stock-add-toggle { flex: none; min-height: 40px; }
 #pane-stock .stock-add-toggle[aria-expanded="true"] { background: var(--c-ink); border-color: var(--c-ink); color: var(--c-ink-on, #fff); }
-#pane-stock .stock-tabs-row { display: flex; align-items: flex-end; gap: 10px; }
-#pane-stock .stock-tabs-row .stock-tabs { flex: 1; min-width: 0; }
 @media (max-width: 600px) {
-    #pane-stock .stock-add-toggle span:not(.ico) { display: none; }
-    #pane-stock .stock-add-toggle .ico { width: 20px; height: 20px; }
-    #pane-stock .stock-tabs-row .stock-mode-btn { padding-left: 9px; padding-right: 9px; }
-    #pane-stock .stock-tabs-row { gap: 6px; }
-    #pane-stock .stock-add-toggle { width: 44px; min-height: 44px; padding: 0; justify-content: center; }
+    #pane-stock .stock-mode-btn { font-size: 13px; padding: 0 4px; }
+    #pane-stock .stock-add-toggle { min-height: 44px; padding: 0 14px; }
+    #pane-stock .stock-scan-bar .c-search { flex: 1 1 170px; }
+    #pane-stock .stock-scan-phone-btn { padding: 0 12px; font-size: 14px; }
 }

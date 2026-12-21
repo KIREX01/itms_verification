@@ -381,7 +381,7 @@ def api_batches_list(request: HttpRequest) -> JsonResponse:
     if not (request.user and getattr(request.user, "is_authenticated", False)):
         return JsonResponse({"success": False, "error": "Authentication required.", "code": "AUTHENTICATION_REQUIRED"}, status=401)
 
-    from core.services import date_service
+    from core.services import account_scope, bond_service, date_service
     date_param = (
         request.GET.get("date")
         or request.GET.get("date_suffix")
@@ -398,10 +398,22 @@ def api_batches_list(request: HttpRequest) -> JsonResponse:
 
     qs = IngestionBatch.objects.all().order_by("-created_at")
     envelope = getattr(request, "envelope", None)
+    allowed_bonds = bond_service.get_user_allowed_bond_codes(request.user)
     if envelope and envelope.is_valid and envelope.facility_code:
         qs = qs.filter(
             Q(facility_code=envelope.facility_code) | Q(facility_code="") | Q(facility_code__isnull=True)
         )
+    elif allowed_bonds is not None:
+        qs = qs.filter(facility_code__in=allowed_bonds)
+    else:
+        from governance.services import authz
+        if not authz.is_platform_admin(request.user):
+            itms_acc = account_scope.capture_account_for(request.user)
+            if itms_acc or authz.enforcement_enabled():
+                own_q = Q(operator=request.user)
+                if itms_acc:
+                    own_q |= Q(account_email__iexact=itms_acc)
+                qs = qs.filter(own_q)
     # Shared per facility: every operator sees the facility's batches, matching the
     # Review Queue (api_pairs_list), which is scoped by facility, not by operator.
 
@@ -650,15 +662,57 @@ def api_images_list(request: HttpRequest) -> JsonResponse:
     qs = EvidenceImage.objects.select_related("batch").order_by("-ingested_at")
     batches = IngestionBatch.objects.all()
 
-    # Bond access: platform admins see every bond; everyone else only the bonds they belong to.
-    from core.services import bond_service
+    # Bond & ITMS account access: platform admins see every bond; everyone else only photos attached
+    # to their active/allowed bond(s) or connected ITMS account (plus their own uploads).
+    from core.services import account_scope, bond_service
+    from governance.services import authz
+    is_admin = authz.is_platform_admin(request.user)
     allowed_bonds = bond_service.get_user_allowed_bond_codes(request.user)
-    if allowed_bonds is not None:
-        qs = qs.filter(batch__facility_code__in=allowed_bonds)
-        batches = batches.filter(facility_code__in=allowed_bonds)
-    from core.services import account_scope
-    if account_scope.current() is not None:   # only photos of batches this person's account may see
-        qs = qs.filter(batch_id__in=batches.values("id"))
+    envelope = getattr(request, "envelope", None)
+    active_env_bond = (envelope.facility_code or "").strip().upper() if (envelope and envelope.is_valid) else ""
+
+    if not is_admin:
+        if allowed_bonds is not None:
+            if active_env_bond and active_env_bond in allowed_bonds:
+                target_bonds = [active_env_bond]
+            else:
+                target_bonds = list(allowed_bonds)
+            qs = qs.filter(batch__facility_code__in=target_bonds)
+            batches = batches.filter(facility_code__in=target_bonds)
+        else:
+            itms_acc = account_scope.capture_account_for(request.user, active_env_bond)
+            own_q = Q(operator=request.user)
+            if itms_acc:
+                own_q |= Q(account_email__iexact=itms_acc)
+            if active_env_bond:
+                own_q |= Q(facility_code__iexact=active_env_bond)
+            batches = batches.filter(own_q)
+            qs = qs.filter(batch_id__in=batches.values("id"))
+
+        # Even when GOVERNANCE_ENFORCE / middleware scope is inactive locally, honor connected ITMS account
+        # for non-Supervisor/non-QI accounts when they have a connected ITMS session.
+        if account_scope.current() is not None:
+            qs = qs.filter(batch_id__in=batches.values("id"))
+        else:
+            user_scope = account_scope.scope_for_user(request.user)
+            if user_scope is not None:
+                accounts_set, uid, open_bonds = user_scope
+                vis_q = Q(operator_id=uid) if uid else Q(pk__in=[])
+                if accounts_set:
+                    vis_q |= Q(account_email__in=list(accounts_set))
+                if open_bonds:
+                    vis_q |= Q(facility_code__in=list(open_bonds))
+                batches = batches.filter(vis_q)
+                qs = qs.filter(batch_id__in=batches.values("id"))
+            else:
+                itms_acc = account_scope.capture_account_for(request.user, active_env_bond)
+                if itms_acc:
+                    vis_q = Q(operator=request.user) | Q(account_email__iexact=itms_acc)
+                    if allowed_bonds:
+                        # Include batches at allowed bonds without a conflicting other ITMS account
+                        vis_q |= Q(facility_code__in=list(allowed_bonds), account_email="")
+                    batches = batches.filter(vis_q)
+                    qs = qs.filter(batch_id__in=batches.values("id"))
 
     q = (request.GET.get("q") or "").strip()
     if q:
@@ -709,9 +763,9 @@ def api_images_list(request: HttpRequest) -> JsonResponse:
     except ValueError:
         page = 1
     try:
-        page_size = min(200, max(1, int(request.GET.get("page_size") or 60)))
+        page_size = min(200, max(1, int(request.GET.get("page_size") or 40)))
     except ValueError:
-        page_size = 60
+        page_size = 40
 
     total = qs.count()
     total_pages = max(1, (total + page_size - 1) // page_size)

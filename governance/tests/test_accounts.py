@@ -49,6 +49,9 @@ class AccountLifecycleTests(TestCase):
         accounts.reinstate(self.tl, "cleared", actor=self.admin)
         self.assertEqual(AccountState.objects.get(user=self.tl).status, "ACTIVE")
         c = Client()
+        c.cookies[device_access_service.DEVICE_TRUST_COOKIE_NAME] = device_access_service.sign_device_trust_token(
+            "tl-laptop", self.tl.email
+        )
         c.force_login(self.tl)
         self.assertEqual(c.get("/api/pairs/").status_code, 200)
 

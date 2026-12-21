@@ -1,0 +1,83 @@
+<div class="bo-ctrl-row" role="row">
+    <div class="bo-ctrl-cell bo-ctrl-name" role="cell" data-label="Name">
+        <strong>{{ s.label }}</strong>
+        <div class="bo-ctrl-meta">
+            <code>{{ s.key }}</code>
+            {% if s.central %}<span class="pill ok">Synced centrally</span>{% else %}<span class="pill muted">Default</span>{% endif %}
+        </div>
+    </div>
+    <div class="bo-ctrl-cell bo-ctrl-desc" role="cell" data-label="Description">
+        {% if s.help %}<div>{{ s.help }}</div>{% endif %}
+        {% if s.type == "int" and "interval" in s.key and s.value or s.min is not None and s.max is not None %}
+        <div class="bo-ctrl-telemetry">
+            {% if s.type == "int" and "interval" in s.key and s.value %}<span>Every {% widthratio s.value 60 1 %} min</span>{% endif %}
+            {% if s.min is not None and s.max is not None %}<span>{% if s.type == "int" and "interval" in s.key and s.value %}· {% endif %}Range {{ s.min }}–{{ s.max }}{% if s.unit %} {{ s.unit }}{% endif %}</span>{% endif %}
+        </div>
+        {% endif %}
+    </div>
+    <div class="bo-ctrl-cell bo-ctrl-status" role="cell" data-label="Status">
+        {% if s.type == "bool" %}
+        <span class="pill {% if s.value %}ok{% else %}muted{% endif %}">{{ s.value|yesno:"ON,OFF" }}</span>
+        {% else %}
+        <span class="bo-ctrl-val-pill">{{ s.formatted_value }}</span>
+        {% endif %}
+    </div>
+    <div class="bo-ctrl-cell bo-ctrl-action" role="cell" data-label="Action &amp; Confirmation">
+        <details class="bo-confirm">
+            <summary class="bo-btn small">Edit</summary>
+            <form method="post" class="bo-ctrl-drawer">{% csrf_token %}
+                <input type="hidden" name="kind" value="setting">
+                <input type="hidden" name="key" value="{{ s.key }}">
+                <p class="bo-ctrl-banner">Edit <strong>{{ s.label }}</strong></p>
+                {% if s.type == "bool" %}
+                <label class="bo-ctrl-check">
+                    <input type="checkbox" name="value" {% if s.value %}checked{% endif %}>
+                    <span>Enabled (on)</span>
+                </label>
+                {% elif s.type == "select" %}
+                <div class="bo-field">
+                    <label for="{{ id_prefix }}-val-{{ idx }}">{{ s.label }}</label>
+                    <select id="{{ id_prefix }}-val-{{ idx }}" name="value" aria-label="{{ s.label }}">
+                        {% for opt in s.options %}<option value="{{ opt }}" {% if opt == s.value %}selected{% endif %}>{{ opt }}</option>{% endfor %}
+                    </select>
+                </div>
+                {% elif s.type == "choice" %}
+                <div class="bo-field">
+                    <label for="{{ id_prefix }}-val-{{ idx }}">{{ s.label }}</label>
+                    <select id="{{ id_prefix }}-val-{{ idx }}" name="value" aria-label="{{ s.label }}">
+                        {% for c in model_choices %}<option value="{{ c }}" {% if c == s.value %}selected{% endif %}>{{ c }}</option>{% endfor %}
+                    </select>
+                </div>
+                {% elif s.type == "str" %}
+                <div class="bo-field">
+                    <label for="{{ id_prefix }}-val-{{ idx }}">{{ s.label }}{% if s.unit %} ({{ s.unit }}){% endif %}</label>
+                    {% if s.unit %}
+                    <div class="bo-input-unit">
+                        <input id="{{ id_prefix }}-val-{{ idx }}" type="text" name="value" value="{{ s.value|default_if_none:'' }}"{% if s.max_len %} maxlength="{{ s.max_len }}"{% endif %} aria-label="{{ s.label }}">
+                        <span class="bo-unit">{{ s.unit }}</span>
+                    </div>
+                    {% else %}
+                    <input id="{{ id_prefix }}-val-{{ idx }}" type="text" name="value" value="{{ s.value|default_if_none:'' }}"{% if s.max_len %} maxlength="{{ s.max_len }}"{% endif %} aria-label="{{ s.label }}">
+                    {% endif %}
+                </div>
+                {% else %}
+                <div class="bo-field">
+                    <label for="{{ id_prefix }}-val-{{ idx }}">{{ s.label }}{% if s.min is not None and s.max is not None %} ({{ s.min }}–{{ s.max }}){% endif %}</label>
+                    {% if s.unit %}
+                    <div class="bo-input-unit">
+                        <input id="{{ id_prefix }}-val-{{ idx }}" type="number" name="value" value="{{ s.value|default_if_none:'' }}"{% if s.min is not None %} min="{{ s.min }}"{% endif %}{% if s.max is not None %} max="{{ s.max }}"{% endif %} step="{% if s.type == 'float' %}any{% else %}1{% endif %}" inputmode="{% if s.type == 'float' %}decimal{% else %}numeric{% endif %}" aria-label="{{ s.label }}" required>
+                        <span class="bo-unit">{{ s.unit }}</span>
+                    </div>
+                    {% else %}
+                    <input id="{{ id_prefix }}-val-{{ idx }}" type="number" name="value" value="{{ s.value|default_if_none:'' }}"{% if s.min is not None %} min="{{ s.min }}"{% endif %}{% if s.max is not None %} max="{{ s.max }}"{% endif %} step="{% if s.type == 'float' %}any{% else %}1{% endif %}" inputmode="{% if s.type == 'float' %}decimal{% else %}numeric{% endif %}" aria-label="{{ s.label }}" required>
+                    {% endif %}
+                </div>
+                {% endif %}
+                {% include "backoffice/_confirm.html" %}
+                <div class="bo-ctrl-submit">
+                    <button type="submit" class="bo-btn primary small">Save</button>
+                </div>
+            </form>
+        </details>
+    </div>
+</div>

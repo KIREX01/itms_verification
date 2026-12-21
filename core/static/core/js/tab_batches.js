@@ -1061,7 +1061,7 @@ window.addEventListener("shiftDateChanged", (e) => {
 });
 
 /* ============================================================================
-   ALL SERVER PHOTOS GALLERY (GET /api/images/ + #modal-server-photo-lightbox)
+   PHOTOS GALLERY (GET /api/images/ + #modal-server-photo-lightbox)
    ============================================================================ */
 let currentBatchesMode = "batches";
 let lastBatchesCountSummary = "Loading batches...";
@@ -1103,8 +1103,8 @@ function switchBatchesMode(mode) {
     if (isServer) {
         if (countBadge) {
             countBadge.innerText = serverPhotosState.loadedOnce
-                ? `${_batchPlural(serverPhotosState.total, "server photo")}`
-                : "Loading server photos...";
+                ? `${_batchPlural(serverPhotosState.total, "photo")}`
+                : "Loading photos...";
         }
         void fetchServerPhotos(serverPhotosState.loadedOnce ? serverPhotosState.page : 1);
     } else if (countBadge) {
@@ -1146,8 +1146,8 @@ function _updateServerPhotosPagination(total, page, pageSize, totalPages, countO
     const start = total === 0 ? 0 : ((page - 1) * pageSize) + 1;
     const end = total === 0 ? 0 : Math.min(total, start + countOnPage - 1);
     const summary = total === 0
-        ? "0 server photos match these filters"
-        : `Showing ${start}–${end} of ${total} server photo${total === 1 ? "" : "s"}`;
+        ? "0 photos match these filters"
+        : `Showing ${start}–${end} of ${total} photo${total === 1 ? "" : "s"}`;
     const pageLabel = `Page ${page} of ${totalPages}`;
 
     setText("sp-summary-text", summary);
@@ -1171,7 +1171,7 @@ function _updateServerPhotosPagination(total, page, pageSize, totalPages, countO
 
     const countBadge = document.getElementById("batches-count-badge");
     if (countBadge && currentBatchesMode === "server") {
-        countBadge.innerText = `${_batchPlural(total, "server photo")}`;
+        countBadge.innerText = `${_batchPlural(total, "photo")}`;
     }
 }
 
@@ -1199,7 +1199,7 @@ async function fetchServerPhotos(requestedPage = null) {
     if (dateVal) params.set("date", dateVal);
     params.set("include_pruned", includePruned ? "1" : "0");
 
-    grid.innerHTML = `<div class="bt-empty"><span class="muted">Loading server photos...</span></div>`;
+    grid.innerHTML = `<div class="bt-empty"><span class="muted">Loading photos...</span></div>`;
 
     try {
         const res = await fetch(`/api/images/?${params.toString()}`);
@@ -1219,8 +1219,10 @@ async function fetchServerPhotos(requestedPage = null) {
         serverPhotosState.accounts = Array.isArray(payload.accounts) ? payload.accounts : [];
         serverPhotosState.facilities = Array.isArray(payload.facilities) ? payload.facilities : [];
 
-        _populateServerPhotoSelect(document.getElementById("sp-filter-account"), serverPhotosState.accounts, "All accounts");
-        _populateServerPhotoSelect(document.getElementById("sp-filter-facility"), serverPhotosState.facilities, "All facilities");
+        const accountSelect = document.getElementById("sp-filter-account");
+        const facilitySelect = document.getElementById("sp-filter-facility");
+        if (accountSelect) _populateServerPhotoSelect(accountSelect, serverPhotosState.accounts, "All accounts");
+        if (facilitySelect) _populateServerPhotoSelect(facilitySelect, serverPhotosState.facilities, "All facilities");
         _updateServerPhotosPagination(
             serverPhotosState.total,
             serverPhotosState.page,
@@ -1233,7 +1235,7 @@ async function fetchServerPhotos(requestedPage = null) {
             grid.innerHTML = `
                 <div class="bt-empty">
                     <span class="bt-empty-icon">${icon("image", "ico-lg")}</span>
-                    <h2>No server photos found</h2>
+                    <h2>No photos found</h2>
                     <p class="muted">Try clearing one or more filters, or include pruned photos.</p>
                     <button type="button" class="c-btn sm" onclick="resetServerPhotosFilters()">Reset filters</button>
                 </div>
@@ -1242,20 +1244,21 @@ async function fetchServerPhotos(requestedPage = null) {
         }
 
         grid.innerHTML = images.map((img, idx) => {
-            const thumbSrc = img.thumb_url || img.preview_url || img.url || "";
+            const thumbSrc = img.preview_url || img.url || img.thumb_url || "";
             const side = _batchSideLabel(img.orientation);
             const plate = img.detected_plate || img.order_guided_plate || "";
             const plateHtml = plate ? _batchPlateChip(plate) : `<span class="muted">No plate</span>`;
             const statusText = img.status || "NEW";
             const statusTone = _spStatusTone(statusText);
             const confText = (img.ocr_confidence !== null && img.ocr_confidence !== undefined) ? ` · ${img.ocr_confidence}%` : "";
-            const facilityBatch = [img.facility_code, img.batch_id].filter(Boolean).join(" · ");
-            const whenText = img.ingested_at || "";
+            const whenText = img.ingested_at ? _batchTime(img.ingested_at, true) : "";
+            const bondTime = [img.facility_code, whenText].filter(Boolean).join(" · ");
+            const cardTip = [img.batch_id, img.file_name, img.account_email].filter(Boolean).join(" · ");
 
             return `
-                <div class="bt-sp-card" role="button" tabindex="0" onclick="openServerPhotoLightbox(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openServerPhotoLightbox(${idx});}" aria-label="Inspect photo ${escapeHtml(img.file_name || img.id)}">
+                <div class="bt-sp-card" role="button" tabindex="0" title="${escapeHtml(cardTip)}" onclick="openServerPhotoLightbox(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openServerPhotoLightbox(${idx});}" aria-label="Inspect photo ${escapeHtml(plate || side)}">
                     <div class="bt-sp-thumb">
-                        <img src="${escapeHtml(thumbSrc)}" alt="${escapeHtml(side)} photo ${escapeHtml(img.file_name || '')}" loading="lazy" onerror="photoMissingFallback(this)">
+                        <img src="${escapeHtml(thumbSrc)}" alt="${escapeHtml(side)} photo" loading="lazy" decoding="async" onerror="photoMissingFallback(this)">
                         <div class="bt-sp-badges">
                             <span class="bt-sp-side">${escapeHtml(side)}</span>
                             ${img.is_file_pruned ? `<span class="bt-sp-pruned">Pruned</span>` : ""}
@@ -1266,11 +1269,7 @@ async function fetchServerPhotos(requestedPage = null) {
                             ${plateHtml}
                             <span class="bt-sp-status ${statusTone}">${escapeHtml(statusText)}</span>
                         </div>
-                        <div class="bt-sp-meta tnum">
-                            <span title="${escapeHtml(img.file_name || '')}"><strong>${escapeHtml(img.file_name || "Unnamed")}</strong></span>
-                            ${facilityBatch ? `<span title="${escapeHtml(facilityBatch)}">${escapeHtml(facilityBatch)}${escapeHtml(confText)}</span>` : ""}
-                            ${whenText ? `<span>${escapeHtml(whenText)}</span>` : ""}
-                        </div>
+                        ${bondTime ? `<div class="bt-sp-meta tnum"><span>${escapeHtml(bondTime)}${escapeHtml(confText)}</span></div>` : ""}
                     </div>
                 </div>
             `;
@@ -1279,7 +1278,7 @@ async function fetchServerPhotos(requestedPage = null) {
         console.warn("Server photos fetch error:", err);
         grid.innerHTML = `
             <div class="bt-empty">
-                <h2>Could not load server photos</h2>
+                <h2>Could not load photos</h2>
                 <p class="muted">${escapeHtml(String(err.message || err))}</p>
                 <button type="button" class="c-btn sm" onclick="fetchServerPhotos()">${icon("refresh")} Try again</button>
             </div>
@@ -1333,7 +1332,7 @@ function _renderServerPhotoLightbox(index) {
         prunedNote.style.display = img.is_file_pruned ? "block" : "none";
     }
 
-    setText("sp-lb-title", img.detected_plate ? _batchPlateText(img.detected_plate) : (img.file_name || "Server photo"));
+    setText("sp-lb-title", img.detected_plate ? _batchPlateText(img.detected_plate) : (img.file_name || "Photo"));
     setText("sp-lb-pos", `${clamped + 1} / ${imgs.length}`);
 
     setText("sp-lb-plate", img.detected_plate ? _batchPlateText(img.detected_plate) : "—");

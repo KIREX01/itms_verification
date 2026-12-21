@@ -15,29 +15,32 @@
             <span class="lbl">Disk</span>
             <span class="val tnum">{{ server_health.disk.used_gb }} of {{ server_health.disk.total_gb }} GB used</span>
             <span class="bar{% if server_health.disk.percent_used >= 85 %} high{% endif %}" aria-hidden="true"><span style="width: {{ server_health.disk.percent_used|default:0 }}%"></span></span>
-            <span class="sub tnum">{{ server_health.disk.free_gb }} GB free ({{ server_health.disk.percent_used }}% used)</span>
+            <span class="sub tnum">{{ server_health.disk.free_gb }} GB free on {{ server_health.disk.mount|default:"/" }} ({{ server_health.disk.percent_used }}% used)</span>
         </div>
         <div class="bo-meter" id="meter-memory">
             <span class="lbl">Memory</span>
             {% if server_health.memory.total_mb %}
             <span class="val tnum">{{ server_health.memory.percent_used }}% used</span>
             <span class="bar{% if server_health.memory.percent_used >= 85 %} high{% endif %}" aria-hidden="true"><span style="width: {{ server_health.memory.percent_used|default:0 }}%"></span></span>
-            <span class="sub tnum">{{ server_health.memory.available_mb|floatformat:0 }} of {{ server_health.memory.total_mb|floatformat:0 }} MB free</span>
+            <span class="sub tnum">{{ server_health.memory_sub }}</span>
             {% else %}
-            <span class="val">Not available here</span><span class="bar" aria-hidden="true"><span style="width:0"></span></span>
-            <span class="sub">Memory figures come from Linux servers only.</span>
+            <span class="val">Unavailable</span><span class="bar" aria-hidden="true"><span style="width:0"></span></span>
+            <span class="sub">{{ server_health.memory_sub|default:"Memory figures are unavailable." }}</span>
             {% endif %}
         </div>
         <div class="bo-meter" id="meter-load">
             <span class="lbl">Processor load</span>
-            <span class="val tnum">{% if server_health.load_avg %}{{ server_health.load_avg|join:", " }}{% else %}Not available here{% endif %}</span>
-            <span class="sub">Average over 1, 5 and 15 minutes</span>
+            <span class="val tnum">{{ server_health.load_display|default:"Unavailable" }}</span>
+            {% if server_health.cpu_percent is not None %}
+            <span class="bar{% if server_health.cpu_percent >= 85 %} high{% endif %}" aria-hidden="true"><span style="width: {{ server_health.cpu_percent|default:0 }}%"></span></span>
+            {% endif %}
+            <span class="sub tnum">{{ server_health.load_sub }}</span>
         </div>
     </div>
     <ul class="bo-rows bo-units" id="health-units">
         {% for u in server_health.units %}
         <li><div><strong>{{ u.label }}</strong> <span class="bo-muted">{{ u.unit }}</span></div>
-            <span class="pill {% if u.ok %}ok{% elif u.state == 'unavailable' %}muted{% else %}danger{% endif %}">{% if u.ok %}Running{% elif u.state == 'unavailable' %}Not on this computer{% else %}{{ u.state|capfirst }}{% endif %}</span></li>
+            <span class="pill {% if u.ok %}ok{% elif u.state == 'unavailable' %}muted{% else %}danger{% endif %}">{% if u.state_label %}{{ u.state_label }}{% elif u.ok %}Running{% elif u.state == 'unavailable' %}Unavailable{% else %}{{ u.state|default:"Unknown"|capfirst }}{% endif %}</span></li>
         {% endfor %}
     </ul>
     <p class="bo-muted bo-card-foot tnum" id="health-meta">Process {{ server_health.pid }} on {{ server_health.platform }}</p>
@@ -60,7 +63,7 @@
                 </form>
             </details>
         </li>
-        {% empty %}<li class="bo-muted">No server actions are available.</li>{% endfor %}
+        {% empty %}<li class="bo-muted">No server service controls apply on {{ server_health.os_name|default:"this host" }}.</li>{% endfor %}
     </ul>
 </section>
 
@@ -86,6 +89,7 @@
         <dl class="bo-kv">
             <dt>Version</dt><dd>{{ version.version_tag }}</dd>
             <dt>Deployment</dt><dd>{{ deployment_role|title }}</dd>
+            <dt>Operating system</dt><dd class="tnum">{{ server_health.os_name }} · Python {{ server_health.python_version }} · {{ server_health.cpu_cores }} cores</dd>
             <dt>Database</dt><dd>{{ db.display|default:db.vendor|plain }}</dd>
             <dt>Role enforcement</dt><dd><span class="pill {% if governance_enforced %}ok{% else %}danger{% endif %}">{{ governance_enforced|yesno:"On,OFF (legacy)" }}</span></dd>
             <dt>Banned identities</dt><dd>{{ burned }}</dd>
@@ -114,19 +118,56 @@
         if (b) { b.style.width = (pct || 0) + "%"; b.parentElement.classList.toggle("high", (pct || 0) >= 85); }
     }
     function unitPill(u) {
-        if (u.ok) return '<span class="pill ok">Running</span>';
-        if (u.state === "unavailable") return '<span class="pill muted">Not on this computer</span>';
-        var st = String(u.state || "stopped");
-        return '<span class="pill danger">' + esc(st.charAt(0).toUpperCase() + st.slice(1)) + "</span>";
+        var cls = u.ok ? "ok" : (u.state === "unavailable" ? "muted" : "danger");
+        var lbl = u.state_label;
+        if (!lbl) {
+            if (u.ok) lbl = "Running";
+            else if (u.state === "unavailable") lbl = "Unavailable";
+            else {
+                var st = String(u.state || "stopped");
+                lbl = st.charAt(0).toUpperCase() + st.slice(1);
+            }
+        }
+        return '<span class="pill ' + cls + '">' + esc(lbl) + "</span>";
     }
     async function refreshHealth() {
         var btn = document.getElementById("btn-refresh-health"); if (btn) btn.disabled = true;
         try {
             var d = await (await fetch(healthUrl, { headers: { Accept: "application/json" } })).json();
             if (!d.success) throw new Error("no data");
-            setMeter("meter-disk", d.disk.used_gb + " of " + d.disk.total_gb + " GB used", d.disk.free_gb + " GB free (" + d.disk.percent_used + "% used)", d.disk.percent_used);
-            if (d.memory && d.memory.total_mb) setMeter("meter-memory", d.memory.percent_used + "% used", Math.round(d.memory.available_mb) + " of " + Math.round(d.memory.total_mb) + " MB free", d.memory.percent_used);
-            setMeter("meter-load", d.load_avg ? d.load_avg.join(", ") : "Not available here", null, 0);
+            setMeter(
+                "meter-disk",
+                d.disk.used_gb + " of " + d.disk.total_gb + " GB used",
+                d.disk.free_gb + " GB free on " + (d.disk.mount || "/") + " (" + d.disk.percent_used + "% used)",
+                d.disk.percent_used
+            );
+            if (d.memory && d.memory.total_mb) {
+                setMeter(
+                    "meter-memory",
+                    d.memory.percent_used + "% used",
+                    d.memory_sub || (Math.round(d.memory.available_mb) + " of " + Math.round(d.memory.total_mb) + " MB free"),
+                    d.memory.percent_used
+                );
+            } else {
+                setMeter("meter-memory", "Unavailable", d.memory_sub || "Memory figures are unavailable.", 0);
+            }
+            var loadVal = d.load_display || (d.load_avg ? d.load_avg.join(", ") : "Unavailable");
+            var loadSub = d.load_sub || "Processor telemetry";
+            var loadEl = document.getElementById("meter-load");
+            if (loadEl) {
+                var hasCpuPct = d.cpu_percent !== null && d.cpu_percent !== undefined;
+                var existingBar = loadEl.querySelector(".bar");
+                if (hasCpuPct && !existingBar) {
+                    var bar = document.createElement("span");
+                    bar.className = "bar";
+                    bar.setAttribute("aria-hidden", "true");
+                    bar.innerHTML = "<span></span>";
+                    loadEl.insertBefore(bar, loadEl.querySelector(".sub") || null);
+                } else if (!hasCpuPct && existingBar) {
+                    existingBar.remove();
+                }
+                setMeter("meter-load", loadVal, loadSub, hasCpuPct ? d.cpu_percent : 0);
+            }
             var ul = document.getElementById("health-units");
             if (ul) ul.innerHTML = (d.units || []).map(function (u) {
                 return "<li><div><strong>" + esc(u.label) + '</strong> <span class="bo-muted">' + esc(u.unit) + "</span></div>" + unitPill(u) + "</li>";

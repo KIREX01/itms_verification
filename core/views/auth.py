@@ -447,8 +447,8 @@ def access_request_view(request: HttpRequest) -> HttpResponse:
     error = ""
     request_submitted = False
 
-    from governance.services import switches
-    if request.method == "POST" and not switches.is_on("access.requests_enabled"):
+    from governance.services import onboarding, switches
+    if not switches.is_on("access.requests_enabled"):
         error = switches.REQUESTS_CLOSED_MESSAGE
     elif request.method == "POST":
         email = (request.POST.get("email") or "").strip().lower()
@@ -458,9 +458,16 @@ def access_request_view(request: HttpRequest) -> HttpResponse:
         requested_role = (request.POST.get("requested_role") or "SHARED_TEAM").strip().upper()
         reason = (request.POST.get("reason") or "").strip()
 
-        if not email or "@" not in email:
+        try:
+            full_name = onboarding.clean_full_name(full_name)
+        except onboarding.OnboardingError as exc:
+            error = str(exc)
+
+        if not error and (not email or "@" not in email):
             error = "Enter a valid work email address."
-        else:
+        elif not error and len(reason) < 3:
+            error = "Enter a reason for requesting access."
+        if not error:
             req_obj = device_access_service.create_or_update_access_request(
                 request=request,
                 email=email,
@@ -468,7 +475,7 @@ def access_request_view(request: HttpRequest) -> HttpResponse:
                 full_name=full_name,
                 facility_code=facility_code,
                 requested_role=requested_role,
-                reason=reason or "Access request",
+                reason=reason,
                 status=EmailAccessRequest.Status.PENDING,
             )
             admin_emails = list(

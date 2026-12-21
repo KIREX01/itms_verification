@@ -273,53 +273,192 @@ def run_action(action: str, triggered_by: str = "", install=None, args: Optional
 # ---------------------------------------------------------------------------
 CENTRAL_SETTINGS: Dict[str, Dict[str, Any]] = {
     # --- Sync, Crawl & Matching ---
-    "sync.auto_sync_enabled": {"label": "Automatic ITMS sync", "type": "bool"},
-    "sync.auto_sync_interval_seconds": {"label": "Background sync cycle (seconds)", "type": "int", "min": 15, "max": 3600},
-    "sync.order_sync_interval_seconds": {"label": "Order sync interval (seconds)", "type": "int", "min": 120, "max": 86400},
-    "sync.kit_sync_interval_seconds": {"label": "Kit sync interval (seconds)", "type": "int", "min": 600, "max": 172800},
-    "sync.archive_sync_interval_seconds": {"label": "Archive sync interval (seconds)", "type": "int", "min": 120, "max": 86400},
+    "sync.auto_sync_enabled": {
+        "label": "Automatic ITMS sync", "type": "bool",
+        "help": "Run background active order, archive, and kit sync daemons automatically.",
+    },
+    "sync.auto_sync_interval_seconds": {
+        "label": "Background sync cycle", "type": "int", "min": 15, "max": 3600, "unit": "s",
+        "help": "Base tick interval for background shift synchronization workers.",
+    },
+    "sync.order_sync_interval_seconds": {
+        "label": "Order sync interval", "type": "int", "min": 120, "max": 86400, "unit": "s",
+        "help": "How often active ITMS installation orders are polled in the background.",
+    },
+    "sync.kit_sync_interval_seconds": {
+        "label": "Kit sync interval", "type": "int", "min": 600, "max": 172800, "unit": "s",
+        "help": "How often warehouse installation kits are crawled from ITMS.",
+    },
+    "sync.archive_sync_interval_seconds": {
+        "label": "Archive sync interval", "type": "int", "min": 120, "max": 86400, "unit": "s",
+        "help": "How often completed archive orders are refreshed for the active shift.",
+    },
     "sync.shift_target_date_mode": {
         "label": "Shift date mode", "type": "select", "options": ["today", "yesterday", "manual", "all"],
+        "help": "Default calendar day synced by background workers when no explicit date is picked.",
     },
-    "sync.manual_target_date": {"label": "Manual shift date (DD.MM.YYYY)", "type": "str", "max_len": 32},
-    "crawl.max_active_pages": {"label": "Active orders: pages per sync", "type": "int", "min": 1, "max": 1000},
-    "crawl.max_archive_pages": {"label": "Archive orders: pages per sync", "type": "int", "min": 1, "max": 1000},
-    "crawl.max_kit_pages": {"label": "Kits: pages per sync", "type": "int", "min": 1, "max": 1000},
-    "matcher.uturn_threshold_seconds": {"label": "U-Turn pairing window (seconds)", "type": "int", "min": 60, "max": 14400},
+    "sync.manual_target_date": {
+        "label": "Manual shift date", "type": "str", "max_len": 32, "unit": "DD.MM.YYYY",
+        "help": "Fixed date (DD.MM.YYYY) used only when Shift date mode is set to manual.",
+    },
+    "crawl.max_active_pages": {
+        "label": "Active orders: pages per sync", "type": "int", "min": 1, "max": 1000, "unit": "pages",
+        "help": "Maximum active-order pages (20 orders/page) fetched from ITMS per sync pass.",
+    },
+    "crawl.max_archive_pages": {
+        "label": "Archive orders: pages per sync", "type": "int", "min": 1, "max": 1000, "unit": "pages",
+        "help": "Maximum archive-order pages fetched per shift archive sync pass.",
+    },
+    "crawl.max_kit_pages": {
+        "label": "Kits: pages per sync", "type": "int", "min": 1, "max": 1000, "unit": "pages",
+        "help": "Maximum installation-kit catalog pages fetched per warehouse kit sync.",
+    },
+    "matcher.uturn_threshold_seconds": {
+        "label": "U-Turn pairing window", "type": "int", "min": 60, "max": 14400, "unit": "s",
+        "help": "Maximum elapsed seconds between front and rear walk passes during U-Turn alignment.",
+    },
 
     # --- Vision & ALPR ---
-    "vision.use_direct_character_reader": {"label": "Use the Ugandan character reader", "type": "bool"},
-    "vision.direct_char_min_confidence": {"label": "Character reader minimum confidence", "type": "float", "min": 0.05, "max": 0.99},
-    "vision.min_ocr_confidence": {"label": "OCR minimum confidence", "type": "float", "min": 0.05, "max": 0.99},
-    "vision.detector_conf_threshold": {"label": "Plate detector confidence threshold", "type": "float", "min": 0.05, "max": 0.99},
-    "vision.use_paddleocr": {"label": "PaddleOCR fallback", "type": "bool"},
-    "vision.adaptive_ensemble_voting": {"label": "Ensemble voting", "type": "bool"},
-    "vision.positional_disambiguation": {"label": "Positional disambiguation", "type": "bool"},
-    "vision.auto_preprocess_ingest": {"label": "Auto-preprocess on ingest", "type": "bool"},
-    "vision.yolo_weights": {"label": "Plate detector model", "type": "choice", "dir": "models", "suffixes": (".pt", ".onnx")},
-    "vision.character_model_weights": {"label": "Character reader model", "type": "choice", "dir": "models", "suffixes": (".pt", ".onnx")},
+    "vision.use_direct_character_reader": {
+        "label": "Use the Ugandan character reader", "type": "bool",
+        "help": "Run the direct plate character model before falling back to generic OCR.",
+    },
+    "vision.direct_char_min_confidence": {
+        "label": "Character reader minimum confidence", "type": "float", "min": 0.05, "max": 0.99, "unit": "score",
+        "help": "Minimum confidence (0.05–0.99) required to accept direct character predictions.",
+    },
+    "vision.min_ocr_confidence": {
+        "label": "OCR minimum confidence", "type": "float", "min": 0.05, "max": 0.99, "unit": "score",
+        "help": "Minimum OCR confidence below which detections stay flagged for review.",
+    },
+    "vision.detector_conf_threshold": {
+        "label": "Plate detector confidence threshold", "type": "float", "min": 0.05, "max": 0.99, "unit": "score",
+        "help": "Minimum bounding-box confidence for YOLO license plate localization.",
+    },
+    "vision.use_paddleocr": {
+        "label": "PaddleOCR fallback", "type": "bool",
+        "help": "Use PaddleOCR as fallback when direct character reading confidence is too low.",
+    },
+    "vision.adaptive_ensemble_voting": {
+        "label": "Ensemble voting", "type": "bool",
+        "help": "Combine multiple OCR/model reads via confidence-weighted voting.",
+    },
+    "vision.positional_disambiguation": {
+        "label": "Positional disambiguation", "type": "bool",
+        "help": "Apply Ugandan plate slot grammar (letter vs digit) to fix look-alike characters.",
+    },
+    "vision.auto_preprocess_ingest": {
+        "label": "Auto-preprocess on ingest", "type": "bool",
+        "help": "Generate thumbnails and enhanced crops automatically when photos are uploaded.",
+    },
+    "vision.pipeline_in_subprocess": {
+        "label": "Run vision pipeline in subprocess", "type": "bool",
+        "help": "Execute heavy vision inference in a worker subprocess to keep web requests responsive.",
+    },
+    "vision.yolo_weights": {
+        "label": "Plate detector model", "type": "choice", "dir": "models", "suffixes": (".pt", ".onnx"),
+        "help": "YOLO plate localization weights shipped with this release.",
+    },
+    "vision.character_model_weights": {
+        "label": "Character reader model", "type": "choice", "dir": "models", "suffixes": (".pt", ".onnx"),
+        "help": "Direct plate character reader model shipped with this release.",
+    },
+
+    # --- Queue & Mobile Capture Limits ---
+    "queue.pairs_limit": {
+        "label": "Queue tab pairs limit", "type": "int", "min": 50, "max": 5000, "unit": "pairs",
+        "help": "Maximum vehicle installation pairs loaded per request on the Review queue tab.",
+    },
+    "queue.render_chunk_size": {
+        "label": "Queue list render chunk size", "type": "int", "min": 20, "max": 500, "unit": "pairs",
+        "help": "Number of queue rows rendered initially and added per scroll chunk in the browser.",
+    },
+    "mobile.max_devices": {
+        "label": "Max concurrent mobile capture devices", "type": "int", "min": 1, "max": 20, "unit": "devices",
+        "help": "Simultaneous active mobile camera companions permitted per station.",
+    },
+    "mobile.max_batch_photos": {
+        "label": "Max photos per mobile capture batch", "type": "int", "min": 20, "max": 2000, "unit": "photos",
+        "help": "Maximum photos stored in one mobile capture batch before opening a new batch (2 photos = 1 pair).",
+    },
 
     # --- Submission & Outbox ---
-    "submission.submit_step3": {"label": "Auto-finalize Step 3 on ITMS", "type": "bool"},
-    "submission.request_timeout_seconds": {"label": "Submission request timeout (seconds)", "type": "int", "min": 5, "max": 120},
-    "submission.circuit_breaker_threshold": {"label": "Circuit breaker failure threshold", "type": "int", "min": 1, "max": 20},
-    "submission.max_retries": {"label": "Submission max retries", "type": "int", "min": 0, "max": 10},
-    "outbox.auto_sync_interval_seconds": {"label": "Outbox retry interval (seconds)", "type": "int", "min": 10, "max": 3600},
+    "submission.submit_step3": {
+        "label": "Auto-finalize Step 3 on ITMS", "type": "bool",
+        "help": "Automatically submit the final ITMS confirmation step after evidence photos upload.",
+    },
+    "submission.batch_pacing_seconds": {
+        "label": "Batch submission pacing", "type": "float", "min": 0.0, "max": 30.0, "unit": "s",
+        "help": "Pause between consecutive live ITMS submissions during batch processing.",
+    },
+    "submission.request_timeout_seconds": {
+        "label": "Submission request timeout", "type": "int", "min": 5, "max": 120, "unit": "s",
+        "help": "Socket timeout for each remote ITMS installation step upload.",
+    },
+    "submission.circuit_breaker_threshold": {
+        "label": "Circuit breaker failure threshold", "type": "int", "min": 1, "max": 20, "unit": "failures",
+        "help": "Consecutive remote failures before a connection circuit breaker opens.",
+    },
+    "submission.max_retries": {
+        "label": "Submission max retries", "type": "int", "min": 0, "max": 10, "unit": "retries",
+        "help": "Automatic retry attempts for transient ITMS submission errors.",
+    },
+    "outbox.auto_sync_interval_seconds": {
+        "label": "Outbox retry interval", "type": "int", "min": 10, "max": 3600, "unit": "s",
+        "help": "How often the Offline Outbox checks connectivity and drains queued installs.",
+    },
 
     # --- Compression, Storage & Retention ---
-    "compression.enabled": {"label": "Compress multipart uploads", "type": "bool"},
-    "compression.max_dimension": {"label": "Upload max image dimension (px)", "type": "int", "min": 640, "max": 4096},
-    "compression.jpeg_quality": {"label": "Upload JPEG quality", "type": "int", "min": 40, "max": 98},
-    "storage.vault_retention_days": {"label": "Vault photo retention (days)", "type": "int", "min": 1, "max": 365},
-    "storage.export_retention_days": {"label": "Export retention (days)", "type": "int", "min": 1, "max": 365},
-    "storage.crops_retention_days": {"label": "Crop retention (days)", "type": "int", "min": 1, "max": 365},
+    "compression.enabled": {
+        "label": "Compress multipart uploads", "type": "bool",
+        "help": "Downscale images in memory before uploading to ITMS (vault originals stay untouched).",
+    },
+    "compression.max_dimension": {
+        "label": "Upload max image dimension", "type": "int", "min": 640, "max": 4096, "unit": "px",
+        "help": "Longest pixel edge allowed when multipart upload compression is enabled.",
+    },
+    "compression.jpeg_quality": {
+        "label": "Upload JPEG quality", "type": "int", "min": 40, "max": 98, "unit": "%",
+        "help": "JPEG quality percentage used when compressing multipart evidence uploads.",
+    },
+    "storage.vault_retention_days": {
+        "label": "Vault photo retention", "type": "int", "min": 1, "max": 365, "unit": "days",
+        "help": "Days original submitted vault photos are kept locally before scheduled cleanup.",
+    },
+    "storage.export_retention_days": {
+        "label": "Export retention", "type": "int", "min": 1, "max": 365, "unit": "days",
+        "help": "Days generated CSV report exports are retained on disk before pruning.",
+    },
+    "storage.crops_retention_days": {
+        "label": "Crop retention", "type": "int", "min": 1, "max": 365, "unit": "days",
+        "help": "Days plate crop images are retained locally before housekeeping removal.",
+    },
 
     # --- Network & System ---
-    "network.http_timeout_seconds": {"label": "ITMS HTTP timeout (seconds)", "type": "int", "min": 5, "max": 120},
-    "network.pool_connections": {"label": "HTTP connection pool size", "type": "int", "min": 1, "max": 50},
-    "network.pool_maxsize": {"label": "HTTP max pool sockets", "type": "int", "min": 2, "max": 100},
-    "system.theme": {"label": "Default UI theme", "type": "select", "options": ["dark", "light", "high_contrast"]},
-    "system.developer_mode": {"label": "Developer mode", "type": "bool"},
+    "itms.page_timeout_seconds": {
+        "label": "ITMS page load timeout", "type": "int", "min": 3, "max": 60, "unit": "s",
+        "help": "Maximum wait per attempt for live ITMS lookups triggered while loading a web page.",
+    },
+    "network.http_timeout_seconds": {
+        "label": "ITMS HTTP timeout", "type": "int", "min": 5, "max": 120, "unit": "s",
+        "help": "Socket timeout for background ITMS order, archive, and kit sync requests.",
+    },
+    "network.pool_connections": {
+        "label": "HTTP connection pool size", "type": "int", "min": 1, "max": 50, "unit": "pools",
+        "help": "Number of reusable HTTP connection pools maintained for ITMS requests.",
+    },
+    "network.pool_maxsize": {
+        "label": "HTTP max pool sockets", "type": "int", "min": 2, "max": 100, "unit": "sockets",
+        "help": "Maximum persistent sockets cached per ITMS host pool.",
+    },
+    "system.theme": {
+        "label": "Default UI theme", "type": "select", "options": ["dark", "light", "high_contrast"],
+        "help": "Default appearance theme applied before an operator saves a local override.",
+    },
+    "system.developer_mode": {
+        "label": "Developer mode", "type": "bool",
+        "help": "Expose diagnostic tools and engineering test controls across the console.",
+    },
 }
 
 
@@ -374,6 +513,16 @@ def apply_setting_locally(key: str, value: Any) -> None:
             _set_auto_sync(bool(value))({})
         except Exception as exc:
             logger.debug("Sync toggle after setting change skipped: %s", exc)
+    if key in ("mobile.max_devices", "mobile.max_batch_photos"):
+        try:
+            from django.conf import settings
+            if key == "mobile.max_devices":
+                settings.MAX_MOBILE_COMPANION_DEVICES = int(value)
+            else:
+                settings.MAX_MOBILE_BATCH_PHOTOS = int(value)
+                settings.MAX_MOBILE_BATCH_PAIRS = int(value) // 2
+        except Exception:
+            pass
 
 
 def set_central_setting(key: str, raw: Any, actor, request=None) -> Any:
@@ -400,6 +549,20 @@ def central_setting_values() -> list:
         if local is None and "." in key:
             sec, sub = key.split(".", 1)
             local = (config_service.DEFAULT_CONFIG.get(sec) or {}).get(sub)
-        rows.append({"key": key, **spec, "value": central if central is not None else local,
-                     "central": central is not None})
+        val = central if central is not None else local
+        if spec["type"] == "bool":
+            formatted = "ON" if bool(val) else "OFF"
+        elif val in (None, ""):
+            formatted = "Not set"
+        elif spec.get("unit"):
+            formatted = f"{val} {spec['unit']}" if spec["unit"] != "%" else f"{val}%"
+        else:
+            formatted = str(val)
+        rows.append({
+            "key": key,
+            **spec,
+            "value": val,
+            "formatted_value": formatted,
+            "central": central is not None,
+        })
     return rows

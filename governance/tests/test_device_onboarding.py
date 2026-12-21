@@ -280,7 +280,8 @@ class RealBrowserCsrfTests(TestCase):
         self.assertIn("csrftoken", page.cookies)
         token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', page.content.decode()).group(1)
         with mock.patch("core.services.email_service.send_device_code_email", return_value=(True, "")) as send:
-            r = c.post("/device/", {"action": "send", "email": "browser@gmail.com", "csrfmiddlewaretoken": token})
+            r = c.post("/device/", {"action": "send", "first_name": "Real", "last_name": "Browser",
+                                    "email": "browser@gmail.com", "csrfmiddlewaretoken": token})
         self.assertRedirects(r, "/device/?step=code", fetch_redirect_response=False)
         send.assert_called_once()
         page = c.get("/device/?step=code")
@@ -300,7 +301,8 @@ class RealBrowserCsrfTests(TestCase):
         c = Client(enforce_csrf_checks=True)
         token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', c.get("/").content.decode()).group(1)
         with mock.patch("core.services.email_service.send_device_code_email", return_value=(True, "")) as send:
-            c.post("/device/", {"action": "send", "email": "existing@gmail.com", "csrfmiddlewaretoken": token})
+            c.post("/device/", {"action": "send", "first_name": "Existing", "last_name": "User",
+                                "email": "existing@gmail.com", "csrfmiddlewaretoken": token})
         token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', c.get("/device/?step=code").content.decode()).group(1)
         c.post("/device/", {"action": "verify", "code": send.call_args.kwargs["code"], "csrfmiddlewaretoken": token})
         login = c.get("/login/")
@@ -328,7 +330,8 @@ class HttpsCsrfTests(TestCase):
         c = Client(enforce_csrf_checks=True)
         token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', c.get("/", secure=True).content.decode()).group(1)
         with mock.patch("core.services.email_service.send_device_code_email", return_value=(True, "")) as send:
-            c.post("/device/", {"action": "send", "email": "https@gmail.com", "csrfmiddlewaretoken": token},
+            c.post("/device/", {"action": "send", "first_name": "Secure", "last_name": "Person",
+                                "email": "https@gmail.com", "csrfmiddlewaretoken": token},
                    secure=True, HTTP_REFERER="https://testserver/", HTTP_ORIGIN="https://testserver")
         page = c.get("/device/?step=code", secure=True)
         token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', page.content.decode()).group(1)

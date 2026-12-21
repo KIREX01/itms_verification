@@ -8,7 +8,7 @@
     <link rel="shortcut icon" href="{% static 'core/logos/favicon.ico' %}">
     <script>(function(){try{var t=localStorage.getItem("close-theme");document.documentElement.dataset.theme=(t==="light"?"light":"dark");}catch(e){document.documentElement.dataset.theme="dark";}})();</script>
     <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r3">
-    <link rel="stylesheet" href="{% static 'backoffice/backoffice.css' %}?v=r10">
+    <link rel="stylesheet" href="{% static 'backoffice/backoffice.css' %}?v=r18">
     <meta name="theme-color" content="#0E1013">
     <script src="{% static 'core/js/theme.js' %}?v=r2" defer></script>
 </head>
@@ -27,6 +27,7 @@
 
             <p class="bo-nav-group">People</p>
             <a href="{% url 'backoffice:people_list' %}" class="{% if a == 'people' %}active{% endif %}">{% icon "team" %}<span>People</span></a>
+            <a href="{% url 'backoffice:support_hub' %}" class="{% if a == 'support' %}active{% endif %}">{% icon "eye" %}<span>Support</span>{% if nav_unread_photos %}<span class="bo-count" title="Unread or failed photos">{{ nav_unread_photos }}</span>{% endif %}</a>
             <a href="{% url 'backoffice:access_list' %}" class="{% if a == 'access' %}active{% endif %}">{% icon "add" %}<span>Access requests</span>{% if nav_pending_requests %}<span class="bo-count">{{ nav_pending_requests }}</span>{% endif %}</a>
             <a href="{% url 'backoffice:roles' %}" class="{% if a == 'roles' %}active{% endif %}">{% icon "settings" %}<span>Roles and permissions</span></a>
 
@@ -70,7 +71,7 @@
 <nav class="bo-tabs" aria-label="Backoffice (phone)">
     {% with a=active %}
     <a href="{% url 'backoffice:overview' %}" class="{% if a == 'overview' %}active{% endif %}">{% icon "today" %}Inbox{% if nav_pending_requests or nav_pending_devices or nav_open_flags %}<span class="bo-tab-count">{{ nav_pending_requests|add:nav_pending_devices|add:nav_open_flags }}</span>{% endif %}</a>
-    <a href="{% url 'backoffice:people_list' %}" class="{% if a == 'people' or a == 'access' or a == 'roles' %}active{% endif %}">{% icon "team" %}People</a>
+    <a href="{% url 'backoffice:people_list' %}" class="{% if a == 'people' or a == 'support' or a == 'access' or a == 'roles' %}active{% endif %}">{% icon "team" %}People</a>
     <a href="{% url 'backoffice:devices' %}" class="{% if a == 'devices' or a == 'signins' or a == 'audit' %}active{% endif %}">{% icon "lock" %}Security</a>
     <a href="{% url 'backoffice:installs' %}" class="{% if a == 'installs' or a == 'services' or a == 'controls' or a == 'technical' %}active{% endif %}">{% icon "laptop" %}Fleet</a>
     <button type="button" onclick="document.body.classList.add('bo-menu-open')">{% icon "more" %}More</button>

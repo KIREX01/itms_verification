@@ -19,6 +19,85 @@ FLAG_REGISTRY: Dict[str, tuple] = {
     "onboarding.max_code_attempts": (5, "Wrong signup codes allowed before an invite is locked."),
     "sync.policy_offline_grace_hours": (24, "Hours an install may run on cached policy without reaching the central server."),
     "resilience.circuit_breakers": (True, "Stop calling ITMS / email / the central server for a short while after repeated failures."),
+    "security.max_devices_per_account": (2, "Maximum approved devices allowed per user account (default 2: 1 laptop + 1 phone/tablet)."),
+    "security.max_desktop_devices": (1, "Maximum laptop/desktop browsers allowed per user account (0 = total cap only)."),
+    "security.max_mobile_devices": (1, "Maximum phones or tablets allowed per user account (0 = total cap only)."),
+    "security.helper_access_hours": (12, "Default temporary access window in hours for Helper accounts and QR-paired phones (0 = no auto-expiry)."),
+}
+
+# Human-readable policy parameter definitions shown in Backoffice -> Kill switches & policy
+POLICY_METADATA: Dict[str, Dict[str, Any]] = {
+    "identity.company_domains": {
+        "label": "Allowed company email domains",
+        "help": "Comma-separated email domains accepted for Team Leader, Quality Inspector, and Supervisor accounts.",
+        "unit": "domains",
+        "type": "domains",
+        "placeholder": "itms-ug.com",
+    },
+    "identity.company_email_grace_days": {
+        "label": "Company email grace period",
+        "help": "Days existing privileged users can keep working after upgrade before verifying a company email.",
+        "unit": "days",
+        "type": "int",
+        "min": 1,
+        "max": 365,
+    },
+    "onboarding.invite_valid_hours": {
+        "label": "Invite link & code expiry",
+        "help": "Hours an approved access-request invite link and 6-digit signup code remain valid.",
+        "unit": "hours",
+        "type": "int",
+        "min": 1,
+        "max": 720,
+    },
+    "onboarding.max_code_attempts": {
+        "label": "Maximum signup code attempts",
+        "help": "Wrong 6-digit verification entries allowed before an invite is locked and must be reissued.",
+        "unit": "attempts",
+        "type": "int",
+        "min": 1,
+        "max": 20,
+    },
+    "sync.policy_offline_grace_hours": {
+        "label": "Offline policy cache window",
+        "help": "Hours an enrolled workstation may run on cached policy while unable to reach Backoffice.",
+        "unit": "hours",
+        "type": "int",
+        "min": 1,
+        "max": 720,
+    },
+    "security.max_devices_per_account": {
+        "label": "Max devices per account",
+        "help": "Total approved devices allowed per system account (default 2: 1 laptop/desktop + 1 phone/tablet).",
+        "unit": "devices",
+        "type": "int",
+        "min": 1,
+        "max": 20,
+    },
+    "security.max_desktop_devices": {
+        "label": "Max laptops / desktops per account",
+        "help": "Maximum laptop or desktop browsers allowed per account (0 = no separate desktop cap).",
+        "unit": "laptops",
+        "type": "int",
+        "min": 0,
+        "max": 10,
+    },
+    "security.max_mobile_devices": {
+        "label": "Max phones / tablets per account",
+        "help": "Maximum phones or tablets allowed per account, including QR-paired devices (0 = no separate mobile cap).",
+        "unit": "phones/tablets",
+        "type": "int",
+        "min": 0,
+        "max": 10,
+    },
+    "security.helper_access_hours": {
+        "label": "Helper temporary access window",
+        "help": "Default time-limited access window (in hours) for Helper accounts and Helper QR-paired phones (0 = permanent).",
+        "unit": "hours",
+        "type": "int",
+        "min": 0,
+        "max": 720,
+    },
 }
 
 

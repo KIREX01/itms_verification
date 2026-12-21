@@ -30,8 +30,8 @@
                         <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
                     </div>
 
-                    <label class="c-field" for="full_name">Full name *
-                        <input class="c-input" type="text" id="full_name" name="full_name" value="{{ form_data.full_name|default:'' }}" required autocomplete="name">
+                    <label class="c-field" for="full_name">Full name (first &amp; last) *
+                        <input class="c-input" type="text" id="full_name" name="full_name" value="{{ form_data.full_name|default:'' }}" required autocomplete="name" placeholder="First and last name">
                     </label>
 
                     <label class="c-field" for="email">Your email *
@@ -62,12 +62,12 @@
                         <span class="a-hint">Required for Team Leader, Quality Inspector and Supervisor.</span>
                     </label>
 
-                    <label class="c-field" for="phone"><span>Phone <span class="a-opt">(optional)</span></span>
-                        <input class="c-input" type="tel" id="phone" name="phone" value="{{ form_data.phone|default:'' }}" autocomplete="tel">
+                    <label class="c-field" for="phone">Phone *
+                        <input class="c-input" type="tel" id="phone" name="phone" value="{{ form_data.phone|default:'' }}" required autocomplete="tel">
                     </label>
 
-                    <label class="c-field" for="message"><span>Note <span class="a-opt">(optional)</span></span>
-                        <textarea class="c-textarea" id="message" name="message" rows="2">{{ form_data.message|default:'' }}</textarea>
+                    <label class="c-field" for="message">Note *
+                        <textarea class="c-textarea" id="message" name="message" rows="2" required>{{ form_data.message|default:'' }}</textarea>
                     </label>
 
                     <button type="submit" class="c-btn primary a-full">{% icon "send" %}Send request</button>

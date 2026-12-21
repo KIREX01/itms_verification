@@ -17,7 +17,7 @@ from collections import defaultdict
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
-from django.db.models import Q, Sum
+from django.db.models import Exists, OuterRef, Q, Sum
 from django.utils import timezone
 
 from core.models import (
@@ -25,6 +25,7 @@ from core.models import (
     EvidenceImage,
     IngestionBatch,
     InstallationOrder,
+    OrderAccess,
     PlateCategory,
     SafeAuditScan,
     StockBlockedScan,
@@ -134,13 +135,56 @@ def _is_order_installed(order: InstallationOrder) -> bool:
     )
 
 
-def _collect_monthly_orders(start_date: date, end_date: date, bond_code: str) -> List[Tuple[date, InstallationOrder]]:
-    """Fetch InstallationOrders belonging to [start_date, end_date] and optional bond_code."""
+def _bond_match_q(field: str, bond_code: str) -> Q:
+    """Exact case-insensitive bond filter without substring cross-contamination (e.g. EAGLE vs EAGLES)."""
+    return Q(**{f"{field}__iexact": bond_code})
+
+
+def _resolve_bonds_for_account(account_email: str) -> List[str]:
+    """Resolve distinct bond codes associated with an ITMS account email."""
+    acct = (account_email or "").strip().lower()
+    if not acct:
+        return []
+    from core.models import OperatorITMSSession
+    from governance.models import ItmsWarehouseAccess
+
+    bonds = set()
+    for b in ItmsWarehouseAccess.objects.filter(company_email__iexact=acct, active=True).values_list("bond_code", flat=True):
+        if b:
+            bonds.add(b.strip().upper())
+    for b in OperatorITMSSession.objects.filter(itms_email__iexact=acct).exclude(active_bond_code="").values_list("active_bond_code", flat=True):
+        if b:
+            bonds.add(b.strip().upper())
+    for b in InstallationOrder.objects.filter(account_email__iexact=acct).exclude(facility_code="").values_list("facility_code", flat=True).distinct():
+        if b:
+            bonds.add(b.strip().upper())
+    for b in IngestionBatch.objects.filter(account_email__iexact=acct).exclude(facility_code="").values_list("facility_code", flat=True).distinct():
+        if b:
+            bonds.add(b.strip().upper())
+    for b in VehicleInstallationPair.objects.filter(is_deleted=False, account_email__iexact=acct).exclude(facility_code="").values_list("facility_code", flat=True).distinct():
+        if b:
+            bonds.add(b.strip().upper())
+    return sorted(bonds)
+
+
+def _collect_monthly_orders(
+    start_date: date,
+    end_date: date,
+    bond_code: str,
+    account_email: str = "",
+) -> List[Tuple[date, InstallationOrder]]:
+    """Fetch InstallationOrders belonging to [start_date, end_date], optional bond_code, and optional account_email."""
     qs = InstallationOrder.objects.all()
     if bond_code == "__NONE__":
         return []
     if bond_code:
-        qs = qs.filter(Q(facility_code__iexact=bond_code) | Q(warehouse_name__icontains=bond_code))
+        qs = qs.filter(Q(facility_code__iexact=bond_code) | Q(facility_code="", warehouse_name__iexact=bond_code))
+    clean_acct = (account_email or "").strip().lower()
+    if clean_acct:
+        qs = qs.filter(
+            Q(account_email__iexact=clean_acct)
+            | Q(Exists(OrderAccess.objects.filter(order_id=OuterRef("pk"), account_email=clean_acct)))
+        )
 
     # Pre-filter candidates in SQL using MMYY suffix or created_at window (+/- 45 days) or non-empty installation_date
     mmyy = f"{start_date.month:02d}{start_date.year % 100:02d}"
@@ -158,27 +202,38 @@ def _collect_monthly_orders(start_date: date, end_date: date, bond_code: str) ->
     return matched
 
 
-def get_available_months(bond_code: str = "") -> List[str]:
+def get_available_months(bond_code: str = "", account_email: str = "") -> List[str]:
     """Return sorted list (newest first) of YYYY-MM strings with recorded system data."""
     months = {timezone.localdate().strftime("%Y-%m")}
     if bond_code == "__NONE__":
         return sorted(months, reverse=True)
 
-    ledger_dates = DailyStockLedger.objects.values_list("work_date", flat=True)[:365]
-    for d in ledger_dates:
+    clean_acct = (account_email or "").strip().lower()
+
+    ledger_qs = DailyStockLedger.objects.all()
+    if bond_code:
+        ledger_qs = ledger_qs.filter(facility_code__iexact=bond_code)
+    for d in ledger_qs.values_list("work_date", flat=True)[:365]:
         if d:
             months.add(d.strftime("%Y-%m"))
 
     pair_qs = VehicleInstallationPair.objects.filter(is_deleted=False)
     if bond_code:
-        pair_qs = pair_qs.filter(Q(facility_code__iexact=bond_code) | Q(order__facility_code__iexact=bond_code))
+        pair_qs = pair_qs.filter(Q(facility_code__iexact=bond_code) | Q(facility_code="", order__facility_code__iexact=bond_code))
+    if clean_acct:
+        pair_qs = pair_qs.filter(Q(account_email__iexact=clean_acct) | Q(account_email="", front_image__batch__account_email__iexact=clean_acct))
     for dt in pair_qs.values_list("created_at", flat=True)[:1000]:
         if dt:
             months.add(timezone.localtime(dt).strftime("%Y-%m"))
 
     order_qs = InstallationOrder.objects.all()
     if bond_code:
-        order_qs = order_qs.filter(Q(facility_code__iexact=bond_code) | Q(warehouse_name__icontains=bond_code))
+        order_qs = order_qs.filter(Q(facility_code__iexact=bond_code) | Q(facility_code="", warehouse_name__iexact=bond_code))
+    if clean_acct:
+        order_qs = order_qs.filter(
+            Q(account_email__iexact=clean_acct)
+            | Q(Exists(OrderAccess.objects.filter(order_id=OuterRef("pk"), account_email=clean_acct)))
+        )
     for onum, c_at in order_qs.values_list("order_number", "created_at")[:1500]:
         sfx = date_service.extract_order_date_suffix(onum or "")
         if sfx and len(sfx) == 6 and sfx.isdigit():
@@ -197,9 +252,11 @@ def get_monthly_summary(
     month: int,
     bond_code: str = "",
     include_records: bool = False,
+    account_email: str = "",
 ) -> Dict[str, Any]:
     """
-    Build complete monthly operational & inventory summary for (year, month).
+    Build complete monthly operational & inventory summary for (year, month),
+    accurately scoped by optional bond_code and/or account_email (ITMS account).
     """
     last_day = calendar.monthrange(year, month)[1]
     start_date = date(year, month, 1)
@@ -207,24 +264,39 @@ def get_monthly_summary(
     month_key = f"{year:04d}-{month:02d}"
     month_label = start_date.strftime("%B %Y")
 
-    no_access = (bond_code == "__NONE__")
+    clean_bond = (bond_code or "").strip().upper()
+    if clean_bond in ("ALL", "*"):
+        clean_bond = ""
+    clean_acct = (account_email or "").strip().lower()
+    if clean_acct in ("all", "*"):
+        clean_acct = ""
+    no_access = (clean_bond == "__NONE__")
 
     # 1. Orders
-    dated_orders = _collect_monthly_orders(start_date, end_date, bond_code)
+    dated_orders = _collect_monthly_orders(start_date, end_date, clean_bond, account_email=clean_acct)
     total_orders = len(dated_orders)
     installed_orders = 0
     by_service: Dict[str, int] = defaultdict(int)
     by_officer: Dict[str, int] = defaultdict(int)
     daily_orders_total: Dict[date, int] = defaultdict(int)
     daily_orders_inst: Dict[date, int] = defaultdict(int)
+    acct_stats: Dict[Tuple[str, str], Dict[str, int]] = defaultdict(lambda: {
+        "orders_total": 0, "orders_installed": 0,
+        "pairs_total": 0, "pairs_submitted": 0, "pairs_issues": 0,
+        "batches": 0, "photos": 0,
+    })
 
     for d, o in dated_orders:
         daily_orders_total[d] += 1
         st = (o.service_type or "First Time Registration").strip()
         by_service[st] += 1
+        o_fac = (o.facility_code or "").strip().upper() or "-"
+        o_acc = (o.account_email or "").strip().lower() or "(unassigned)"
+        acct_stats[(o_fac, o_acc)]["orders_total"] += 1
         if _is_order_installed(o):
             installed_orders += 1
             daily_orders_inst[d] += 1
+            acct_stats[(o_fac, o_acc)]["orders_installed"] += 1
             off = (o.installation_officer or "Unspecified").strip()
             by_officer[off] += 1
 
@@ -238,8 +310,18 @@ def get_monthly_summary(
         Q(submitted_at__date__gte=start_date, submitted_at__date__lte=end_date)
         | Q(submitted_at__isnull=True, created_at__date__gte=start_date, created_at__date__lte=end_date)
     )
-    if bond_code and not no_access:
-        pairs_qs = pairs_qs.filter(Q(facility_code__iexact=bond_code) | Q(order__facility_code__iexact=bond_code))
+    if clean_bond and not no_access:
+        pairs_qs = pairs_qs.filter(Q(facility_code__iexact=clean_bond) | Q(facility_code="", order__facility_code__iexact=clean_bond))
+    if clean_acct and not no_access:
+        from core.models import OperatorITMSSession
+        acct_user_ids = OperatorITMSSession.objects.filter(itms_email__iexact=clean_acct).values("user_id")
+        pairs_qs = pairs_qs.filter(
+            Q(account_email__iexact=clean_acct)
+            | Q(account_email="", front_image__batch__account_email__iexact=clean_acct)
+            | Q(account_email="", rear_image__batch__account_email__iexact=clean_acct)
+            | Q(account_email="", order__account_email__iexact=clean_acct)
+            | Q(account_email="", operator_id__in=acct_user_ids)
+        ).distinct()
 
     pairs_list = list(pairs_qs.order_by("created_at", "id"))
     pairs_total = len(pairs_list)
@@ -263,11 +345,18 @@ def get_monthly_summary(
     for p in pairs_list:
         p_dt = timezone.localtime(p.submitted_at or p.created_at).date()
         daily_pairs_total[p_dt] += 1
+        batch_obj = (p.front_image.batch if p.front_image and p.front_image.batch else None) or (
+            p.rear_image.batch if p.rear_image and p.rear_image.batch else None
+        )
+        p_fac = ((p.facility_code or (batch_obj.facility_code if batch_obj else "") or (p.order.facility_code if p.order else "")) or "").strip().upper() or "-"
+        p_acc = ((p.account_email or (batch_obj.account_email if batch_obj else "") or (p.order.account_email if p.order else "")) or "").strip().lower() or "(unassigned)"
+        acct_stats[(p_fac, p_acc)]["pairs_total"] += 1
         if p.is_manual_override:
             pairs_overrides += 1
         if p.verification_status == VehicleInstallationPair.VerificationStatus.SUBMITTED:
             pairs_submitted += 1
             daily_pairs_sub[p_dt] += 1
+            acct_stats[(p_fac, p_acc)]["pairs_submitted"] += 1
         elif p.verification_status == VehicleInstallationPair.VerificationStatus.APPROVED:
             pairs_approved += 1
             daily_pairs_app[p_dt] += 1
@@ -276,78 +365,121 @@ def get_monthly_summary(
         elif p.verification_status in issue_statuses:
             pairs_issues += 1
             daily_pairs_iss[p_dt] += 1
+            acct_stats[(p_fac, p_acc)]["pairs_issues"] += 1
 
     # 3. Batches & Photos
     batches_qs = IngestionBatch.objects.none() if no_access else IngestionBatch.objects.filter(
         created_at__date__gte=start_date, created_at__date__lte=end_date
     )
-    images_qs = EvidenceImage.objects.none() if no_access else EvidenceImage.objects.filter(
+    images_qs = EvidenceImage.objects.none() if no_access else EvidenceImage.objects.select_related("batch").filter(
         ingested_at__date__gte=start_date, ingested_at__date__lte=end_date
     )
-    if bond_code and not no_access:
-        batches_qs = batches_qs.filter(facility_code__iexact=bond_code)
-        images_qs = images_qs.filter(batch__facility_code__iexact=bond_code)
+    if clean_bond and not no_access:
+        batches_qs = batches_qs.filter(facility_code__iexact=clean_bond)
+        images_qs = images_qs.filter(batch__facility_code__iexact=clean_bond)
+    if clean_acct and not no_access:
+        batches_qs = batches_qs.filter(account_email__iexact=clean_acct)
+        images_qs = images_qs.filter(batch__account_email__iexact=clean_acct)
 
+    for bf, ba in batches_qs.values_list("facility_code", "account_email"):
+        acct_stats[((bf or "").strip().upper() or "-", (ba or "").strip().lower() or "(unassigned)")]["batches"] += 1
     total_batches = batches_qs.count()
-    images_rows = list(images_qs.values_list("ingested_at", "orientation"))
+    images_rows = list(images_qs.values_list("ingested_at", "orientation", "batch__facility_code", "batch__account_email"))
     total_photos = len(images_rows)
-    front_photos = sum(1 for _, ori in images_rows if ori == EvidenceImage.Orientation.FRONT)
-    rear_photos = sum(1 for _, ori in images_rows if ori == EvidenceImage.Orientation.REAR)
+    front_photos = sum(1 for _, ori, _, _ in images_rows if ori == EvidenceImage.Orientation.FRONT)
+    rear_photos = sum(1 for _, ori, _, _ in images_rows if ori == EvidenceImage.Orientation.REAR)
     daily_photos: Dict[date, int] = defaultdict(int)
-    for ing_at, _ in images_rows:
+    for ing_at, _, imf, ima in images_rows:
         if ing_at:
             daily_photos[timezone.localtime(ing_at).date()] += 1
+        acct_stats[((imf or "").strip().upper() or "-", (ima or "").strip().lower() or "(unassigned)")]["photos"] += 1
 
-    # 4. Stock Movements & Daily Ledgers
-    ledgers_qs = DailyStockLedger.objects.none() if no_access else DailyStockLedger.objects.filter(
-        work_date__gte=start_date, work_date__lte=end_date
-    ).order_by("work_date")
-    if bond_code and not no_access:
-        # Filter ledger rows when warehouse_name carries bond code or default global ledger
-        filtered_ledgers = ledgers_qs.filter(warehouse_name__icontains=bond_code)
-        if filtered_ledgers.exists():
-            ledgers_qs = filtered_ledgers
-        elif bond_code != "AGM":
-            ledgers_qs = DailyStockLedger.objects.none()
-    ledgers = list(ledgers_qs)
-    ledger_by_date: Dict[date, DailyStockLedger] = {lg.work_date: lg for lg in ledgers}
+    # 4. Stock Movements & Daily Ledgers (Bond-scoped cleanly without substring/notes conflation)
+    stock_bonds: Optional[List[str]] = None
+    if no_access:
+        stock_bonds = []
+    elif clean_bond:
+        stock_bonds = [clean_bond]
+    elif clean_acct:
+        stock_bonds = _resolve_bonds_for_account(clean_acct)
 
-    deliveries_qs = StockDelivery.objects.none() if no_access else StockDelivery.objects.filter(
-        delivery_date__gte=start_date, delivery_date__lte=end_date
-    ).order_by("delivery_date", "id")
-    transfers_qs = StockBondTransfer.objects.none() if no_access else StockBondTransfer.objects.filter(
-        transfer_date__gte=start_date, transfer_date__lte=end_date
-    ).order_by("transfer_date", "id")
-    dispatches_qs = StockDispatchScan.objects.none() if no_access else StockDispatchScan.objects.filter(
-        work_date__gte=start_date, work_date__lte=end_date
-    ).order_by("work_date", "id")
-    returns_qs = StockReturnScan.objects.none() if no_access else StockReturnScan.objects.filter(
-        work_date__gte=start_date, work_date__lte=end_date
-    ).order_by("work_date", "id")
-    audits_qs = SafeAuditScan.objects.none() if no_access else SafeAuditScan.objects.filter(
-        work_date__gte=start_date, work_date__lte=end_date
-    ).order_by("work_date", "id")
-    blocked_qs = StockBlockedScan.objects.none() if no_access else StockBlockedScan.objects.filter(
-        work_date__gte=start_date, work_date__lte=end_date
-    ).order_by("work_date", "id")
+    if no_access or (stock_bonds is not None and len(stock_bonds) == 0):
+        ledgers = []
+        deliveries = []
+        transfers = []
+        dispatches = []
+        returns = []
+        audits = []
+        blocked = []
+    else:
+        ledgers_qs = DailyStockLedger.objects.filter(
+            work_date__gte=start_date, work_date__lte=end_date
+        ).order_by("work_date", "facility_code", "id")
+        deliveries_qs = StockDelivery.objects.filter(
+            delivery_date__gte=start_date, delivery_date__lte=end_date
+        ).order_by("delivery_date", "id")
+        transfers_qs = StockBondTransfer.objects.filter(
+            transfer_date__gte=start_date, transfer_date__lte=end_date
+        ).order_by("transfer_date", "id")
+        dispatches_qs = StockDispatchScan.objects.filter(
+            work_date__gte=start_date, work_date__lte=end_date
+        ).order_by("work_date", "id")
+        returns_qs = StockReturnScan.objects.filter(
+            work_date__gte=start_date, work_date__lte=end_date
+        ).order_by("work_date", "id")
+        audits_qs = SafeAuditScan.objects.filter(
+            work_date__gte=start_date, work_date__lte=end_date
+        ).order_by("work_date", "id")
+        blocked_qs = StockBlockedScan.objects.filter(
+            work_date__gte=start_date, work_date__lte=end_date
+        ).order_by("work_date", "id")
 
-    if bond_code and not no_access:
-        dispatches_qs = dispatches_qs.filter(bond_code__iexact=bond_code)
-        audits_qs = audits_qs.filter(bond_code__iexact=bond_code)
-        blocked_qs = blocked_qs.filter(bond_code__iexact=bond_code)
-        if bond_code != "AGM":
-            # StockDelivery / StockBondTransfer / StockReturnScan do not have bond_code column;
-            # scope transfers by other_bond_name or notes when non-AGM if needed, or empty if untagged.
-            deliveries_qs = deliveries_qs.filter(Q(notes__icontains=bond_code) | Q(supplier__icontains=bond_code))
-            transfers_qs = transfers_qs.filter(Q(notes__icontains=bond_code) | Q(other_bond_name__icontains=bond_code))
-            returns_qs = returns_qs.filter(notes__icontains=bond_code)
+        if stock_bonds is not None:
+            fac_q = Q()
+            bond_or_fac_q = Q()
+            b_q = Q()
+            for sb in stock_bonds:
+                fac_q |= Q(facility_code__iexact=sb)
+                bond_or_fac_q |= Q(facility_code__iexact=sb) | Q(bond_code__iexact=sb)
+                b_q |= Q(bond_code__iexact=sb)
+            ledgers_qs = ledgers_qs.filter(fac_q)
+            deliveries_qs = deliveries_qs.filter(fac_q)
+            transfers_qs = transfers_qs.filter(fac_q)
+            returns_qs = returns_qs.filter(fac_q)
+            dispatches_qs = dispatches_qs.filter(bond_or_fac_q)
+            audits_qs = audits_qs.filter(bond_or_fac_q)
+            blocked_qs = blocked_qs.filter(b_q)
 
-    deliveries = list(deliveries_qs)
-    transfers = list(transfers_qs)
-    dispatches = list(dispatches_qs)
-    returns = list(returns_qs)
-    audits = list(audits_qs)
-    blocked = list(blocked_qs)
+        ledgers = list(ledgers_qs)
+        deliveries = list(deliveries_qs)
+        transfers = list(transfers_qs)
+        dispatches = list(dispatches_qs)
+        returns = list(returns_qs)
+        audits = list(audits_qs)
+        blocked = list(blocked_qs)
+
+    # Aggregate ledgers accurately across multiple bonds without overwriting per-date rows
+    ledger_day_agg: Dict[date, Dict[str, Any]] = {}
+    ledgers_by_bond: Dict[str, List[DailyStockLedger]] = defaultdict(list)
+    for lg in ledgers:
+        bond_key = (lg.facility_code or "").strip().upper() or "DEFAULT"
+        ledgers_by_bond[bond_key].append(lg)
+        row = ledger_day_agg.setdefault(lg.work_date, {
+            "opening": 0, "received": 0, "transfer_in": 0, "transfer_out": 0,
+            "dispatched": 0, "returned": 0, "installed": 0, "closing": 0,
+            "physical": None, "variance": 0,
+        })
+        row["opening"] += lg.opening_stock
+        row["received"] += lg.delivered_count
+        row["transfer_in"] += lg.bond_transfer_in_total
+        row["transfer_out"] += lg.bond_transfer_out_total
+        row["dispatched"] += lg.dispatched_count
+        row["returned"] += lg.returned_count
+        row["installed"] += lg.installed_count
+        row["closing"] += lg.closing_stock
+        if lg.physical_count is not None:
+            row["physical"] = (row["physical"] or 0) + lg.physical_count
+        row["variance"] += lg.variance
 
     deliv_psv = sum(d.total_plates_count for d in deliveries if d.plate_category == PlateCategory.PSV)
     deliv_pmo = sum(d.total_plates_count for d in deliveries if d.plate_category == PlateCategory.PMO)
@@ -370,12 +502,13 @@ def get_monthly_summary(
     ret_psv = sum(1 for r in returns if r.plate_category == PlateCategory.PSV)
     ret_pmo = sum(1 for r in returns if r.plate_category == PlateCategory.PMO)
 
-    opening_stock = ledgers[0].opening_stock if ledgers else 0
-    opening_psv = ledgers[0].opening_balance_psv if ledgers else 0
-    opening_pmo = ledgers[0].opening_balance_pmo if ledgers else 0
-    closing_stock = ledgers[-1].closing_stock if ledgers else 0
-    closing_psv = ledgers[-1].closing_balance_psv if ledgers else 0
-    closing_pmo = ledgers[-1].closing_balance_pmo if ledgers else 0
+    # Opening sums each bond's earliest shift opening balance; Closing sums each bond's latest shift closing balance.
+    opening_stock = sum(b_lgs[0].opening_stock for b_lgs in ledgers_by_bond.values())
+    opening_psv = sum(b_lgs[0].opening_balance_psv for b_lgs in ledgers_by_bond.values())
+    opening_pmo = sum(b_lgs[0].opening_balance_pmo for b_lgs in ledgers_by_bond.values())
+    closing_stock = sum(b_lgs[-1].closing_stock for b_lgs in ledgers_by_bond.values())
+    closing_psv = sum(b_lgs[-1].closing_balance_psv for b_lgs in ledgers_by_bond.values())
+    closing_pmo = sum(b_lgs[-1].closing_balance_pmo for b_lgs in ledgers_by_bond.values())
 
     daily_deliv: Dict[date, int] = defaultdict(int)
     for d in deliveries:
@@ -399,7 +532,7 @@ def get_monthly_summary(
         set(daily_orders_total)
         | set(daily_pairs_total)
         | set(daily_photos)
-        | set(ledger_by_date)
+        | set(ledger_day_agg)
         | set(daily_deliv)
         | set(daily_trin)
         | set(daily_trout)
@@ -408,7 +541,7 @@ def get_monthly_summary(
     )
     daily_rows: List[Dict[str, Any]] = []
     for day in active_days:
-        lg = ledger_by_date.get(day)
+        lg = ledger_day_agg.get(day)
         o_tot = daily_orders_total.get(day, 0)
         o_inst = daily_orders_inst.get(day, 0)
         daily_rows.append({
@@ -422,17 +555,29 @@ def get_monthly_summary(
             "pairs_approved": daily_pairs_app.get(day, 0),
             "pairs_issues": daily_pairs_iss.get(day, 0),
             "photos_ingested": daily_photos.get(day, 0),
-            "stock_opening": lg.opening_stock if lg else 0,
-            "stock_received": max(daily_deliv.get(day, 0), lg.delivered_count if lg else 0),
-            "stock_transfer_in": max(daily_trin.get(day, 0), lg.bond_transfer_in_total if lg else 0),
-            "stock_transfer_out": max(daily_trout.get(day, 0), lg.bond_transfer_out_total if lg else 0),
-            "stock_dispatched": max(daily_disp.get(day, 0), lg.dispatched_count if lg else 0),
-            "stock_returned": max(daily_ret.get(day, 0), lg.returned_count if lg else 0),
-            "stock_installed": lg.installed_count if lg else o_inst,
-            "stock_closing": lg.closing_stock if lg else 0,
-            "stock_physical": lg.physical_count if (lg and lg.physical_count is not None) else "",
-            "stock_variance": lg.variance if lg else 0,
+            "stock_opening": lg["opening"] if lg else 0,
+            "stock_received": max(daily_deliv.get(day, 0), lg["received"] if lg else 0),
+            "stock_transfer_in": max(daily_trin.get(day, 0), lg["transfer_in"] if lg else 0),
+            "stock_transfer_out": max(daily_trout.get(day, 0), lg["transfer_out"] if lg else 0),
+            "stock_dispatched": max(daily_disp.get(day, 0), lg["dispatched"] if lg else 0),
+            "stock_returned": max(daily_ret.get(day, 0), lg["returned"] if lg else 0),
+            "stock_installed": lg["installed"] if lg else o_inst,
+            "stock_closing": lg["closing"] if lg else 0,
+            "stock_physical": lg["physical"] if (lg and lg["physical"] is not None) else "",
+            "stock_variance": lg["variance"] if lg else 0,
         })
+
+    account_breakdown = [
+        {
+            "bond_code": bond_k,
+            "account_email": acct_k,
+            **vals,
+        }
+        for (bond_k, acct_k), vals in sorted(
+            acct_stats.items(),
+            key=lambda kv: (kv[0][0], "" if kv[0][1] != "(unassigned)" else "~", kv[0][1]),
+        )
+    ]
 
     result: Dict[str, Any] = {
         "month": month_key,
@@ -441,7 +586,8 @@ def get_monthly_summary(
         "month_number": month,
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
-        "bond_code": "" if no_access else (bond_code or "ALL"),
+        "bond_code": "" if no_access else (clean_bond or "ALL"),
+        "account_email": "" if no_access else (clean_acct or "ALL"),
         "active_days_count": len(daily_rows),
         "orders": {
             "total": total_orders,
@@ -477,8 +623,9 @@ def get_monthly_summary(
             "closing": {"total": closing_stock, "psv": closing_psv, "pmo": closing_pmo},
             "ledger_days": len(ledgers),
         },
+        "account_breakdown": account_breakdown,
         "daily_rows": daily_rows,
-        "available_months": get_available_months("" if no_access else bond_code),
+        "available_months": get_available_months("" if no_access else clean_bond, account_email="" if no_access else clean_acct),
     }
 
     if include_records:
@@ -500,6 +647,7 @@ def generate_monthly_csv(
     month: int,
     bond_code: str = "",
     section: str = "all",
+    account_email: str = "",
 ) -> Tuple[str, str]:
     """
     Generate a CSV download (filename, csv_text) for all monthly data handled by the system.
@@ -509,9 +657,12 @@ def generate_monthly_csv(
     if sec not in ("all", "daily", "orders", "pairs", "stock"):
         raise ValueError(f"Unsupported CSV section '{section}'. Use all, daily, orders, pairs, or stock.")
 
-    summary = get_monthly_summary(year, month, bond_code=bond_code, include_records=True)
+    summary = get_monthly_summary(
+        year, month, bond_code=bond_code, include_records=True, account_email=account_email
+    )
     recs = summary.pop("_records")
     bond_tag = summary["bond_code"] or "ALL"
+    acct_tag = summary.get("account_email") or "ALL"
     month_key = summary["month"]
     suffix_tag = "" if sec == "all" else f"_{sec.upper()}"
     filename = f"CLOSE_Monthly_Report_{bond_tag}_{month_key}{suffix_tag}.csv"
@@ -524,7 +675,7 @@ def generate_monthly_csv(
 
     if sec == "all":
         write_row(["CLOSE COPILOT - MONTHLY OPERATIONAL & INVENTORY REPORT"])
-        write_row(["Month", summary["month_label"], "Period", f"{summary['start_date']} to {summary['end_date']}", "Bond", bond_tag])
+        write_row(["Month", summary["month_label"], "Period", f"{summary['start_date']} to {summary['end_date']}", "Bond", bond_tag, "ITMS Account", acct_tag])
         write_row([])
         write_row(["=== 1. EXECUTIVE MONTHLY TOTALS ==="])
         write_row(["Metric", "Total", "PSV (White)", "PMO (Yellow)", "Notes"])
@@ -574,7 +725,7 @@ def generate_monthly_csv(
             write_row(["=== 3. INSTALLATION ORDERS ==="])
         write_row([
             "Work Date", "Order Number", "Registration Plate", "Installed", "Order Status",
-            "ITMS Stage", "Service Type", "VIN", "Warehouse / Bond", "Facility Code",
+            "ITMS Stage", "Service Type", "VIN", "Warehouse / Bond", "Facility Code", "ITMS Account",
             "Installation Officer", "Front Plate Serial", "Rear Plate Serial", "GPS Tracker ID",
         ])
         for d, o in recs["dated_orders"]:
@@ -582,7 +733,7 @@ def generate_monthly_csv(
                 d.isoformat(), o.order_number, o.registration_number,
                 "YES" if _is_order_installed(o) else "NO",
                 o.order_status or o.status, o.itms_stage, o.service_type, o.vin,
-                o.warehouse_name, o.facility_code, o.installation_officer,
+                o.warehouse_name, o.facility_code, o.account_email, o.installation_officer,
                 o.front_plate_serial or o.plate_serial, o.rear_plate_serial, o.gps_tracker_id or o.tracker_id,
             ])
         if sec == "all":
@@ -593,7 +744,7 @@ def generate_monthly_csv(
             write_row(["=== 4. VERIFICATION PAIRS & SUBMISSIONS ==="])
         write_row([
             "Pair ID", "Detected Plate", "Order Number", "Verification Status", "Complete",
-            "Match Type", "Match Score", "Manual Override", "Facility Code", "Batch ID",
+            "Match Type", "Match Score", "Manual Override", "Facility Code", "ITMS Account", "Batch ID",
             "Operator", "Created At", "Submitted At", "Operator Note",
         ])
         for p in recs["pairs"]:
@@ -601,11 +752,12 @@ def generate_monthly_csv(
                 p.rear_image.batch if p.rear_image and p.rear_image.batch else None
             )
             op_name = (p.operator.get_full_name().strip() or p.operator.username) if p.operator else ""
+            p_acct = p.account_email or (batch_obj.account_email if batch_obj else "") or (p.order.account_email if p.order else "")
             write_row([
                 p.id, p.registration_number_detected, p.order.order_number if p.order else "",
                 p.verification_status, "YES" if p.is_complete else "NO",
                 p.match_type, p.match_score if p.match_score is not None else "",
-                "YES" if p.is_manual_override else "NO", p.facility_code,
+                "YES" if p.is_manual_override else "NO", p.facility_code, p_acct,
                 batch_obj.batch_id if batch_obj else "", op_name,
                 timezone.localtime(p.created_at).strftime("%Y-%m-%d %H:%M:%S") if p.created_at else "",
                 timezone.localtime(p.submitted_at).strftime("%Y-%m-%d %H:%M:%S") if p.submitted_at else "",

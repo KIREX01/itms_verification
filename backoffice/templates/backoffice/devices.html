@@ -1,49 +1,114 @@
 {% extends "backoffice/base.html" %}
+{% load close_ui %}
 {% block title %}Devices{% endblock %}
 {% block content %}
 <div class="bo-head"><div><h1>Devices</h1><p>Only devices you approve can open CLOSE Copilot. Unknown devices see "not authorized" and can only send you a request.</p></div></div>
 
+<div class="bo-msg info">
+    {% icon "lock" %}
+    <span>Max {{ sec_cfg.max_devices_per_account }} device(s) per account ({{ sec_cfg.max_desktop_devices }} laptop/desktop + {{ sec_cfg.max_mobile_devices }} phone/tablet) · Helper window: {{ sec_cfg.helper_access_hours }}h</span>
+    <a class="bo-btn small" href="{% url 'backoffice:controls' %}">Change policy</a>
+</div>
+
 <div class="bo-filters">{% for s in statuses %}<a class="{% if s == status %}on{% endif %}" href="?status={{ s }}">{% if s == "PENDING" %}Requests{% if nav_pending_devices %} ({{ nav_pending_devices }}){% endif %}{% else %}{{ s|default:"All"|title }}{% endif %}</a>{% endfor %}</div>
 
-<div class="bo-card bo-scroll"><table class="bo-table">
-    <tr><th>Device</th><th>Requested by</th><th>OS / browser / hardware</th><th>Network</th><th>Status</th><th></th></tr>
+<div class="bo-card bo-scroll"><table class="bo-table bo-table-stack">
+    <thead>
+        <tr><th>Device</th><th>Requested by</th><th>OS / browser / hardware</th><th>Network</th><th>Status</th><th>Actions</th></tr>
+    </thead>
+    <tbody>
     {% for d in page %}
     <tr>
-        <td><strong>{{ d.device_name|default:"—"|truncatechars:30 }}</strong>
+        <td data-label="Device">
+            <strong>{{ d.device_name|default:"—"|truncatechars:30 }}</strong>
             <div><code>{{ d.code }}</code> <span class="bo-muted">{{ d.device_type }}</span></div>
-            {% if d.user %}<div>for <a href="{% url 'backoffice:person_detail' d.user.pk %}">{{ d.user.username }}</a></div>{% endif %}</td>
-        <td>{{ d.request_name|default:"—" }}<div class="bo-muted">{{ d.request_email }}</div>
+            {% if d.user %}<div>for <a href="{% url 'backoffice:person_detail' d.user.pk %}">{{ d.user.username }}</a></div>{% endif %}
+            {% if d.is_helper %}<div style="margin-top:4px;"><span class="pill warn">Helper (time-limited)</span></div>{% endif %}
+            {% if d.slot_info %}<div style="margin-top:4px;"><span class="pill {% if not d.slot_info.allowed %}warn{% else %}muted{% endif %}">{{ d.slot_info.slot_summary }}</span></div>{% endif %}
+        </td>
+        <td data-label="Requested by">
+            <strong>{{ d.req_label|default:"—" }}</strong>
+            {% if d.req_email %}<div class="bo-muted">{{ d.req_email }}</div>{% endif %}
+            {% if d.link_label %}<div><span class="pill muted">{{ d.link_label }}</span></div>{% endif %}
             {% if d.request_note %}<div class="bo-muted">"{{ d.request_note|truncatechars:80 }}"</div>{% endif %}
             {% if d.requested_at %}<div class="bo-muted">{{ d.requested_at|date:"Y-m-d H:i" }}</div>{% endif %}
-            {% if d.install_id %}<div class="bo-muted">via laptop install</div>{% endif %}</td>
-        <td>{{ d.os_name|default:"—" }} {{ d.os_version }}{% if d.device_model %} · {{ d.device_model }}{% endif %}
+            {% if d.install_id %}<div class="bo-muted">via laptop install</div>{% endif %}
+        </td>
+        <td data-label="OS / browser / hardware">
+            {% if not d.eligible %}
+            <span class="pill danger">Device not eligible to use CLOSE Copilot</span>
+            <div class="bo-muted">{{ d.ineligible_reason|default:"Missing OS, browser, or hardware details" }}</div>
+            {% else %}
+            {{ d.os_name|default:"—" }} {{ d.os_version }}{% if d.device_model %} · {{ d.device_model }}{% endif %}
             <div class="bo-muted">{{ d.browser }} {{ d.browser_version }}</div>
-            {% with c=d.device_info.client %}{% if c %}<div class="bo-muted">{{ c.screen }} · {{ c.timezone }}{% if c.gpu %} · {{ c.gpu|truncatechars:30 }}{% endif %}</div>
-            <details class="bo-confirm"><summary class="bo-muted">all details</summary><dl class="bo-kv" style="font-size:12px;">{% for k, v in c.items %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}
-            {% for k, v in d.device_info.server.hints.items %}<dt>hint {{ k }}</dt><dd>{{ v|truncatechars:60 }}</dd>{% endfor %}</dl></details>{% endif %}{% endwith %}</td>
-        <td>{{ d.ip_address|default:"—" }}<div class="bo-muted">{{ d.mac_address }}</div><div class="bo-muted">seen {{ d.last_seen_at|date:"Y-m-d H:i"|default:"—" }}</div></td>
-        <td><span class="pill {% if d.status == 'APPROVED' %}ok{% elif d.status == 'PENDING' %}warn{% else %}danger{% endif %}">{{ d.get_status_display }}</span>
+            {% with c=d.device_info.client h=d.device_info.server.hints %}{% if c %}<div class="bo-muted">{{ c.screen }} · {{ c.timezone }}{% if c.gpu %} · {{ c.gpu|truncatechars:30 }}{% endif %}</div>{% endif %}
+            {% if c or h %}<details class="bo-confirm"><summary class="bo-muted">all details</summary><dl class="bo-kv" style="font-size:12px;">{% if c %}{% for k, v in c.items %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}{% endif %}
+            {% if h %}{% for k, v in h.items %}<dt>hint {{ k }}</dt><dd>{{ v|truncatechars:60 }}</dd>{% endfor %}{% endif %}</dl></details>{% endif %}{% endwith %}
+            {% endif %}
+        </td>
+        <td data-label="Network">{{ d.ip_address|default:"—" }}<div class="bo-muted">{{ d.mac_address }}</div><div class="bo-muted">seen {{ d.last_seen_at|date:"Y-m-d H:i"|default:"—" }}</div></td>
+        <td data-label="Status">
+            <span class="pill {% if d.status == 'APPROVED' %}ok{% elif d.status == 'PENDING' %}warn{% else %}danger{% endif %}">{{ d.get_status_display }}</span>
+            {% if d.status == 'EXPIRED' %}
+            <div style="margin-top:4px;"><span class="pill danger">Expired</span>{% if d.expires_at %} <span class="bo-muted">{{ d.expires_at|date:"Y-m-d H:i" }}</span>{% endif %}</div>
+            {% elif d.expires_at %}
+            <div class="bo-muted">Expires {{ d.expires_at|date:"Y-m-d H:i" }}</div>
+            {% elif d.status == 'APPROVED' %}
+            <div class="bo-muted">Permanent</div>
+            {% endif %}
             {% if d.block_reason %}<div class="bo-muted">{{ d.block_reason|truncatechars:40 }}</div>{% endif %}
-            {% if d.approved_by %}<div class="bo-muted">by {{ d.approved_by.username }}</div>{% endif %}</td>
-        <td style="min-width:220px;">
+            {% if d.approved_by %}<div class="bo-muted">by {{ d.approved_by.username }}</div>{% endif %}
+        </td>
+        <td data-label="Actions">
+            <div class="bo-dev-actions">
             {% if d.status != "APPROVED" %}
-            <form method="post" class="bo-inline" style="margin-bottom:6px;">{% csrf_token %}
-                <input type="hidden" name="device_pk" value="{{ d.pk }}"><input type="hidden" name="action" value="approve_device">
-                <div class="bo-field" style="min-width:140px;"><label>Belongs to</label><select name="user_pk"><option value="">(not linked)</option>
-                    {% for p in people %}<option value="{{ p.pk }}" {% if d.user_id == p.pk %}selected{% endif %}>{{ p.username }}</option>{% endfor %}</select></div>
-                <button class="bo-btn ok small">Approve</button>
-            </form>{% endif %}
+                {% if not d.eligible %}
+                <div class="bo-muted" style="margin-bottom:6px;">Ineligible device — cannot approve</div>
+                {% else %}
+                <form method="post" class="bo-dev-form">{% csrf_token %}
+                    <input type="hidden" name="device_pk" value="{{ d.pk }}"><input type="hidden" name="action" value="approve_device">
+                    <div class="bo-dev-form-row">
+                        <div class="bo-field"><label>Belongs to</label><select name="user_pk"><option value="">(not linked)</option>
+                            {% for p in people %}<option value="{{ p.pk }}" {% if d.user_id == p.pk %}selected{% endif %}>{{ p.username }}</option>{% endfor %}</select></div>
+                        <div class="bo-field"><label>Window</label><select name="duration_hours">
+                            <option value="">Auto ({{ sec_cfg.helper_access_hours }}h for Helpers / Permanent otherwise)</option>
+                            <option value="12">12 hours</option>
+                            <option value="24">24 hours</option>
+                            <option value="72">3 days</option>
+                            <option value="168">7 days</option>
+                            <option value="0">Permanent</option>
+                        </select></div>
+                    </div>
+                    <label class="bo-ctrl-check"><input type="checkbox" name="replace_existing"><span>Replace old device if slot full</span></label>
+                    <div><button class="bo-btn ok small">Approve</button></div>
+                </form>
+                {% endif %}
+            {% endif %}
+            {% if d.status == "APPROVED" or d.status == "EXPIRED" %}
+            <form method="post" class="bo-inline bo-dev-extend">{% csrf_token %}
+                <input type="hidden" name="device_pk" value="{{ d.pk }}"><input type="hidden" name="action" value="extend_device">
+                <select name="duration_hours" aria-label="Access window duration">
+                    <option value="12">+12h</option>
+                    <option value="24">+24h</option>
+                    <option value="168">+7d</option>
+                    <option value="0">Permanent</option>
+                </select>
+                <button class="bo-btn small">Update window</button>
+            </form>
+            {% endif %}
             {% if d.status != "BLOCKED" %}
-            <form method="post" class="bo-inline">{% csrf_token %}
+            <form method="post" class="bo-inline bo-dev-block">{% csrf_token %}
                 <input type="hidden" name="device_pk" value="{{ d.pk }}"><input type="hidden" name="action" value="block_device">
                 <input type="text" name="reason" placeholder="reason" style="max-width:120px; min-height:34px;">
                 <button class="bo-btn danger small">Block</button>
             </form>{% endif %}
+            </div>
         </td>
     </tr>
     {% empty %}<tr><td colspan="6" class="bo-muted">{% if status == "PENDING" %}No device requests waiting.{% else %}No devices.{% endif %}</td></tr>{% endfor %}
+    </tbody>
 </table>
-<div class="bo-pager">{% if page.has_previous %}<a href="?status={{ status }}&page={{ page.previous_page_number }}">Previous</a>{% endif %} Page {{ page.number }} of {{ page.paginator.num_pages }} {% if page.has_next %}<a href="?status={{ status }}&page={{ page.next_page_number }}">Next</a>{% endif %}</div>
+<div class="bo-pager">{% if page.has_previous %}<a href="?status={{ status|urlencode }}&page={{ page.previous_page_number }}">Previous</a>{% endif %} Page {{ page.number }} of {{ page.paginator.num_pages }} {% if page.has_next %}<a href="?status={{ status|urlencode }}&page={{ page.next_page_number }}">Next</a>{% endif %}</div>
 </div>
 
 <div class="bo-card">

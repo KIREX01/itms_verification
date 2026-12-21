@@ -1,76 +1,211 @@
 {% extends "backoffice/base.html" %}
 {% block title %}Kill switches & policy{% endblock %}
 {% block content %}
-<div class="bo-head"><div><h1>Kill switches &amp; policy</h1><p>Changes apply immediately here and reach enrolled installs on their next check-in.</p></div></div>
-
-<div class="bo-card">
-    <h2>Kill switches</h2>
-    {% for s in switches %}
-    <div class="bo-switch">
-        <div><strong>{{ s.label }}</strong> <span class="pill {% if s.danger %}danger{% elif s.value %}ok{% else %}muted{% endif %}">{{ s.value|yesno:"ON,OFF" }}</span>
-            <div class="bo-muted">{{ s.help }}</div></div>
-        <details class="bo-confirm"><summary class="bo-btn small">Turn {{ s.value|yesno:"OFF,ON" }}</summary>
-            <form method="post" class="bo-inline" style="margin-top:8px;">{% csrf_token %}
-                <input type="hidden" name="action" value="switch"><input type="hidden" name="key" value="{{ s.key }}">
-                <input type="hidden" name="value" value="{{ s.value|yesno:'off,on' }}">
-                {% if s.key == "maintenance.enabled" and not s.value %}
-                <div class="bo-field"><label>Title</label><input type="text" name="maintenance_title" value="{{ maintenance.title }}"></div>
-                <div class="bo-field"><label>Message</label><input type="text" name="maintenance_message" value="{{ maintenance.message }}"></div>
-                {% endif %}
-                {% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
-                <button class="bo-btn {% if s.value %}danger{% else %}ok{% endif %}">Confirm</button>
-            </form></details>
+<div class="bo-head">
+    <div>
+        <h1>Kill switches &amp; policy</h1>
+        <p>Changes apply immediately here and reach enrolled installs on their next check-in.</p>
     </div>
-    {% endfor %}
+</div>
+
+<div class="bo-card" id="switches-card">
+    <h2>Kill switches</h2>
+    <p class="bo-muted bo-note">Emergency and operational circuit controls applied immediately across this server and synced installs.</p>
+    <div class="bo-controls-table" role="table" aria-label="Kill switches">
+        <div class="bo-ctrl-head" role="row">
+            <div role="columnheader">Name</div>
+            <div role="columnheader">Description</div>
+            <div role="columnheader">Status</div>
+            <div role="columnheader">Action &amp; Confirmation</div>
+        </div>
+        {% for s in switches %}
+        <div class="bo-ctrl-row{% if s.danger %} is-danger{% endif %}" role="row">
+            <div class="bo-ctrl-cell bo-ctrl-name" role="cell" data-label="Name">
+                <strong>{{ s.label }}</strong>
+                <div class="bo-ctrl-meta"><code>{{ s.key }}</code></div>
+            </div>
+            <div class="bo-ctrl-cell bo-ctrl-desc" role="cell" data-label="Description">
+                {{ s.help }}
+            </div>
+            <div class="bo-ctrl-cell bo-ctrl-status" role="cell" data-label="Status">
+                <span class="pill {% if s.danger %}danger{% elif s.value %}ok{% else %}muted{% endif %}">{{ s.value|yesno:"ON,OFF" }}</span>
+            </div>
+            <div class="bo-ctrl-cell bo-ctrl-action" role="cell" data-label="Action &amp; Confirmation">
+                <details class="bo-confirm">
+                    <summary class="bo-btn small">Turn {{ s.value|yesno:"OFF,ON" }}</summary>
+                    <form method="post" class="bo-ctrl-drawer">{% csrf_token %}
+                        <input type="hidden" name="action" value="switch">
+                        <input type="hidden" name="key" value="{{ s.key }}">
+                        <input type="hidden" name="value" value="{{ s.value|yesno:'off,on' }}">
+                        <p class="bo-ctrl-banner{% if s.value and s.key != 'maintenance.enabled' %} danger{% elif not s.value and s.key == 'maintenance.enabled' %} danger{% endif %}">
+                            Turn <strong>{{ s.label }}</strong> {{ s.value|yesno:"OFF,ON" }}?
+                        </p>
+                        {% if s.key == "maintenance.enabled" and not s.value %}
+                        <div class="bo-field">
+                            <label for="maint-title-{{ forloop.counter }}">Title</label>
+                            <input id="maint-title-{{ forloop.counter }}" type="text" name="maintenance_title" value="{{ maintenance.title }}">
+                        </div>
+                        <div class="bo-field">
+                            <label for="maint-msg-{{ forloop.counter }}">Message</label>
+                            <input id="maint-msg-{{ forloop.counter }}" type="text" name="maintenance_message" value="{{ maintenance.message }}">
+                        </div>
+                        {% endif %}
+                        {% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
+                        <div class="bo-ctrl-submit">
+                            <button type="submit" class="bo-btn {% if s.value %}danger{% else %}ok{% endif %}">Confirm</button>
+                        </div>
+                    </form>
+                </details>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
 </div>
 
 <div class="bo-card" id="features-card">
     <h2>Features</h2>
-    <p class="bo-muted">Turn a feature off without a new release. Some can be set for one bond, for example to try a change at one bond first.
-       Changes reach this server within 30 seconds and laptops on their next check-in.</p>
-    {% for f in features %}
-    <div class="bo-switch">
-        <div><strong>{{ f.label }}</strong> <span class="pill {% if f.value %}ok{% else %}muted{% endif %}">{{ f.value|yesno:"ON,OFF" }}</span>
-            {% for o in f.overrides %}<span class="pill {% if o.value %}ok{% else %}warn{% endif %}" title="Override for {{ o.bond }}">{{ o.bond }}: {{ o.value|yesno:"on,off" }}</span>{% endfor %}
-            <div class="bo-muted">{{ f.help }}</div>
-            <div class="bo-muted" style="font-size:12px;"><code>{{ f.key }}</code> · owner {{ f.owner }} · since {{ f.added }}
-                · checked {{ f.checks_7d|default:0 }}× in 7 days{% if f.last_checked_at %}, last {{ f.last_checked_at|timesince }} ago{% endif %}
-                {% if f.stale %}<span class="pill warn" title="Nothing has checked this flag for 90 days: the code it controls may be gone. Consider removing it.">unused 90 days</span>{% endif %}</div></div>
-        <details class="bo-confirm"><summary class="bo-btn small">Change</summary>
-            <form method="post" class="bo-inline" style="margin-top:8px;">{% csrf_token %}
-                <input type="hidden" name="action" value="feature"><input type="hidden" name="key" value="{{ f.key }}">
-                {% if f.per_bond %}<label>Where <select name="bond"><option value="">Everywhere</option>
-                    {% for b in bond_codes %}<option value="{{ b }}">{{ b }}</option>{% endfor %}</select></label>{% endif %}
-                <label>Set <select name="value"><option value="{{ f.value|yesno:'off,on' }}">{{ f.value|yesno:"Off,On" }}</option>
-                    <option value="{{ f.value|yesno:'on,off' }}">{{ f.value|yesno:"On,Off" }}</option>
-                    {% if f.overrides %}<option value="clear">Remove bond override</option>{% endif %}</select></label>
-                {% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
-                <button class="bo-btn">Confirm</button>
-            </form></details>
+    <p class="bo-muted bo-note">Turn a feature off without a new release. Some can be set for one bond, for example to try a change at one bond first. Changes reach this server within 30 seconds and laptops on their next check-in.</p>
+    <div class="bo-controls-table" role="table" aria-label="Features">
+        <div class="bo-ctrl-head" role="row">
+            <div role="columnheader">Name</div>
+            <div role="columnheader">Description</div>
+            <div role="columnheader">Status</div>
+            <div role="columnheader">Action &amp; Confirmation</div>
+        </div>
+        {% for f in features %}
+        <div class="bo-ctrl-row" role="row">
+            <div class="bo-ctrl-cell bo-ctrl-name" role="cell" data-label="Name">
+                <strong>{{ f.label }}</strong>
+                <div class="bo-ctrl-meta">
+                    <code>{{ f.key }}</code>
+                    <span class="pill muted">{% if f.per_bond %}Per bond{% else %}Global{% endif %}</span>
+                </div>
+            </div>
+            <div class="bo-ctrl-cell bo-ctrl-desc" role="cell" data-label="Description">
+                <div>{{ f.help }}</div>
+                <div class="bo-ctrl-telemetry">
+                    <span>owner {{ f.owner }}</span>
+                    <span>· since {{ f.added }}</span>
+                    <span>· checked {{ f.checks_7d|default:0 }}× in 7 days{% if f.last_checked_at %}, last {{ f.last_checked_at|timesince }} ago{% endif %}</span>
+                    {% if f.stale %}<span class="pill warn" title="Nothing has checked this flag for 90 days: the code it controls may be gone. Consider removing it.">unused 90 days</span>{% endif %}
+                </div>
+            </div>
+            <div class="bo-ctrl-cell bo-ctrl-status" role="cell" data-label="Status">
+                <span class="pill {% if f.value %}ok{% else %}muted{% endif %}">{{ f.value|yesno:"ON,OFF" }}</span>
+                {% for o in f.overrides %}
+                <span class="pill {% if o.value %}ok{% else %}warn{% endif %}" title="Override for {{ o.bond }}">{{ o.bond }}: {{ o.value|yesno:"on,off" }}</span>
+                {% endfor %}
+            </div>
+            <div class="bo-ctrl-cell bo-ctrl-action" role="cell" data-label="Action &amp; Confirmation">
+                <details class="bo-confirm">
+                    <summary class="bo-btn small">Change</summary>
+                    <form method="post" class="bo-ctrl-drawer">{% csrf_token %}
+                        <input type="hidden" name="action" value="feature">
+                        <input type="hidden" name="key" value="{{ f.key }}">
+                        <p class="bo-ctrl-banner">Update <strong>{{ f.label }}</strong></p>
+                        {% if f.per_bond %}
+                        <div class="bo-field">
+                            <label for="feat-bond-{{ forloop.counter }}">Where</label>
+                            <select id="feat-bond-{{ forloop.counter }}" name="bond">
+                                <option value="">Everywhere</option>
+                                {% for b in bond_codes %}<option value="{{ b }}">{{ b }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        {% endif %}
+                        <div class="bo-field">
+                            <label for="feat-val-{{ forloop.counter }}">Set</label>
+                            <select id="feat-val-{{ forloop.counter }}" name="value">
+                                <option value="{{ f.value|yesno:'off,on' }}">{{ f.value|yesno:"Off,On" }}</option>
+                                <option value="{{ f.value|yesno:'on,off' }}">{{ f.value|yesno:"On,Off" }}</option>
+                                {% if f.overrides %}<option value="clear">Remove bond override</option>{% endif %}
+                            </select>
+                        </div>
+                        {% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
+                        <div class="bo-ctrl-submit">
+                            <button type="submit" class="bo-btn primary">Confirm</button>
+                        </div>
+                    </form>
+                </details>
+            </div>
+        </div>
+        {% endfor %}
     </div>
-    {% endfor %}
 </div>
 
-<div class="bo-card">
+<div class="bo-card" id="policy-card">
     <h2>Identity &amp; onboarding policy</h2>
-    {% for p in policy %}
-    <form method="post" class="bo-inline" style="padding:10px 0; border-bottom:1px solid var(--c-line-soft);">{% csrf_token %}
-        <input type="hidden" name="action" value="policy"><input type="hidden" name="key" value="{{ p.key }}">
-        <div class="bo-field" style="min-width:260px;"><label>{{ p.key }}</label>
-            <input type="text" name="value" value="{% if p.is_list %}{{ p.value|join:', ' }}{% else %}{{ p.value }}{% endif %}">
-            <span class="bo-muted" style="font-size:12px;">{{ p.help }}</span></div>
-        {% include "backoffice/_confirm.html" %}<button class="bo-btn">Save</button>
-    </form>
-    {% endfor %}
+    <p class="bo-muted bo-note">Domain, invite expiry, grace period, and offline policy limits enforced across Backoffice and enrolled installs.</p>
+    <div class="bo-controls-table" role="table" aria-label="Identity and onboarding policy">
+        <div class="bo-ctrl-head" role="row">
+            <div role="columnheader">Name</div>
+            <div role="columnheader">Description</div>
+            <div role="columnheader">Status</div>
+            <div role="columnheader">Action &amp; Confirmation</div>
+        </div>
+        {% for p in policy %}
+        <div class="bo-ctrl-row" role="row">
+            <div class="bo-ctrl-cell bo-ctrl-name" role="cell" data-label="Name">
+                <strong>{{ p.label }}</strong>
+                <div class="bo-ctrl-meta"><code>{{ p.key }}</code></div>
+            </div>
+            <div class="bo-ctrl-cell bo-ctrl-desc" role="cell" data-label="Description">
+                {{ p.help }}
+            </div>
+            <div class="bo-ctrl-cell bo-ctrl-status" role="cell" data-label="Status">
+                <span class="bo-ctrl-val-pill">{{ p.formatted_value }}</span>
+            </div>
+            <div class="bo-ctrl-cell bo-ctrl-action" role="cell" data-label="Action &amp; Confirmation">
+                <details class="bo-confirm">
+                    <summary class="bo-btn small">Edit</summary>
+                    <form method="post" class="bo-ctrl-drawer">{% csrf_token %}
+                        <input type="hidden" name="action" value="policy">
+                        <input type="hidden" name="key" value="{{ p.key }}">
+                        <p class="bo-ctrl-banner">Edit <strong>{{ p.label }}</strong></p>
+                        {% if p.is_list %}
+                        <div class="bo-field">
+                            <label for="pol-val-{{ forloop.counter }}">Domains (comma-separated)</label>
+                            <input id="pol-val-{{ forloop.counter }}" type="text" name="value" value="{{ p.raw_value }}" placeholder="{{ p.placeholder|default:'itms-ug.com' }}" required>
+                        </div>
+                        {% else %}
+                        <div class="bo-field">
+                            <label for="pol-val-{{ forloop.counter }}">{{ p.label }}{% if p.min is not None and p.max is not None %} ({{ p.min }}–{{ p.max }}){% endif %}</label>
+                            <div class="bo-input-unit">
+                                <input id="pol-val-{{ forloop.counter }}" type="number" name="value" value="{{ p.raw_value }}"{% if p.min is not None %} min="{{ p.min }}"{% endif %}{% if p.max is not None %} max="{{ p.max }}"{% endif %} step="1" required>
+                                {% if p.unit %}<span class="bo-unit">{{ p.unit }}</span>{% endif %}
+                            </div>
+                        </div>
+                        {% endif %}
+                        {% include "backoffice/_confirm.html" %}
+                        <div class="bo-ctrl-submit">
+                            <button type="submit" class="bo-btn primary">Save</button>
+                        </div>
+                    </form>
+                </details>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
 </div>
 
 <div class="bo-card">
     <h2>Stored policy values</h2>
     <div class="bo-scroll"><table class="bo-table">
-        <tr><th>Key</th><th>Scope</th><th>Value</th><th>Changed by</th><th>When</th></tr>
-        {% for f in flag_rows %}<tr><td>{{ f.key }}</td><td>{{ f.bond_code|default:"global" }}</td><td>{{ f.value }}</td>
-            <td>{{ f.updated_by.username|default:"—" }}</td><td>{{ f.updated_at|date:"Y-m-d H:i" }}</td></tr>
-        {% empty %}<tr><td colspan="5" class="bo-muted">Defaults in use; nothing changed yet.</td></tr>{% endfor %}
+        <thead>
+            <tr><th>Control</th><th>Scope</th><th>Value</th><th>Changed by</th><th>When</th></tr>
+        </thead>
+        <tbody>
+        {% for f in flag_rows %}
+        <tr>
+            <td><strong>{{ f.label }}</strong><div class="bo-ctrl-meta"><code>{{ f.key }}</code></div></td>
+            <td><span class="pill {% if f.bond_code %}warn{% else %}muted{% endif %}">{{ f.bond_code|default:"Global" }}</span></td>
+            <td><code>{{ f.value }}</code></td>
+            <td>{{ f.updated_by.username|default:"—" }}</td>
+            <td>{{ f.updated_at|date:"Y-m-d H:i" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="bo-muted">Defaults in use; nothing changed yet.</td></tr>
+        {% endfor %}
+        </tbody>
     </table></div>
 </div>
 {% endblock %}

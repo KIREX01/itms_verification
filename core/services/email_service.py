@@ -10,11 +10,12 @@ Provides:
 """
 from __future__ import annotations
 
+from html import escape
 import logging
 import os
 import re
 import secrets
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import requests
 from django.conf import settings
@@ -33,6 +34,36 @@ def generate_2fa_code() -> str:
 def _sanitize_log_str(val: str, max_len: int = 100) -> str:
     """Sanitizes strings before logging to prevent CRLF log injection (CWE-117)."""
     return re.sub(r"[\x00-\x1f]", "", str(val or "")).strip()[:max_len]
+
+
+def _esc(val: Any) -> str:
+    """HTML-escape any dynamic text/attribute safely."""
+    return escape(str(val if val is not None else ""), quote=True)
+
+
+def _safe_url(url: str) -> str:
+    """Allow only http(s) URLs or relative paths; neutralize anything else."""
+    raw = str(url or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith("/") or raw.lower().startswith(("http://", "https://")):
+        return _esc(raw)
+    return ""
+
+
+_EMAIL_SIMPLE_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _clean_emails(recipients: Iterable[str]) -> List[str]:
+    clean: List[str] = []
+    seen = set()
+    for em in recipients or ():
+        addr = str(em or "").strip()
+        low = addr.lower()
+        if addr and _EMAIL_SIMPLE_RE.match(addr) and low not in seen:
+            seen.add(low)
+            clean.append(addr)
+    return clean
 
 
 def get_resend_api_key() -> str:
@@ -252,12 +283,13 @@ def send_2fa_verification_code(
     logo_src = logo_url or getattr(settings, "EMAIL_LOGO_URL", "") or DEFAULT_EMAIL_LOGO_URL
 
     quick_verify_html = ""
-    if verify_url:
+    safe_verify_url = _safe_url(verify_url)
+    if safe_verify_url:
         quick_verify_html = f'''
         <table role="presentation" border="0" cellspacing="0" cellpadding="0" width="100%" style="margin:16px 0 12px;">
           <tr>
             <td align="center">
-              <a href="{verify_url}" class="action-btn" target="_blank" rel="noopener noreferrer" style="display:inline-block; background-color:#0f172a; color:#ffffff; font-weight:700; font-size:13px; text-decoration:none; padding:12px 28px; border-radius:6px; letter-spacing:0.4px;">
+              <a href="{safe_verify_url}" class="action-btn" target="_blank" rel="noopener noreferrer" style="display:inline-block; background-color:#0f172a; color:#ffffff; font-weight:700; font-size:13px; text-decoration:none; padding:12px 28px; border-radius:6px; letter-spacing:0.4px;">
                 Verify &amp; Continue &rarr;
               </a>
             </td>
@@ -265,7 +297,9 @@ def send_2fa_verification_code(
         </table>
         '''
 
-    head_html = _render_email_head(f"Copilot Verification Code: {code}")
+    safe_code = _esc(code)
+    safe_user = _esc(username or "Operator")
+    head_html = _render_email_head(f"CLOSE Copilot Verification Code: {safe_code}")
     accent_bar = _render_accent_line(3, "#0f172a")
     footer_html = _render_email_footer("If you did not request this verification, you can safely ignore this email.")
 
@@ -284,12 +318,12 @@ def send_2fa_verification_code(
               <table role="presentation" border="0" cellspacing="0" cellpadding="0" align="center" style="margin:0 auto 10px;">
                 <tr>
                   <td align="center">
-                    <img src="{logo_src}" width="48" height="48" alt="Copilot Logo" style="display:block; width:48px; height:48px; border-radius:8px; object-fit:contain; margin:0 auto;" />
+                    <img src="{_esc(logo_src)}" width="48" height="48" alt="CLOSE Copilot Logo" style="display:block; width:48px; height:48px; border-radius:8px; object-fit:contain; margin:0 auto;" />
                   </td>
                 </tr>
               </table>
               <h1 style="margin:0; font-size:18px; font-weight:800; color:#0f172a; letter-spacing:0.3px;">
-                Copilot Verification Code
+                CLOSE Copilot Verification Code
               </h1>
             </td>
           </tr>
@@ -298,7 +332,7 @@ def send_2fa_verification_code(
           <tr>
             <td style="padding:22px 24px 18px;" class="email-body">
               <p style="margin:0 0 14px; font-size:14px; color:#334155; line-height:1.5;">
-                Hello <strong>{username or 'Operator'}</strong>,
+                Hello <strong>{safe_user}</strong>,
               </p>
               <p style="margin:0 0 18px; font-size:14px; color:#475569; line-height:1.5;">
                 Your 6-digit verification code is:
@@ -309,10 +343,10 @@ def send_2fa_verification_code(
                 <tr>
                   <td align="center" style="padding:20px 14px; background-color:#f8fafc; border:2px solid #0f172a; border-radius:8px;">
                     <div style="font-family:'SFMono-Regular', Consolas, 'Courier New', Courier, monospace; font-size:36px; font-weight:900; letter-spacing:10px; color:#0f172a; user-select:all; -webkit-user-select:all;" class="otp-code-text">
-                      {code}
+                      {safe_code}
                     </div>
                     <div style="margin-top:10px; font-size:11px; color:#64748b; font-weight:600;">
-                      ⏱️ Valid for 10 minutes
+                      Valid for 10 minutes
                     </div>
                   </td>
                 </tr>
@@ -387,11 +421,7 @@ def send_stock_reconciliation_report_email(
         return False, "No recipient emails provided.", []
 
     # Clean & validate recipient emails
-    clean_recipients = []
-    for em in recipient_emails:
-        c = str(em or "").strip()
-        if c and "@" in c and c not in clean_recipients:
-            clean_recipients.append(c)
+    clean_recipients = _clean_emails(recipient_emails)
 
     if not clean_recipients:
         return False, "No valid recipient email addresses found.", []
@@ -454,18 +484,18 @@ def send_stock_reconciliation_report_email(
             except (ValueError, TypeError):
                 badge_bg = "#f1f5f9"
                 badge_color = "#0f172a"
-            tot_cell = f"<span style='background-color:{badge_bg}; color:{badge_color}; padding:2px 8px; border-radius:10px; font-weight:800; font-size:11px; display:inline-block;'>{tot}</span>"
+            tot_cell = f"<span style='background-color:{badge_bg}; color:{badge_color}; padding:2px 8px; border-radius:10px; font-weight:800; font-size:11px; display:inline-block;'>{_esc(tot)}</span>"
         elif is_closing:
-            tot_cell = f"<span style='font-family:monospace; font-size:15px; font-weight:900; color:#0f172a;'>{tot}</span>"
+            tot_cell = f"<span style='font-family:monospace; font-size:15px; font-weight:900; color:#0f172a;'>{_esc(tot)}</span>"
         else:
-            tot_cell = f"<span style='font-family:monospace; font-size:13px; font-weight:{font_weight}; color:{text_color};'>{tot}</span>"
+            tot_cell = f"<span style='font-family:monospace; font-size:13px; font-weight:{font_weight}; color:{text_color};'>{_esc(tot)}</span>"
 
-        pmo_cell = f"<span style='font-family:monospace; font-size:13px; color:#475569;'>{pmo}</span>"
-        psv_cell = f"<span style='font-family:monospace; font-size:13px; color:#0f172a; font-weight:{font_weight};'>{psv}</span>"
+        pmo_cell = f"<span style='font-family:monospace; font-size:13px; color:#475569;'>{_esc(pmo)}</span>"
+        psv_cell = f"<span style='font-family:monospace; font-size:13px; color:#0f172a; font-weight:{font_weight};'>{_esc(psv)}</span>"
 
         table_rows_html.append(f'''
         <tr style="background-color:{row_bg}; {border_style}">
-          <td style="padding:10px 12px; font-weight:{font_weight}; color:{text_color}; font-size:13px;">{metric}</td>
+          <td style="padding:10px 12px; font-weight:{font_weight}; color:{text_color}; font-size:13px;">{_esc(metric)}</td>
           <td style="padding:10px 12px; text-align:right;">{pmo_cell}</td>
           <td style="padding:10px 12px; text-align:right;">{psv_cell}</td>
           <td style="padding:10px 12px; text-align:right;">{tot_cell}</td>
@@ -510,16 +540,16 @@ def send_stock_reconciliation_report_email(
                 Shift Handover Remarks:
               </div>
               <div style="font-size:13px; color:#1e293b; line-height:1.5;">
-                {remarks}
+                {_esc(remarks)}
               </div>
             </td>
           </tr>
         </table>
         '''
 
-    head_html = _render_email_head(f"Copilot Stock Report - {bond_name} - {report_date}")
+    head_html = _render_email_head(f"CLOSE Copilot Stock Report - {_esc(bond_name)} - {_esc(report_date)}")
     accent_bar = _render_accent_line(3, "#0f172a")
-    footer_html = _render_email_footer("Internal Prototype Notification")
+    footer_html = _render_email_footer("Internal Operational Notification")
 
     html_content = f"""{head_html}
 <body bgcolor="#ffffff" style="margin:0; padding:0; background-color:#ffffff; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#0f172a;">
@@ -540,14 +570,14 @@ def send_stock_reconciliation_report_email(
                       Copilot Daily Stock Summary
                     </div>
                     <h1 style="margin:0; font-size:18px; font-weight:800; color:#0f172a; line-height:1.3;">
-                      {bond_name}
+                      {_esc(bond_name)}
                     </h1>
                     <div style="margin-top:2px; font-size:12px; color:#64748b;">
-                      Shift #{suffix} &bull; {report_date}
+                      Shift #{_esc(suffix)} &bull; {_esc(report_date)}
                     </div>
                   </td>
                   <td align="right" valign="middle">
-                    <img src="{logo_src}" width="44" height="44" alt="Copilot Logo" style="display:block; width:44px; height:44px; border-radius:8px; object-fit:contain;" />
+                    <img src="{_esc(logo_src)}" width="44" height="44" alt="CLOSE Copilot Logo" style="display:block; width:44px; height:44px; border-radius:8px; object-fit:contain;" />
                   </td>
                 </tr>
               </table>
@@ -612,7 +642,7 @@ def send_stock_reconciliation_report_email(
 
               <!-- Simple Sign-off -->
               <div style="margin-top:16px; font-size:11px; color:#64748b; text-align:right;">
-                Report generated by <strong>{operator_name}</strong> &bull; Shift #{suffix}
+                Report generated by <strong>{_esc(operator_name)}</strong> &bull; Shift #{_esc(suffix)}
               </div>
 
             </td>
@@ -672,7 +702,7 @@ def send_access_request_admin_alert(
     Sends an alert email to administrator(s) when an operator requests access activation.
     Features clean white styling, metadata summary, activation code, and approve button.
     """
-    clean_admins = [str(e).strip() for e in (admin_emails or []) if e and "@" in str(e)]
+    clean_admins = _clean_emails(admin_emails or [])
     if not clean_admins:
         return False, "No administrator email configured."
 
@@ -703,12 +733,13 @@ def send_access_request_admin_alert(
     logo_src = logo_url or getattr(settings, "EMAIL_LOGO_URL", "") or DEFAULT_EMAIL_LOGO_URL
 
     approve_btn = ""
-    if approve_url:
+    safe_approve_url = _safe_url(approve_url)
+    if safe_approve_url:
         approve_btn = f'''
         <table role="presentation" border="0" cellspacing="0" cellpadding="0" width="100%" style="margin:16px 0 10px;">
           <tr>
             <td align="center">
-              <a href="{approve_url}" class="action-btn" target="_blank" rel="noopener noreferrer" style="display:inline-block; background-color:#16a34a; color:#ffffff; font-weight:700; font-size:13px; text-decoration:none; padding:12px 28px; border-radius:6px; letter-spacing:0.3px;">
+              <a href="{safe_approve_url}" class="action-btn" target="_blank" rel="noopener noreferrer" style="display:inline-block; background-color:#16a34a; color:#ffffff; font-weight:700; font-size:13px; text-decoration:none; padding:12px 28px; border-radius:6px; letter-spacing:0.3px;">
                 Approve Access &rarr;
               </a>
             </td>
@@ -716,7 +747,7 @@ def send_access_request_admin_alert(
         </table>
         '''
 
-    head_html = _render_email_head(f"Copilot: Access Request from {requester_email}")
+    head_html = _render_email_head(f"CLOSE Copilot: Access Request from {_esc(requester_email)}")
     accent_bar = _render_accent_line(3, "#dc2626")
     footer_html = _render_email_footer("Internal Administrator Alert")
 
@@ -735,7 +766,7 @@ def send_access_request_admin_alert(
               <table role="presentation" border="0" cellspacing="0" cellpadding="0" align="center" style="margin:0 auto 10px;">
                 <tr>
                   <td align="center">
-                    <img src="{logo_src}" width="48" height="48" alt="Copilot Logo" style="display:block; width:48px; height:48px; border-radius:8px; object-fit:contain; margin:0 auto;" />
+                    <img src="{_esc(logo_src)}" width="48" height="48" alt="CLOSE Copilot Logo" style="display:block; width:48px; height:48px; border-radius:8px; object-fit:contain; margin:0 auto;" />
                   </td>
                 </tr>
               </table>
@@ -749,30 +780,30 @@ def send_access_request_admin_alert(
           <tr>
             <td style="padding:20px 22px 18px;">
               <p style="margin:0 0 14px; font-size:14px; color:#334155; line-height:1.5;">
-                An access activation request was submitted for <strong>Copilot</strong>:
+                An access activation request was submitted for <strong>CLOSE Copilot</strong>:
               </p>
 
               <!-- Metadata Table Card -->
               <table role="presentation" border="0" cellspacing="0" cellpadding="0" width="100%" style="background-color:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; margin-bottom:16px; overflow:hidden;">
                 <tr>
                   <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0; font-size:12px; color:#64748b; width:35%;">Requester:</td>
-                  <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0; font-size:12px; font-weight:700; color:#0f172a;">{requester_email}</td>
+                  <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0; font-size:12px; font-weight:700; color:#0f172a;">{_esc(requester_email)}</td>
                 </tr>
                 <tr>
                   <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0; font-size:12px; color:#64748b;">Name:</td>
-                  <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0; font-size:12px; font-weight:600; color:#334155;">{requester_name or '—'}</td>
+                  <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0; font-size:12px; font-weight:600; color:#334155;">{_esc(requester_name or '—')}</td>
                 </tr>
                 <tr>
                   <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0; font-size:12px; color:#64748b;">Device:</td>
-                  <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0; font-size:12px; font-family:'SFMono-Regular',Consolas,monospace; color:#0284c7;">{device_name or 'Unknown'}</td>
+                  <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0; font-size:12px; font-family:'SFMono-Regular',Consolas,monospace; color:#0284c7;">{_esc(device_name or 'Unknown')}</td>
                 </tr>
                 <tr>
                   <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0; font-size:12px; color:#64748b;">IP Address:</td>
-                  <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0; font-size:12px; font-family:'SFMono-Regular',Consolas,monospace; color:#0f172a;">{client_ip or '—'}</td>
+                  <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0; font-size:12px; font-family:'SFMono-Regular',Consolas,monospace; color:#0f172a;">{_esc(client_ip or '—')}</td>
                 </tr>
                 <tr>
                   <td style="padding:8px 12px; font-size:12px; color:#64748b;">Hardware / MAC:</td>
-                  <td style="padding:8px 12px; font-size:12px; font-family:'SFMono-Regular',Consolas,monospace; color:#64748b;">{mac_address or '—'}</td>
+                  <td style="padding:8px 12px; font-size:12px; font-family:'SFMono-Regular',Consolas,monospace; color:#64748b;">{_esc(mac_address or '—')}</td>
                 </tr>
               </table>
 
@@ -784,7 +815,7 @@ def send_access_request_admin_alert(
                       Activation Code
                     </div>
                     <div style="font-family:'SFMono-Regular', Consolas, 'Courier New', Courier, monospace; font-size:30px; font-weight:900; letter-spacing:8px; color:#0f172a;">
-                      {activation_code}
+                      {_esc(activation_code)}
                     </div>
                   </td>
                 </tr>
@@ -836,19 +867,21 @@ def send_access_activated_email(
 
     api_key = get_resend_api_key()
     from_email = get_resend_from_email()
-    target_url = login_url or "https://close.kirex.online/signup/"
-    heading = "Copilot Access Invitation" if is_invitation else "Copilot Access Granted"
+    base_central = (getattr(settings, "CLOSE_CENTRAL_URL", "") or "https://close.kirex.online").rstrip("/")
+    target_url = login_url or f"{base_central}/signup/"
+    safe_target_url = _safe_url(target_url) or f"{base_central}/signup/"
+    heading = "CLOSE Copilot Access Invitation" if is_invitation else "CLOSE Copilot Access Granted"
     logo_src = logo_url or getattr(settings, "EMAIL_LOGO_URL", "") or DEFAULT_EMAIL_LOGO_URL
 
     exp_line_txt = f"Valid Until:     {expires_at_display}\n" if expires_at_display else ""
     text_content = (
-        f"COPILOT - ACCESS GRANTED\n\n"
+        f"CLOSE COPILOT - ACCESS GRANTED\n\n"
         f"Hello {username},\n\n"
-        f"Your email ({to_email}) has been granted access to Copilot.\n"
+        f"Your email ({to_email}) has been granted access to CLOSE Copilot.\n"
         f"Activation Code: {activation_code}\n"
         f"{exp_line_txt}"
         f"Portal URL:      {target_url}\n\n"
-        f"Copilot Automated Transmission\n"
+        f"CLOSE Copilot Automated Transmission\n"
     )
 
     if not api_key:
@@ -864,7 +897,7 @@ def send_access_activated_email(
     if expires_at_display:
         exp_line_html = f'''
         <div style="display:inline-block; margin-top:8px; font-size:11px; color:#b45309; font-weight:700;">
-          ⏳ Valid Until: {expires_at_display}
+          Valid Until: {_esc(expires_at_display)}
         </div>
         '''
 
@@ -887,12 +920,12 @@ def send_access_activated_email(
               <table role="presentation" border="0" cellspacing="0" cellpadding="0" align="center" style="margin:0 auto 10px;">
                 <tr>
                   <td align="center">
-                    <img src="{logo_src}" width="48" height="48" alt="Copilot Logo" style="display:block; width:48px; height:48px; border-radius:8px; object-fit:contain; margin:0 auto;" />
+                    <img src="{_esc(logo_src)}" width="48" height="48" alt="CLOSE Copilot Logo" style="display:block; width:48px; height:48px; border-radius:8px; object-fit:contain; margin:0 auto;" />
                   </td>
                 </tr>
               </table>
               <h1 style="margin:0; font-size:18px; font-weight:800; color:#0f172a;">
-                {heading}
+                {_esc(heading)}
               </h1>
             </td>
           </tr>
@@ -901,10 +934,10 @@ def send_access_activated_email(
           <tr>
             <td style="padding:20px 22px 18px;">
               <p style="margin:0 0 12px; font-size:14px; color:#334155; line-height:1.5;">
-                Hello <strong>{username}</strong>,
+                Hello <strong>{_esc(username)}</strong>,
               </p>
               <p style="margin:0 0 16px; font-size:14px; color:#475569; line-height:1.5;">
-                Your email (<strong>{to_email}</strong>) has been authorized for access to <strong>Copilot</strong>.
+                Your email (<strong>{_esc(to_email)}</strong>) has been authorized for access to <strong>CLOSE Copilot</strong>.
               </p>
 
               <!-- Activation Code Display Card -->
@@ -915,7 +948,7 @@ def send_access_activated_email(
                       6-Digit Activation Code
                     </div>
                     <div style="font-family:'SFMono-Regular', Consolas, 'Courier New', Courier, monospace; font-size:32px; font-weight:900; letter-spacing:8px; color:#0f172a;">
-                      {activation_code}
+                      {_esc(activation_code)}
                     </div>
                     {exp_line_html}
                   </td>
@@ -926,8 +959,8 @@ def send_access_activated_email(
               <table role="presentation" border="0" cellspacing="0" cellpadding="0" width="100%" style="margin:16px 0 12px;">
                 <tr>
                   <td align="center">
-                    <a href="{target_url}" class="action-btn" target="_blank" rel="noopener noreferrer" style="display:inline-block; background-color:#0f172a; color:#ffffff; font-weight:700; font-size:13px; text-decoration:none; padding:12px 28px; border-radius:6px; letter-spacing:0.4px;">
-                      Open Copilot &rarr;
+                    <a href="{safe_target_url}" class="action-btn" target="_blank" rel="noopener noreferrer" style="display:inline-block; background-color:#0f172a; color:#ffffff; font-weight:700; font-size:13px; text-decoration:none; padding:12px 28px; border-radius:6px; letter-spacing:0.4px;">
+                      Open CLOSE Copilot &rarr;
                     </a>
                   </td>
                 </tr>
@@ -1034,4 +1067,71 @@ def send_new_signup_alert(to_email: str, user) -> Tuple[bool, str]:
     text = f"{name} ({user.email}) created a CLOSE Copilot account. Assign a role: {url}\n"
     return _simple_email(to_email, f"New sign-up: {name}", "New sign-up", lines, text,
                          button_url=url, button_label="Assign role")
+
+
+def send_test_email(to_email: str, actor_name: str = "Administrator") -> Tuple[bool, str]:
+    """Send a diagnostic email from Backoffice -> Services to confirm Resend delivery."""
+    clean = _clean_emails([to_email])
+    if not clean:
+        return False, "Enter a valid recipient email address."
+    if not get_resend_api_key():
+        return False, "RESEND_API_KEY is not configured; dev console fallback active (no live email sent)."
+    target = clean[0]
+    now_str = timezone.now().strftime("%Y-%m-%d %H:%M UTC")
+    lines = (
+        f'<p style="font-size:14px; line-height:1.5; margin:0 0 10px;">Hi {_esc(actor_name)},</p>'
+        f'<p style="font-size:14px; line-height:1.5; margin:0;">This is a live test email from '
+        f'<strong>CLOSE Copilot</strong> sent at {_esc(now_str)}.</p>'
+    )
+    text = f"CLOSE Copilot email delivery test triggered by {actor_name} at {now_str}.\n"
+    return _simple_email(target, "CLOSE Copilot: Test email", "Email delivery test", lines, text, kind="test_email")
+
+
+def retry_failed_outbox(limit: int = 50) -> Dict[str, int]:
+    """Re-queue failed EmailOutbox messages and flush the queue immediately."""
+    from core.models import EmailOutbox
+
+    now = timezone.now()
+    requeued = EmailOutbox.objects.filter(status=EmailOutbox.Status.FAILED).update(
+        status=EmailOutbox.Status.PENDING, attempts=0, next_attempt_at=now, last_error=""
+    )
+    res = flush_email_outbox(limit=limit)
+    return {"requeued": requeued, **res}
+
+
+def email_health_summary(limit: int = 20) -> Dict[str, Any]:
+    """Current email configuration, Resend circuit state, and recent EmailOutbox activity."""
+    from datetime import timedelta
+    from core.models import EmailOutbox
+    from core.services import circuit_breaker
+
+    now = timezone.now()
+    since = now - timedelta(days=1)
+    rows = []
+    for row in EmailOutbox.objects.order_by("-created_at")[:limit]:
+        p = row.payload if isinstance(row.payload, dict) else {}
+        to_val = p.get("to") or []
+        to_str = ", ".join(str(x) for x in to_val) if isinstance(to_val, list) else str(to_val)
+        rows.append({
+            "id": row.pk,
+            "kind": row.kind or "notice",
+            "status": row.status,
+            "status_label": row.get_status_display(),
+            "attempts": row.attempts,
+            "to": to_str,
+            "subject": str(p.get("subject") or ""),
+            "last_error": row.last_error,
+            "created_at": row.created_at,
+            "next_attempt_at": row.next_attempt_at,
+            "sent_at": row.sent_at,
+        })
+    return {
+        "configured": bool(get_resend_api_key()),
+        "from_email": get_resend_from_email(),
+        "breaker": circuit_breaker.get("email").status(),
+        "pending": EmailOutbox.objects.filter(status=EmailOutbox.Status.PENDING).count(),
+        "failed": EmailOutbox.objects.filter(status=EmailOutbox.Status.FAILED).count(),
+        "sent_24h": EmailOutbox.objects.filter(status=EmailOutbox.Status.SENT, sent_at__gte=since).count(),
+        "recent": rows,
+    }
 

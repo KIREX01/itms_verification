@@ -116,3 +116,28 @@ class PhotoVisibilityTests(TestCase):
         data = resp.json()["data"]
         self.assertEqual([i["batch_id"] for i in data["images"]], ["BATCH-PH-AGM"])
         self.assertEqual(data["facilities"], ["AGM"])
+
+    def test_operator_cannot_see_other_itms_accounts_even_within_same_bond(self):
+        from governance.capabilities import Role
+        from governance.models import BondMembership, CompanyEmailLink
+        from core.models import OperatorITMSSession
+
+        other_b = IngestionBatch.objects.create(
+            batch_id="BATCH-PH-AGM-OTHER", facility_code="AGM", account_email="other.tl@itms-ug.com"
+        )
+        EvidenceImage.objects.create(
+            batch=other_b, file_hash="f" * 64, original_source_path="other.jpg",
+            vault_file="v/other.jpg", orientation=EvidenceImage.Orientation.FRONT,
+        )
+        user = User.objects.create_user("tl_ph2", "tl.ph2@gmail.com", "pw-Strong-123")
+        BondMembership.objects.create(user=user, bond_code="AGM", role=Role.TEAM_LEADER)
+        CompanyEmailLink.objects.create(user=user, email="tl.ph2@itms-ug.com", status="VERIFIED")
+        OperatorITMSSession.objects.create(user=user, itms_email="e.akena@itms-ug.com", active_bond_code="AGM")
+        c = Client()
+        c.force_login(user)
+        resp = c.get("/api/images/")
+        self.assertEqual(resp.status_code, 200)
+        batch_ids = [i["batch_id"] for i in resp.json()["data"]["images"]]
+        self.assertIn("BATCH-PH-AGM", batch_ids)
+        self.assertNotIn("BATCH-PH-AGM-OTHER", batch_ids)
+        self.assertNotIn("BATCH-PH-EAGLE", batch_ids)

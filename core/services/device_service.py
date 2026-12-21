@@ -40,20 +40,32 @@ MOBILE_UA_PREFIX_PATTERN = re.compile(
 )
 
 
+MOBILE_TABLET_UA_PATTERN = re.compile(
+    r"ipad|tablet|playbook|silk|kindle|sm-t\d+|nexus (?:7|9|10)|android(?!.*(?:tv|smarttv))",
+    re.I,
+)
+
+
 def is_mobile_device(request: Optional[HttpRequest]) -> bool:
     """
-    Detects if the incoming HTTP request is originating from a mobile smartphone.
-    Inspects User-Agent string headers.
+    Detects if the incoming HTTP request originates from a smartphone or tablet.
+    Inspects Client Hints (`Sec-CH-UA-Mobile`) and User-Agent headers.
     """
     if not request:
         return False
+
+    try:
+        if request.headers.get("Sec-CH-UA-Mobile", "").strip().strip('"') == "?1":
+            return True
+    except Exception:
+        pass
 
     user_agent = request.META.get("HTTP_USER_AGENT", "")
     if not user_agent:
         return False
 
     # Check primary regex pattern
-    if MOBILE_UA_PATTERN.search(user_agent):
+    if MOBILE_UA_PATTERN.search(user_agent) or MOBILE_TABLET_UA_PATTERN.search(user_agent):
         return True
 
     # Check short prefix pattern (first 4 characters of User-Agent)

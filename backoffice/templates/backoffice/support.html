@@ -1,0 +1,133 @@
+{% extends "backoffice/base.html" %}
+{% load close_ui %}
+{% block title %}Support &amp; view as user{% endblock %}
+{% block content %}
+<div class="bo-head">
+    <div>
+        <h1>Support &amp; view as user</h1>
+        <p>Troubleshoot without asking for passwords: open an operator's screen, run vision OCR on unread photos, sync ITMS, or retry failed installs.</p>
+    </div>
+</div>
+
+<div class="bo-card">
+    <h2>Fleet unread photos &amp; vision</h2>
+    <p class="bo-muted bo-note">Run vision OCR across queued, processing, or failed photos fleet-wide without signing in as an operator.</p>
+    <div class="bo-support-vision-bar">
+        <div class="bo-chips">
+            <span class="pill {% if fleet_unread_count %}danger{% else %}ok{% endif %}">{{ fleet_unread_count }} unread/failed</span>
+            <span class="pill {% if fleet_needs_review_count %}warn{% else %}muted{% endif %}">{{ fleet_needs_review_count }} need review</span>
+        </div>
+        <details class="bo-confirm">
+            <summary class="bo-btn {% if fleet_unread_count %}primary{% endif %} small">{% icon "match" %}Run vision pipeline</summary>
+            <form method="post" class="bo-ctrl-drawer">{% csrf_token %}
+                <input type="hidden" name="action" value="run_vision">
+                <label class="bo-ctrl-check"><input type="checkbox" name="include_needs_review"><span>Also retry 'Needs review' photos</span></label>
+                {% include "backoffice/_confirm.html" %}
+                <div class="bo-ctrl-submit">
+                    <button type="submit" class="bo-btn primary small">Run vision pipeline</button>
+                </div>
+            </form>
+        </details>
+    </div>
+</div>
+
+<div class="bo-card">
+    <form method="get" class="bo-inline">
+        <div class="bo-field">
+            <label for="sup-hub-q">Search</label>
+            <input id="sup-hub-q" type="search" name="q" value="{{ q }}" placeholder="name, username or email">
+        </div>
+        <div class="bo-field">
+            <label for="sup-hub-bond">Bond</label>
+            <select id="sup-hub-bond" name="bond">
+                <option value="">Any</option>
+                {% for code, name in bonds %}<option value="{{ code }}" {% if code == bond %}selected{% endif %}>{{ name }} ({{ code }})</option>{% endfor %}
+            </select>
+        </div>
+        <label class="bo-ctrl-check"><input type="checkbox" name="issues" value="1" {% if issues_only %}checked{% endif %}><span>Needs attention only</span></label>
+        <button type="submit" class="bo-btn">Filter</button>
+        {% if q or bond or issues_only %}<a class="bo-btn" href="{% url 'backoffice:support_hub' %}">Clear</a>{% endif %}
+    </form>
+</div>
+
+<div class="bo-card bo-scroll">
+    <table class="bo-table bo-table-stack">
+        <thead>
+            <tr>
+                <th>Person</th>
+                <th>Roles &amp; bonds</th>
+                <th>Photos &amp; installs</th>
+                <th class="bo-support-actions-cell">Support actions</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for r in page %}
+        <tr>
+            <td data-label="Person">
+                <a href="{% url 'backoffice:person_detail' r.user.pk %}#support"><strong>{{ r.user.get_full_name|default:r.user.username }}</strong></a>
+                <div class="bo-muted">{{ r.user.username }}{% if r.user.email %} · {{ r.user.email }}{% endif %}</div>
+            </td>
+            <td data-label="Roles &amp; bonds">
+                {% for m in r.roles %}<span class="pill">{{ m.get_role_display }} @ {{ m.bond_code }}</span>{% empty %}<span class="bo-muted">No active roles</span>{% endfor %}
+                {% if r.itms_email %}<div class="bo-muted">ITMS: {{ r.itms_email }}</div>{% endif %}
+            </td>
+            <td data-label="Photos &amp; installs">
+                <div class="bo-chips">
+                    <span class="pill {% if r.unread_photos %}danger{% else %}muted{% endif %}">{{ r.unread_photos }} unread photo{{ r.unread_photos|pluralize }}</span>
+                    <span class="pill {% if r.stuck_pairs %}danger{% else %}muted{% endif %}">{{ r.stuck_pairs }} stuck install{{ r.stuck_pairs|pluralize }}</span>
+                    {% if r.itms_ok %}<span class="pill ok">ITMS ok</span>{% elif r.itms_has_session %}<span class="pill danger">ITMS expired</span>{% else %}<span class="pill muted">No ITMS</span>{% endif %}
+                </div>
+            </td>
+            <td data-label="Support actions" class="bo-support-actions-cell">
+                <div class="bo-support-actions">
+                    <a class="bo-btn small" href="{% url 'backoffice:person_detail' r.user.pk %}#support">Diagnostics</a>
+                    <details class="bo-confirm bo-support-open">
+                        <summary class="bo-btn small primary">{% icon "eye" %}Open their screen</summary>
+                        <form method="post" action="{% url 'backoffice:support_start' r.user.pk %}" class="bo-ctrl-drawer bo-support-drawer">{% csrf_token %}
+                            <div class="bo-sup-start-fields">
+                                <div class="bo-field">
+                                    <label for="sup-mode-{{ r.user.pk }}">What you can do</label>
+                                    <select name="mode" id="sup-mode-{{ r.user.pk }}">
+                                        <option value="read_only" selected>Look only (read-only, safe)</option>
+                                        <option value="assist">Assist and fix (every change is recorded)</option>
+                                    </select>
+                                </div>
+                                {% if r.bonds|length > 1 %}
+                                <div class="bo-field">
+                                    <label for="sup-bond-{{ r.user.pk }}">Bond</label>
+                                    <select name="bond_code" id="sup-bond-{{ r.user.pk }}">
+                                        {% for b in r.bonds %}<option value="{{ b }}">{{ b }}</option>{% endfor %}
+                                    </select>
+                                </div>
+                                {% elif r.bonds %}<input type="hidden" name="bond_code" value="{{ r.bonds.0 }}">{% endif %}
+                            </div>
+                            {% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
+                            <div class="bo-ctrl-submit">
+                                <button type="submit" class="bo-btn primary small">{% icon "eye" %}Start support session</button>
+                            </div>
+                        </form>
+                    </details>
+                </div>
+            </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" class="bo-muted">No operators match.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% if page.paginator.num_pages > 1 %}
+    <div class="bo-pager">
+        {% if page.has_previous %}<a href="?q={{ q|urlencode }}&amp;bond={{ bond|urlencode }}{% if issues_only %}&amp;issues=1{% endif %}&amp;page={{ page.previous_page_number }}">← Previous</a>{% endif %}
+        Page {{ page.number }} of {{ page.paginator.num_pages }}
+        {% if page.has_next %}<a href="?q={{ q|urlencode }}&amp;bond={{ bond|urlencode }}{% if issues_only %}&amp;issues=1{% endif %}&amp;page={{ page.next_page_number }}">Next →</a>{% endif %}
+    </div>
+    {% endif %}
+</div>
+
+<script>
+document.querySelectorAll(".bo-support-drawer input[name='reason']").forEach(function (inp) {
+    inp.minLength = 5;
+    inp.placeholder = "For example: call from team leader, UMA301AA failed to send";
+});
+</script>
+{% endblock %}

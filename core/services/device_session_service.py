@@ -29,7 +29,12 @@ class MobileDeviceSessionManager:
 
     def get_max_allowed(self) -> int:
         """Returns maximum allowed concurrent mobile companion devices."""
-        return getattr(settings, "MAX_MOBILE_COMPANION_DEVICES", 2)
+        try:
+            from core.services import config_service
+            val = int(config_service.get_setting("mobile.max_devices", getattr(settings, "MAX_MOBILE_COMPANION_DEVICES", 2)) or 2)
+            return max(1, min(20, val))
+        except Exception:
+            return getattr(settings, "MAX_MOBILE_COMPANION_DEVICES", 2)
 
     def _prune_expired_sessions(self, now: float) -> None:
         """Evicts sessions that have stopped heartbeating."""

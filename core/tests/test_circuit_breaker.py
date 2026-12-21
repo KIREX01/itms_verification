@@ -139,7 +139,7 @@ class BackofficeConnectionsTests(TestCase):
                                               "minutes": "10", "reason": "ITMS maintenance",
                                               "confirm_password": "Owner-pass-1"})
         self.assertEqual(cb.get("itms").status()["state"], "FORCED_OPEN")
-        self.assertContains(self.c.get("/backoffice/services/"), "held by administrator")
+        self.assertContains(self.c.get("/backoffice/services/"), "Held by administrator")
         self.c.post("/backoffice/services/", {"kind": "breaker", "name": "itms", "action": "reset"})
         self.assertEqual(cb.get("itms").status()["state"], "CLOSED")
         self.assertEqual(AdminAuditLog.objects.filter(action="service.breaker").count(), 2)

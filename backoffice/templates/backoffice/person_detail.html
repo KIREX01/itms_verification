@@ -23,12 +23,63 @@
 {% for w in warnings %}<div class="bo-msg warning">{% icon "alert" %}<span>{{ w }}</span></div>{% endfor %}
 
 <nav class="bo-tabs-inline" role="tablist" aria-label="Sections">
+    <a href="#profile" role="tab" data-tab="profile">Profile</a>
     <a href="#access" role="tab" data-tab="access">Access</a>
-    {% with c=support_triage.counts %}<a href="#support" role="tab" data-tab="support">Support{% if c.failed or c.outbox or c.conflict or support_triage.itms.tone == 'danger' %} <span class="bo-dot-bad" aria-label="needs attention"></span>{% endif %}</a>{% endwith %}
+    {% with c=support_triage.counts %}<a href="#support" role="tab" data-tab="support">Support{% if c.failed or c.outbox or c.conflict or c.unread_photos or support_triage.itms.tone == 'danger' %} <span class="bo-dot-bad" aria-label="needs attention"></span>{% endif %}</a>{% endwith %}
     <a href="#signins" role="tab" data-tab="signins">Sign-ins and devices{% if signin_locked %} <span class="bo-dot-bad" aria-label="locked"></span>{% endif %}</a>
     {% if not person.is_superuser or person.pk != request.user.pk %}<a href="#account" role="tab" data-tab="account">Account</a>{% endif %}
     <a href="#history" role="tab" data-tab="history">History</a>
 </nav>
+
+{# ---------------- Profile ---------------- #}
+<section class="bo-tabpanel" id="profile" role="tabpanel">
+    <div class="bo-two">
+        <div class="bo-card">
+            <h2>Identity &amp; profile details</h2>
+            <dl class="bo-kv">
+                <dt>Username</dt><dd>{{ person.username }}</dd>
+                <dt>Full name</dt><dd>{{ person.get_full_name|default:"—" }}</dd>
+                <dt>Login email</dt><dd>{{ person.email|default:"—" }}</dd>
+                <dt>Active bond</dt><dd>{% if person_profile and person_profile.active_facility %}<span class="pill">{{ person_profile.active_facility }}</span>{% else %}<span class="bo-muted">—</span>{% endif %}</dd>
+                <dt>Phone</dt><dd>{{ origin_request.phone|default:"—" }}</dd>
+                <dt>Account standing</dt><dd><span class="pill {% if state.status == 'ACTIVE' %}ok{% elif state.status == 'SUSPENDED' %}warn{% else %}danger{% endif %}">{{ state.get_status_display }}</span> <span class="bo-muted">{{ person.is_active|yesno:"Login enabled,Login disabled" }}</span>{% if is_helper %} <span class="pill warn">Helper (time-limited)</span>{% endif %}</dd>
+                {% if state.access_expires_at %}<dt>Access window</dt><dd><span class="pill warn">Expires {{ state.access_expires_at|date:"Y-m-d H:i" }}</span></dd>{% endif %}
+                {% if device_slot_summary %}<dt>Device slots</dt><dd><span class="pill {% if not device_slot_summary.allowed %}warn{% else %}muted{% endif %}">{{ device_slot_summary.slot_summary }}</span></dd>{% endif %}
+                <dt>Joined</dt><dd>{{ person.date_joined|date:"j M Y, H:i" }}</dd>
+                <dt>Last sign-in</dt><dd>{{ person.last_login|date:"j M Y, H:i"|default:"Never" }}</dd>
+                {% if origin_request %}
+                <dt>Access request</dt><dd><a href="{% url 'backoffice:access_detail' origin_request.pk %}">Request #{{ origin_request.pk }} ({{ origin_request.get_status_display }})</a></dd>
+                {% endif %}
+            </dl>
+        </div>
+
+        <div class="bo-card">
+            <h2>Edit profile</h2>
+            {% if state.status == 'BURNED' %}
+            <p class="bo-muted">Burned accounts cannot be edited.</p>
+            {% else %}
+            <form method="post" class="bo-profile-form">{% csrf_token %}
+                <input type="hidden" name="action" value="update_profile">
+                <div class="bo-profile-grid">
+                    <div class="bo-field"><label for="prof-first-name">First name</label><input id="prof-first-name" type="text" name="first_name" value="{{ person.first_name }}" maxlength="150"></div>
+                    <div class="bo-field"><label for="prof-last-name">Last name</label><input id="prof-last-name" type="text" name="last_name" value="{{ person.last_name }}" maxlength="150"></div>
+                    <div class="bo-field"><label for="prof-email">Login email</label><input id="prof-email" type="email" name="email" value="{{ person.email }}" placeholder="name@example.com"></div>
+                    <div class="bo-field"><label for="prof-facility">Active bond</label>
+                        <select id="prof-facility" name="active_facility">
+                            <option value="">Keep current{% if person_profile and person_profile.active_facility %} ({{ person_profile.active_facility }}){% endif %}</option>
+                            {% for code, name in bonds %}<option value="{{ code }}" {% if person_profile and person_profile.active_facility == code %}selected{% endif %}>{{ name }} ({{ code }})</option>{% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="bo-inline bo-form-foot">
+                    {% include "backoffice/_confirm.html" %}
+                    <button type="submit" class="bo-btn primary">Save profile</button>
+                </div>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+</section>
 
 {# ---------------- Access ---------------- #}
 <section class="bo-tabpanel" id="access" role="tabpanel">
@@ -98,6 +149,73 @@
                 {% include "backoffice/_confirm.html" %}<button class="bo-btn danger small">Revoke</button></form></details>
         {% endif %}{% endif %}
     </div>
+
+    <div class="bo-card">
+        <div class="bo-card-head">
+            <h2>Django Groups &amp; Permissions</h2>
+            <form method="post">{% csrf_token %}
+                <input type="hidden" name="action" value="sync_groups">
+                <button type="submit" class="bo-btn small">{% icon "refresh" %}Sync Django groups</button>
+            </form>
+        </div>
+        <p class="bo-muted bo-note">Managed Django groups update automatically from bond roles and account standing.</p>
+        <div class="bo-chips" style="margin-bottom:14px;">
+            {% for g in django_groups.managed_groups %}
+            <span class="pill">{{ g.name }} <span class="bo-muted">({{ g.caps|length }} perm{{ g.caps|length|pluralize }})</span></span>
+            {% empty %}
+            <span class="bo-muted">No managed Django groups assigned yet.</span>
+            {% endfor %}
+        </div>
+
+        {% if custom_groups and state.status != 'BURNED' %}
+        <div class="bo-subcard" style="margin-bottom:16px;">
+            <h3>Extra custom Django groups</h3>
+            <form method="post">{% csrf_token %}
+                <input type="hidden" name="action" value="set_custom_groups">
+                <div class="bo-group-checks">
+                    {% for g in custom_groups %}
+                    <label class="bo-ctrl-check">
+                        <input type="checkbox" name="custom_groups" value="{{ g.pk }}" {% if g.pk in person_custom_ids %}checked{% endif %}>
+                        <span>{{ g.name }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+                <div class="bo-inline bo-form-foot">
+                    {% include "backoffice/_confirm.html" %}
+                    <button type="submit" class="bo-btn small">Save extra groups</button>
+                </div>
+            </form>
+        </div>
+        {% endif %}
+
+        <h3 class="bo-sup-h">Resolved Django capability permissions</h3>
+        <div class="bo-scroll">
+            <table class="bo-table bo-table-stack">
+                <thead>
+                    <tr><th>Permission</th><th>Codename</th><th>Source</th></tr>
+                </thead>
+                <tbody>
+                    {% for p in django_groups.permissions %}
+                    <tr>
+                        <td data-label="Permission">{{ p.label }}</td>
+                        <td data-label="Codename"><code>{{ p.codename }}</code></td>
+                        <td data-label="Source"><span class="pill muted">{{ p.source }}</span></td>
+                    </tr>
+                    {% endfor %}
+                    {% for p in django_groups.direct_permissions %}
+                    <tr>
+                        <td data-label="Permission">{{ p.label }}</td>
+                        <td data-label="Codename"><code>{{ p.codename }}</code></td>
+                        <td data-label="Source"><span class="pill warn">{{ p.source }}</span></td>
+                    </tr>
+                    {% endfor %}
+                    {% if not django_groups.permissions and not django_groups.direct_permissions %}
+                    <tr><td colspan="3" class="bo-muted">No Django capability permissions resolved yet.</td></tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
 </section>
 
 {# ---------------- Support (triage, remote repair, support session) ---------------- #}
@@ -129,6 +247,7 @@
                 <li class="{% if t.counts.failed %}bad{% endif %}"><span class="n">{{ t.counts.failed }}</span><span class="l">Send failed</span></li>
                 <li class="{% if t.counts.outbox %}bad{% endif %}"><span class="n">{{ t.counts.outbox }}</span><span class="l">Waiting to send</span></li>
                 <li class="{% if t.counts.conflict %}bad{% endif %}"><span class="n">{{ t.counts.conflict }}</span><span class="l">Conflicts</span></li>
+                <li class="{% if t.counts.unread_photos %}bad{% endif %}"><span class="n">{{ t.counts.unread_photos|default:0 }}</span><span class="l">Unread photos</span></li>
                 <li><span class="n">{{ t.counts.incomplete }}</span><span class="l">Incomplete</span></li>
                 <li><span class="n">{{ t.counts.approved_ready }}</span><span class="l">Approved, not sent</span></li>
             </ul>
@@ -145,7 +264,7 @@
                     </div>
                     {% if p.status == 'FAILED' or p.status == 'OFFLINE_OUTBOX' %}{% if p.is_complete and p.order_number %}
                     <button type="submit" class="bo-btn small" form="sup-retry" name="pair_id" value="{{ p.id }}" title="Send this install to ITMS again">{% icon "send" %}Retry</button>
-                    {% else %}<span class="bo-muted bo-sup-why">Needs both photos and an order first</span>{% endif %}{% endif %}
+                    {% else %}<span class="bo-muted bo-sup-why">Needs both photos and an order first</span>{% endif %}{% elif p.status == 'CONFLICT' %}<a class="bo-btn small" href="#sup-fix-orders">{% icon "orders" %}Sync / match</a>{% endif %}
                 </li>
             {% empty %}<li class="bo-muted">Nothing stuck. Every install is moving.</li>{% endfor %}
             </ul>
@@ -183,7 +302,7 @@
         <h2>Fix it from here</h2>
         <p class="bo-muted bo-note">These run on the server for {{ person.get_full_name|default:person.username }}; they do not need to do anything. Each fix is saved in the audit log with your reason.</p>
         <div class="bo-sup-fixes">
-            <form method="post" class="bo-sup-fix">{% csrf_token %}<input type="hidden" name="action" value="support_sync_orders">
+            <form method="post" class="bo-sup-fix" id="sup-fix-orders">{% csrf_token %}<input type="hidden" name="action" value="support_sync_orders">
                 <h3>{% icon "orders" %}Get orders from ITMS again</h3>
                 <p class="bo-muted">Downloads their open ITMS orders, then links waiting installs to them. Uses their ITMS sign-in, or a teammate's on the same bond if theirs has expired.</p>
                 {% if t.bonds|length > 1 %}<div class="bo-field"><label>Bond</label><select name="bond_code">{% for b in t.bonds %}<option value="{{ b }}">{{ b }}</option>{% endfor %}</select></div>{% endif %}
@@ -201,11 +320,18 @@
                 {% if t.bonds|length > 1 %}<div class="bo-field"><label>Bond</label><select name="bond_code"><option value="">All their bonds</option>{% for b in t.bonds %}<option value="{{ b }}">{{ b }}</option>{% endfor %}</select></div>{% endif %}
                 <div class="bo-inline bo-form-foot">{% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}<button class="bo-btn">Send all again</button></div>
             </form>
-            <form method="post" class="bo-sup-fix">{% csrf_token %}<input type="hidden" name="action" value="support_rerun_matching">
+            <form method="post" class="bo-sup-fix" id="sup-fix-rematch">{% csrf_token %}<input type="hidden" name="action" value="support_rerun_matching">
                 <h3>{% icon "match" %}Pair photos and match orders again</h3>
                 <p class="bo-muted">Pairs front and rear photos again, then matches the pairs to orders. Nothing already sent to ITMS is touched.</p>
                 <div class="bo-field"><label>Photos</label><select name="batch_id"><option value="">All their recent photos</option>{% for b in t.recent_batches %}<option value="{{ b.batch_id }}">{{ b.batch_id|truncatechars:28 }} ({{ b.created_at|date:"j M, H:i" }})</option>{% endfor %}</select></div>
                 <div class="bo-inline bo-form-foot">{% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}<button class="bo-btn">Pair and match</button></div>
+            </form>
+            <form method="post" class="bo-sup-fix">{% csrf_token %}<input type="hidden" name="action" value="support_run_vision">
+                <h3>{% icon "scan" %}Run vision pipeline on photos</h3>
+                <p class="bo-muted">Reads plates from unread or failed photos again, then pairs them and matches orders. Nothing already sent to ITMS is touched.</p>
+                <div class="bo-field"><label for="sup-vision-batch">Photos</label><select name="batch_id" id="sup-vision-batch"><option value="">All unread/failed photos</option>{% for b in t.recent_batches %}<option value="{{ b.batch_id }}">{{ b.batch_id|truncatechars:28 }} ({{ b.created_at|date:"j M, H:i" }})</option>{% endfor %}</select></div>
+                <label class="bo-ctrl-check"><input type="checkbox" name="include_needs_review"><span>Also retry 'Needs review' photos</span></label>
+                <div class="bo-inline bo-form-foot">{% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}<button class="bo-btn">Run vision pipeline</button></div>
             </form>
         </div>
     </div>
@@ -238,6 +364,11 @@
                 <button class="bo-btn primary">{% icon "eye" %}Start support session</button></div>
         </form>
         {% endif %}
+    </div>
+    {% else %}
+    <div class="bo-card">
+        <h2>{% icon "eye" %}Open their screen</h2>
+        <p class="bo-muted">Support sessions apply to non-administrator operator accounts so you can view or assist their screen without asking for passwords. Visit <a href="{% url 'backoffice:support_hub' %}">Support</a> in the sidebar to inspect operators.</p>
     </div>
     {% endif %}
 </section>
@@ -279,12 +410,19 @@
         </div>
 
         <div class="bo-card">
-            <h2>Devices</h2>
+            <div class="bo-card-head">
+                <h2>Devices</h2>
+                <div class="bo-chips">
+                    {% if is_helper %}<span class="pill warn">Helper (time-limited)</span>{% endif %}
+                    {% if device_slot_summary %}<span class="pill {% if not device_slot_summary.allowed %}warn{% else %}muted{% endif %}">{{ device_slot_summary.slot_summary }}</span>{% endif %}
+                </div>
+            </div>
             <ul class="bo-rows">
             {% for d in devices %}
                 <li>
-                    <div><strong>{{ d.device_name|default:d.device_model|default:d.device_id|truncatechars:32 }}</strong>
-                        <div class="bo-muted">{{ d.os_name|default:"Unknown system" }} {{ d.os_version }} · {{ d.browser|default:"unknown browser" }} · last seen {{ d.last_seen_at|date:"j M, H:i"|default:"never" }}</div></div>
+                    <div><strong>{{ d.device_name|default:d.device_model|default:d.device_id|truncatechars:32 }}</strong> <span class="pill muted">{{ d.device_type }}</span>
+                        <div class="bo-muted">{{ d.os_name|default:"Unknown system" }} {{ d.os_version }} · {{ d.browser|default:"unknown browser" }} · last seen {{ d.last_seen_at|date:"j M, H:i"|default:"never" }}</div>
+                        <div class="bo-muted">{% if d.expires_at %}Expires {{ d.expires_at|date:"Y-m-d H:i" }}{% else %}Permanent{% endif %}</div></div>
                     <span class="pill {% if d.status == 'APPROVED' %}ok{% elif d.status == 'PENDING' %}warn{% else %}danger{% endif %}">{{ d.get_status_display|default:d.status }}</span>
                 </li>
             {% empty %}<li class="bo-muted">No devices.</li>{% endfor %}
@@ -300,6 +438,33 @@
     {% if state.status == 'BURNED' %}
         <div class="bo-card danger"><h2>Permanently banned</h2><p>This account can never be reinstated, and its emails can never be used again.</p></div>
     {% else %}
+    {% if state.status == 'ACTIVE' %}
+    <div class="bo-card">
+        <div class="bo-card-head">
+            <h2>Temporary access window</h2>
+            {% if state.access_expires_at %}
+            <span class="pill warn">Expires {{ state.access_expires_at|date:"Y-m-d H:i" }}</span>
+            {% else %}
+            <span class="pill ok">Permanent</span>
+            {% endif %}
+        </div>
+        <p class="bo-muted bo-note">Limit how long this account (and its approved devices) can sign in before automatic expiry.{% if is_helper %} Helpers default to {{ sec_cfg.helper_access_hours }}h per device approval.{% endif %}</p>
+        <form method="post" class="bo-inline bo-form-foot">{% csrf_token %}
+            <input type="hidden" name="action" value="set_temp_access">
+            <div class="bo-field"><label for="acc-temp-dur">Access window</label>
+                <select id="acc-temp-dur" name="duration_hours">
+                    <option value="12">12 hours</option>
+                    <option value="24">24 hours</option>
+                    <option value="72">3 days</option>
+                    <option value="168">7 days</option>
+                    <option value="0">Clear / Permanent</option>
+                </select>
+            </div>
+            {% include "backoffice/_confirm.html" %}
+            <button type="submit" class="bo-btn small">Save access window</button>
+        </form>
+    </div>
+    {% endif %}
     <div class="bo-card">
         {% if state.status == 'ACTIVE' %}
         <h2>Sign them out</h2>
@@ -352,9 +517,12 @@
     if (!tabs.length) return;
     document.documentElement.classList.add("bo-has-tabs");
     function show(name) {
-        if (!document.getElementById(name)) name = tabs[0].dataset.tab;
+        var el = document.getElementById(name);
+        var panel = el && el.classList.contains("bo-tabpanel") ? el : (el && el.closest(".bo-tabpanel"));
+        name = panel ? panel.id : tabs[0].dataset.tab;
         tabs.forEach(function (t) { var on = t.dataset.tab === name; t.classList.toggle("active", on); t.setAttribute("aria-selected", on ? "true" : "false"); });
         panels.forEach(function (p) { p.hidden = p.id !== name; });
+        if (el && el !== panel) el.scrollIntoView({behavior: "smooth", block: "nearest"});
     }
     tabs.forEach(function (t) { t.addEventListener("click", function (e) { e.preventDefault(); history.replaceState(null, "", "#" + t.dataset.tab); show(t.dataset.tab); }); });
     // After a form posts back, stay on the section it came from.
@@ -386,6 +554,7 @@
     function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
     var STATUS = {FAILED: ["Send failed", "danger"], OFFLINE_OUTBOX: ["Waiting to send", "warn"], CONFLICT: ["Conflict", "danger"], INCOMPLETE: ["Incomplete", "muted"]};
     var sendIcon = '<span class="ico ico-send" aria-hidden="true"></span>';
+    var ordersIcon = '<span class="ico ico-orders" aria-hidden="true"></span>';
 
     function render(t) {
         var i = t.itms || {}, c = t.counts || {}, h = [];
@@ -399,7 +568,7 @@
         }
         function cnt(n, l, warn) { return '<li class="' + (warn && n ? "bad" : "") + '"><span class="n">' + esc(n || 0) + '</span><span class="l">' + l + '</span></li>'; }
         h.push('<ul class="bo-sup-counts" aria-label="Installs by state">' + cnt(c.failed, "Send failed", 1) + cnt(c.outbox, "Waiting to send", 1)
-            + cnt(c.conflict, "Conflicts", 1) + cnt(c.incomplete, "Incomplete") + cnt(c.approved_ready, "Approved, not sent") + '</ul>');
+            + cnt(c.conflict, "Conflicts", 1) + cnt(c.unread_photos, "Unread photos", 1) + cnt(c.incomplete, "Incomplete") + cnt(c.approved_ready, "Approved, not sent") + '</ul>');
 
         h.push('<h3 class="bo-sup-h">Installs with a problem</h3><ul class="bo-rows bo-sup-pairs">');
         (t.problem_pairs || []).forEach(function (p) {
@@ -409,6 +578,8 @@
                 retry = (p.is_complete && p.order_number)
                     ? '<button type="submit" class="bo-btn small" form="sup-retry" name="pair_id" value="' + esc(p.id) + '" title="Send this install to ITMS again">' + sendIcon + 'Retry</button>'
                     : '<span class="bo-muted bo-sup-why">Needs both photos and an order first</span>';
+            } else if (p.status === "CONFLICT") {
+                retry = '<a class="bo-btn small" href="#sup-fix-orders">' + ordersIcon + 'Sync / match</a>';
             }
             h.push('<li><div><span class="plate pmo">' + (p.plate === "NO_PLATE" ? "No plate read" : esc(p.plate)) + '</span> <span class="pill ' + s[1] + '">' + esc(s[0]) + '</span>'
                 + '<div class="bo-muted">' + esc(p.facility_code || "No bond") + ' · ' + (p.order_number ? "order " + esc(p.order_number) : "no order linked") + ' · ' + esc(when(p.updated_at)) + '</div>'

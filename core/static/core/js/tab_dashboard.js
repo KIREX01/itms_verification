@@ -147,9 +147,9 @@ async function fetchStats() {
                 fetchStockDetails();
             }
 
-            // Live/dry-run state from config.json (shown in the menu footer)
+            // Live/dry-run state from config.json / Backoffice Controls
             if (data.dry_run !== undefined && typeof updateDryRunBadges === "function") {
-                updateDryRunBadges(Boolean(data.dry_run));
+                updateDryRunBadges(Boolean(data.dry_run), Boolean(data.dry_run_locked));
             }
         }
     } catch (err) {

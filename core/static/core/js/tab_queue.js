@@ -7,8 +7,8 @@
 let currentQueueBatchFilter = "ACTIVE";
 let _queuePairsLoaded = false;
 let _queueSearchDebounceTimer = null;
-const _QUEUE_RENDER_CHUNK = 80;
-let _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+let _queueRenderChunk = 80;
+let _queueRenderLimit = _queueRenderChunk;
 let _queueScrollListenerBound = false;
 const _pairDetailCache = new Map();
 const _PAIR_DETAIL_CACHE_TTL_MS = 30000;
@@ -101,7 +101,7 @@ function _updateQueueBadgeCountsFromLocal() {
 }
 
 function showMoreQueueCards() {
-    _queueRenderLimit += _QUEUE_RENDER_CHUNK;
+    _queueRenderLimit += _queueRenderChunk;
     renderQueueCards();
 }
 window.showMoreQueueCards = showMoreQueueCards;
@@ -222,12 +222,12 @@ function onQueueSearchInput(val) {
     }
     if (_queueSearchDebounceTimer) clearTimeout(_queueSearchDebounceTimer);
     if (!val || !val.trim()) {
-        _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+        _queueRenderLimit = _queueRenderChunk;
         filterWorkQueue();
         return;
     }
     _queueSearchDebounceTimer = setTimeout(() => {
-        _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+        _queueRenderLimit = _queueRenderChunk;
         filterWorkQueue();
     }, 120);
 }
@@ -243,7 +243,7 @@ function clearQueueSearch() {
     if (clearBtn) {
         clearBtn.style.display = "none";
     }
-    _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+    _queueRenderLimit = _queueRenderChunk;
     filterWorkQueue();
 }
 
@@ -291,7 +291,11 @@ async function fetchPairs(shiftDate = null) {
         if (data.success) {
             pairsData = data.pairs || [];
             _queuePairsLoaded = true;
-            _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+            const serverChunk = Number(data.render_chunk_size);
+            if (Number.isFinite(serverChunk) && serverChunk > 0) {
+                _queueRenderChunk = Math.max(20, Math.min(500, Math.round(serverChunk)));
+            }
+            _queueRenderLimit = _queueRenderChunk;
             invalidatePairDetailCache();
 
             // Batch choices
@@ -372,7 +376,7 @@ function setWorkQueueFilter(filter) {
         p.classList.toggle("active", on);
         p.setAttribute("aria-selected", on ? "true" : "false");
     });
-    _queueRenderLimit = _QUEUE_RENDER_CHUNK;
+    _queueRenderLimit = _queueRenderChunk;
     if (!_queuePairsLoaded) {
         fetchPairs();
     } else {
@@ -464,7 +468,7 @@ function renderQueueCards() {
 
     const selectedIdx = filtered.findIndex(p => p.id === selectedPairId);
     if (selectedIdx >= _queueRenderLimit) {
-        _queueRenderLimit = selectedIdx + _QUEUE_RENDER_CHUNK;
+        _queueRenderLimit = selectedIdx + _queueRenderChunk;
     }
     const visible = filtered.slice(0, _queueRenderLimit);
     const remaining = filtered.length - visible.length;
@@ -587,9 +591,10 @@ function _applySelectedPairDetail(p) {
     rvSetDetailStatus(p);
     rvUpdatePosition();
 
-    // No order / conflict alert
+    // Conflict alert (only for plate-vs-order mismatches when an order is linked;
+    // unlinked pairs already show "No order linked" + "No order found" in .rv-pair-head)
     const hasOrder = !!p.order;
-    const isConflict = p.verification_status === "CONFLICT" || !hasOrder;
+    const isConflict = hasOrder && p.verification_status === "CONFLICT";
     const conflictBanner = document.getElementById("qdetail-conflict-banner");
     if (conflictBanner) {
         if (isConflict) {
@@ -598,10 +603,8 @@ function _applySelectedPairDetail(p) {
             if (displayNote.includes(" | Order Conflict:")) {
                 displayNote = displayNote.split(" | ")[0];
             }
-            setText("qdetail-conflict-title", p.conflict_reason || (p.order ? "Plate and order do not agree" : "No order linked"));
-            setText("qdetail-conflict-msg", displayNote || (!p.order
-                ? "Every new pair starts without an order. Link it to its ITMS order before you approve it."
-                : "Check the plate against the order, then fix the plate or link the right order."));
+            setText("qdetail-conflict-title", p.conflict_reason || "Plate and order do not agree");
+            setText("qdetail-conflict-msg", displayNote || "Check the plate against the order, then fix the plate or link the right order.");
         } else {
             conflictBanner.style.display = "none";
         }
@@ -627,13 +630,13 @@ function _applySelectedPairDetail(p) {
     const btnQuickLink = document.getElementById("btn-quick-link-order");
     if (p.order) {
         const service = p.order.service_type ? `, ${p.order.service_type}` : "";
-        if (orderEl) orderEl.innerText = `Order ${p.order.order_number}${service}.`;
-        if (btnQuickUnlink) btnQuickUnlink.style.display = "inline";
-        if (btnQuickLink) btnQuickLink.innerText = "Change order";
+        if (orderEl) orderEl.innerText = `Order ${p.order.order_number}${service}`;
+        if (btnQuickUnlink) btnQuickUnlink.style.display = "inline-flex";
+        if (btnQuickLink) btnQuickLink.innerText = "Link";
     } else {
-        if (orderEl) orderEl.innerText = "No order linked.";
+        if (orderEl) orderEl.innerText = "No order linked";
         if (btnQuickUnlink) btnQuickUnlink.style.display = "none";
-        if (btnQuickLink) btnQuickLink.innerText = "Link order";
+        if (btnQuickLink) btnQuickLink.innerText = "Link";
     }
 
     // Order, plates and trackers

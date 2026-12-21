@@ -7,7 +7,9 @@ from django.conf import settings
 
 @receiver(user_logged_in)
 def _index_session(sender, request, user, **kwargs):
+    import time as _time
     from governance.models import UserSessionIndex
+    from governance.services import login_guard
 
     session = getattr(request, "session", None)
     if session is None:
@@ -31,6 +33,23 @@ def _index_session(sender, request, user, **kwargs):
         defaults={"user": user, "ip_address": ip, "device_id": device_id,
                   "user_agent": request.META.get("HTTP_USER_AGENT", "")[:300]},
     )
+
+    if not getattr(request, "_login_attempt_recorded", False):
+        path = getattr(request, "path", "") or "/"
+        channel = "mobile" if path.startswith("/mobile") else "web"
+        if "pair_token" in getattr(request, "GET", {}):
+            reason = "QR_PAIRED"
+        elif path.startswith("/signup/"):
+            reason = "INVITE_SIGNUP"
+        elif path.startswith("/device/"):
+            reason = "DEVICE_UNLOCK"
+        else:
+            reason = "SESSION_LOGIN"
+        login_guard.record(user.username, True, request=request, user=user, reason=reason, channel=channel)
+
+    session["_last_signin_logged_at"] = _time.time()
+    session["_last_signin_ip"] = ip
+    session["_last_signin_device"] = device_id
 
 
 @receiver(user_logged_out)

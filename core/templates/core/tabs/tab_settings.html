@@ -108,7 +108,7 @@
                     <button class="c-btn" type="button" onclick="syncBondsFromITMS()" id="btn-sync-bonds" title="Fetch bonded facilities from ITMS">{% icon "refresh" %}Sync bonds from ITMS</button>
                 </div>
                 <p class="muted set-hint">Orders, kits and stock counts are kept for this bond.</p>
-                <label class="set-check">
+                <label class="set-check" data-cap="platform.admin">
                     <input type="checkbox" id="settings-strict-bond-toggle"
                            {% if user_settings.bond_strict_bond_scoping.value %}checked{% endif %}
                            onchange="updateSetting('bond.strict_bond_scoping', this.checked)">
@@ -123,9 +123,9 @@
             <section class="c-panel set-card" data-cap="itms.connect" aria-labelledby="set-sub-h">
                 <div class="set-card-head">
                     <h2 id="set-sub-h">Submitting to ITMS</h2>
-                    <span class="set-mode {% if dry_run %}is-dry{% else %}is-live{% endif %}" id="settings-dryrun-badge">{% if dry_run %}Dry run: nothing is sent{% else %}Submitting live{% endif %}</span>
+                    <span class="set-mode {% if dry_run or dry_run_locked %}is-dry{% else %}is-live{% endif %}{% if dry_run_locked %} is-locked{% endif %}" id="settings-dryrun-badge" title="{% if dry_run_locked %}Locked ON by Backoffice Controls{% elif dry_run %}Dry run: nothing is sent to stock.itms.ug{% else %}Submitting live to stock.itms.ug{% endif %}">{% if dry_run_locked %}Locked ON by Backoffice Controls{% elif dry_run %}Dry run: nothing is sent{% else %}Submitting live{% endif %}</span>
                 </div>
-                <label class="set-check">
+                <label class="set-check" data-cap="platform.admin">
                     <input type="checkbox" id="settings-submit-step3-toggle"
                            {% if user_settings.submission_submit_step3.value %}checked{% endif %}
                            onchange="updateSetting('submission.submit_step3', this.checked)">
@@ -134,20 +134,25 @@
                         <span class="muted">When the vehicle photos upload, the order is finalised without another click.</span>
                     </span>
                 </label>
-                <label class="set-check" data-cap="platform.admin">
-                    <input type="checkbox" id="settings-dryrun-toggle" {% if dry_run %}checked{% endif %} onchange="toggleDryRun()">
+                <label class="set-check{% if dry_run_locked %} is-locked{% endif %}" data-cap="platform.admin"{% if dry_run_locked %} title="Locked ON by Backoffice Controls"{% endif %}>
+                    <input type="checkbox" id="settings-dryrun-toggle" {% if dry_run or dry_run_locked %}checked{% endif %} {% if dry_run_locked %}disabled{% endif %} title="{% if dry_run_locked %}Locked ON by Backoffice Controls{% else %}Toggle dry run mode{% endif %}" onchange="toggleDryRun()">
                     <span>
                         <strong>Dry run</strong>
                         <span class="muted">Check submissions here without sending anything to stock.itms.ug.</span>
                     </span>
                 </label>
                 <p class="muted set-hint gov-hidden" data-cap-missing="platform.admin">Only the administrator can switch dry run on or off.</p>
+                <p class="muted set-hint" id="settings-dryrun-locked-note" {% if not dry_run_locked %}hidden{% endif %}>Dry run is locked ON globally by Backoffice Controls.</p>
                 <div class="set-itms">
-                    <div>
+                    <div class="set-itms-info">
                         <strong>ITMS account</strong>
                         <span class="muted" id="settings-itms-email">Loading identity...</span>
+                        <span class="muted set-itms-sub">Manage, change account, or disconnect</span>
                     </div>
-                    <button class="c-btn" type="button" onclick="openItmsModal()">{% icon "lock" %}Configure credentials</button>
+                    <div class="c-actions set-itms-actions">
+                        <button class="c-btn" type="button" onclick="openItmsModal()">{% icon "lock" %}Configure credentials</button>
+                        <button class="c-btn danger" type="button" id="btn-settings-itms-disconnect" onclick="disconnectItms()" style="display:none;">{% icon "unlink" %}Disconnect</button>
+                    </div>
                 </div>
             </section>
 

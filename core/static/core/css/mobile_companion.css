@@ -4,7 +4,14 @@
    ============================================================================ */
 
 * { box-sizing: border-box; }
-html, body.mc-body { margin: 0; height: 100%; }
+html:has(body.mc-body), body.mc-body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+}
 body.mc-body {
     font-family: var(--f-sans);
     background: var(--c-ground);
@@ -22,16 +29,17 @@ body.mc-body {
 .mc-wide { width: 100%; }
 
 /* ---------- Frame: header / scrolling content / outbox / tabs ---------- */
-.mc-app { height: 100vh; height: 100dvh; max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; overflow: hidden;
-          background: var(--c-ground); }
-.mc-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 16px 16px 20px; }
+.mc-app { position: fixed; inset: 0; width: 100%; max-width: 640px; height: 100vh; height: 100dvh; max-height: 100dvh;
+          margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; background: var(--c-ground); }
+.mc-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
+             overscroll-behavior-y: contain; padding: 16px 16px 20px; }
 
 .mc-header { flex: none; background: var(--c-surface); border-bottom: 1px solid var(--c-line);
              padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px; display: flex; flex-direction: column; gap: 12px; }
 .mc-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mc-head-title { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
-.mc-head-title h1 { font-size: 22px; font-weight: 750; font-stretch: 110%; }
-.mc-day { font-size: 14px; color: var(--c-muted); }
+.mc-head-title h1 { font-size: 22px; font-weight: 750; font-stretch: 110%; line-height: 1.15; }
+.mc-day { display: none; font-size: 14px; color: var(--c-muted); }
 .mc-head-actions { display: flex; gap: 2px; flex: none; }
 .mc-head-btn { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 64px; min-height: 44px;
                padding: 2px 6px; border: none; border-radius: var(--r-md); background: transparent; color: var(--c-ink);
@@ -365,8 +373,8 @@ button.scanner-stat-card { cursor: pointer; }
 /* ---- Header: logo and signal ---- */
 .mc-head-title { flex-direction: row; align-items: center; gap: 10px; }
 .mc-logo { width: 28px; height: 28px; flex: none; border-radius: 6px; object-fit: contain; }
-.mc-head-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
-.mc-day { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.mc-head-text { min-width: 0; display: flex; flex-direction: column; justify-content: center; line-height: 1.2; }
+.mc-day { display: none; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .mc-signal { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--c-muted); white-space: nowrap; }
 .mc-signal-dot { width: 8px; height: 8px; border-radius: 4px; background: var(--c-faint); }
 .mc-signal.online .mc-signal-dot { background: var(--c-good); }
@@ -397,3 +405,12 @@ button.scanner-stat-card { cursor: pointer; }
 /* Support session banner: first row of the phone frame, so it takes the notch inset and the header no longer needs it. */
 .mc-app > .support-banner { padding-top: calc(6px + env(safe-area-inset-top, 0px)); }
 .mc-app > .support-banner + .mc-header { padding-top: 12px; }
+
+/* Standalone PWA safe-area polish */
+@media all and (display-mode: standalone) {
+    .mc-header { padding-top: calc(12px + env(safe-area-inset-top, 0px)); }
+    .mc-app > .support-banner { padding-top: calc(6px + env(safe-area-inset-top, 0px)); }
+    .mc-app > .support-banner + .mc-header { padding-top: 12px; }
+    .mc-tabs { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+    .lightbox-header { padding-top: calc(8px + env(safe-area-inset-top, 0px)); }
+}

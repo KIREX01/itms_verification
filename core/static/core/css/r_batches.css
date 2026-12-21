@@ -106,7 +106,7 @@
     #pane-batches .view-grid .bt-pair-actions .c-btn { flex: 1 1 100%; padding: 0 8px; white-space: normal; text-align: left; }
 }
 
-/* ---------- View switcher & All Server Photos gallery ---------- */
+/* ---------- View switcher & Photos gallery ---------- */
 #pane-batches .bt-mode-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 #pane-batches .bt-mode-pane { display: flex; flex-direction: column; gap: 18px; }
 #pane-batches .bt-mode-bar .c-seg > button { display: inline-flex; align-items: center; gap: 6px; }
@@ -134,8 +134,8 @@
 #pane-batches .bt-sp-card { margin: 0; display: flex; flex-direction: column; background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-md); overflow: hidden; cursor: pointer; transition: border-color var(--ease), transform 0.08s ease; text-align: left; }
 #pane-batches .bt-sp-card:hover { border-color: var(--c-ink); }
 #pane-batches .bt-sp-card:focus-visible { outline: 2px solid var(--c-ink); outline-offset: 2px; }
-#pane-batches .bt-sp-thumb { position: relative; aspect-ratio: 4 / 3; background: var(--c-sunken); overflow: hidden; }
-#pane-batches .bt-sp-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#pane-batches .bt-sp-thumb { position: relative; aspect-ratio: 1 / 1; background: var(--c-sunken); overflow: hidden; }
+#pane-batches .bt-sp-thumb img { width: 100%; height: 100%; object-fit: contain; object-position: center; display: block; }
 #pane-batches .bt-sp-badges { position: absolute; left: 8px; top: 8px; right: 8px; display: flex; justify-content: space-between; gap: 6px; pointer-events: none; }
 #pane-batches .bt-sp-side, #pane-batches .bt-sp-pruned { padding: 1px 7px; border-radius: 4px; background: var(--c-surface); color: var(--c-ink); font-size: 12px; font-weight: 700; line-height: 20px; border: 1px solid var(--c-line); }
 #pane-batches .bt-sp-pruned { color: var(--c-bad); border-color: var(--c-bad-line); }

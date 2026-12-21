@@ -19,7 +19,7 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_GET, require_POST, require_http_methods
+from django.views.decorators.http import require_GET, require_POST, require_http_methods, require_safe
 
 from core.models import EvidenceImage, IngestionBatch, VehicleInstallationPair
 from core.services import device_service, network_service, vault_service
@@ -95,6 +95,80 @@ def _active_bond_for(user):
         return {}
 
 
+def _pwa_icons_manifest():
+    return [
+        {
+            "src": "/static/core/logos/android-chrome-192x192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any",
+        },
+        {
+            "src": "/static/core/logos/android-chrome-512x512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any",
+        },
+    ]
+
+
+@require_safe
+def app_webmanifest_view(request: HttpRequest) -> HttpResponse:
+    """Serves the main web app PWA manifest directly with HTTP 200 (no redirect)."""
+    payload = {
+        "id": "/",
+        "name": "CLOSE Copilot - Plate Audit & Inspection",
+        "short_name": "CLOSE Copilot",
+        "start_url": "/?source=pwa",
+        "scope": "/",
+        "display": "standalone",
+        "theme_color": "#0d0f12",
+        "background_color": "#0d0f12",
+        "icons": _pwa_icons_manifest(),
+    }
+    resp = HttpResponse(json.dumps(payload), content_type="application/manifest+json; charset=utf-8")
+    resp["Cache-Control"] = "no-cache"
+    return resp
+
+
+@require_safe
+def mobile_webmanifest_view(request: HttpRequest) -> HttpResponse:
+    """Serves the mobile capture PWA manifest starting on /mobile/ with root scope."""
+    payload = {
+        "id": "/mobile/",
+        "name": "CLOSE Phone Capture",
+        "short_name": "CLOSE Capture",
+        "start_url": "/mobile/?source=pwa",
+        "scope": "/",
+        "display": "standalone",
+        "theme_color": "#0e1013",
+        "background_color": "#0e1013",
+        "icons": _pwa_icons_manifest(),
+    }
+    resp = HttpResponse(json.dumps(payload), content_type="application/manifest+json; charset=utf-8")
+    resp["Cache-Control"] = "no-cache"
+    return resp
+
+
+@require_safe
+def service_worker_view(request: HttpRequest) -> HttpResponse:
+    """
+    Lightweight root-scoped PWA service worker script.
+    Enables Chrome/Android standalone WebAPK installation while passing all authenticated
+    HTML, API, and media requests directly to the network so sessions/CSRF stay fresh.
+    """
+    sw_js = (
+        "const SW_VERSION = 'close-pwa-v1';\n"
+        "self.addEventListener('install', (event) => { self.skipWaiting(); });\n"
+        "self.addEventListener('activate', (event) => { event.waitUntil(self.clients.claim()); });\n"
+        "self.addEventListener('fetch', () => { /* Network pass-through preserves live auth & uploads */ });\n"
+    )
+    resp = HttpResponse(sw_js, content_type="application/javascript; charset=utf-8")
+    resp["Service-Worker-Allowed"] = "/"
+    resp["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return resp
+
+
 @require_GET
 def api_mobile_ping(request: HttpRequest) -> JsonResponse:
     """
@@ -130,7 +204,8 @@ def api_mobile_ping(request: HttpRequest) -> JsonResponse:
 
     ping_user = request.user if (request.user and getattr(request.user, "is_authenticated", False)) else None
     batch = vault_service.get_or_create_mobile_batch(user=ping_user)
-    max_photos = getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)
+    from core.services import config_service
+    max_photos = max(20, min(2000, int(config_service.get_setting("mobile.max_batch_photos", getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)) or 200)))
 
     from core.services import date_service
     active_shift_d = date_service.get_active_shift_date()
@@ -232,6 +307,20 @@ def api_network_info(request: HttpRequest) -> JsonResponse:
         user = getattr(request, "user", None)
         if user and getattr(user, "is_authenticated", False):
             pair_token = device_access_service.generate_qr_pairing_token(user=user)
+            slot = device_access_service.check_account_device_slots(user, "MOBILE", email=user.email or "")
+            cfg = device_access_service.get_security_access_config()
+            info["device_policy"] = {
+                "max_devices": slot["max_total"],
+                "max_desktop": slot["max_desktop"],
+                "max_mobile": slot["max_mobile"],
+                "active_desktop": slot["desktop"],
+                "active_mobile": slot["mobile"],
+                "active_total": slot["total"],
+                "mobile_slot_available": slot["allowed"],
+                "slot_summary": slot["slot_summary"],
+                "helper_access_hours": cfg["helper_access_hours"],
+                "is_helper": device_access_service.user_is_time_limited_helper(user),
+            }
             if pair_token:
                 info["pair_token"] = pair_token
                 sep = "&" if "?" in info.get("primary_url", "") else "?"
@@ -265,7 +354,8 @@ def api_mobile_status(request: HttpRequest) -> JsonResponse:
     ).count()
 
     sessions = session_manager.get_active_sessions()
-    max_photos = getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)
+    from core.services import config_service
+    max_photos = max(20, min(2000, int(config_service.get_setting("mobile.max_batch_photos", getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)) or 200)))
 
     return JsonResponse({
         "success": True,
@@ -478,7 +568,8 @@ def api_mobile_upload(request: HttpRequest) -> JsonResponse:
         except Exception as assoc_err:
             logger.debug("Auto-association notice on U-turn upload: %s", assoc_err)
 
-    max_photos = getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)
+    from core.services import config_service
+    max_photos = max(20, min(2000, int(config_service.get_setting("mobile.max_batch_photos", getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)) or 200)))
     batch_limit_val = 99999 if mode == "uturn" else max_photos
     is_batch_full = False if mode == "uturn" else (batch.ingested_count >= max_photos)
 
@@ -515,7 +606,8 @@ def api_mobile_new_batch(request: HttpRequest) -> JsonResponse:
 
     source_label = request.POST.get("source_label", "").strip()
     new_batch = vault_service.get_or_create_mobile_batch(source_label=source_label, force_new=True, user=request.user)
-    max_photos = getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)
+    from core.services import config_service
+    max_photos = max(20, min(2000, int(config_service.get_setting("mobile.max_batch_photos", getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)) or 200)))
 
     return JsonResponse({
         "success": True,

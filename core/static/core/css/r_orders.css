@@ -7,6 +7,8 @@
 @keyframes itms-spin { to { transform: rotate(360deg); } }
 
 /* ---------- Connection strip ---------- */
+#pane-itms[data-itms-connected="1"] #itms-conn-strip,
+#pane-itms[data-subview="CONNECT"] #itms-conn-strip { display: none; }
 #pane-itms .itms-conn { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 14px 18px; }
 #pane-itms .itms-conn-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; flex: 1 1 320px; min-width: 0; }
 #pane-itms .itms-conn-state { margin: 0; font-size: 16px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
@@ -24,6 +26,12 @@
 #pane-itms .itms-view:not(.active) { display: none !important; }
 #pane-itms .itms-signin { max-width: 560px; }
 #pane-itms .itms-signin-bond { font-size: 14px; }
+#pane-itms .itms-signin-status { display: flex; align-items: flex-start; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--c-line-soft); background: var(--c-ground); font-size: 14px; }
+#pane-itms .itms-signin-status .c-dot { margin-top: 6px; flex: none; }
+#pane-itms .itms-signin-status-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+#pane-itms .itms-signin-status[data-state="expired"] strong,
+#pane-itms .itms-signin-status[data-state="disconnected"] strong { color: var(--c-bad); }
+#pane-itms .itms-signin-status[data-state="connected"] { display: none; }
 #pane-itms .itms-signin-body { display: flex; flex-direction: column; gap: 14px; padding: 16px 18px 18px; }
 #pane-itms .itms-signin-body.gov-hidden { display: none; }
 #pane-itms .itms-signin-note { margin: 0; font-size: 14px; }

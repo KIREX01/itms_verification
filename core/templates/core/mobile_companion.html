@@ -9,6 +9,7 @@
     <meta name="shift-suffix" content="{{ active_shift_suffix|default:'' }}">
     <meta name="shift-date" content="{{ active_shift_date|default:'' }}">
     <meta name="theme-color" content="#0E1013">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>CLOSE phone capture</title>
@@ -18,7 +19,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="{% static 'core/logos/favicon-32x32.png' %}">
     <link rel="icon" type="image/png" sizes="16x16" href="{% static 'core/logos/favicon-16x16.png' %}">
     <link rel="apple-touch-icon" sizes="180x180" href="{% static 'core/logos/apple-touch-icon.png' %}">
-    <link rel="manifest" href="{% static 'core/logos/site.webmanifest' %}">
+    <link rel="manifest" href="/mobile/site.webmanifest">
 
     <meta property="og:site_name" content="CLOSE Copilot">
     <meta property="og:title" content="CLOSE phone capture">
@@ -27,8 +28,8 @@
     <meta property="og:type" content="website">
 
     <script>(function(){try{var t=localStorage.getItem("close-theme");document.documentElement.dataset.theme=(t==="light"?"light":"dark");}catch(e){document.documentElement.dataset.theme="dark";}})();</script>
-    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r2">
-    <link rel="stylesheet" href="{% static 'core/css/mobile_companion.css' %}?v=r2">
+    <link rel="stylesheet" href="{% static 'core/css/close.css' %}?v=r6">
+    <link rel="stylesheet" href="{% static 'core/css/mobile_companion.css' %}?v=r3">
     <script src="{% static 'core/js/theme.js' %}?v=r2" defer></script>
 </head>
 <body class="mc-body">
@@ -80,8 +81,8 @@
                 <button type="button" class="mc-head-btn" data-theme-toggle data-theme-compact="1" aria-pressed="true" title="Switch theme">
                     {% icon "sun" %}<span data-theme-label>Light</span>
                 </button>
-                <a href="/" class="mc-head-btn" id="btn-switch-supervisor" title="Open the computer view">
-                    {% icon "laptop" %}<span>Computer</span>
+                <a href="/" class="mc-head-btn" id="btn-switch-supervisor" title="Open the app">
+                    {% icon "laptop" %}<span>App</span>
                 </a>
                 <button type="button" class="mc-head-btn" id="btn-disconnect-session" title="Free this phone's place so another phone can connect" onclick="disconnectDeviceSession()">
                     {% icon "unlink" %}<span>Disconnect</span>
@@ -89,8 +90,8 @@
             </div>
         </div>
         <div class="c-seg mc-seg" id="mc-capture-seg" role="radiogroup" aria-label="How you are working">
-            <button type="button" role="radio" aria-checked="true" class="mode-btn active" id="btn-mode-conveyor" onclick="switchMobileMode('conveyor')">Bikes come to me</button>
-            <button type="button" role="radio" aria-checked="false" class="mode-btn" id="btn-mode-uturn" onclick="switchMobileMode('uturn')">I walk to the bikes</button>
+            <button type="button" role="radio" aria-checked="true" class="mode-btn active" id="btn-mode-conveyor" onclick="switchMobileMode('conveyor')">Conveyor</button>
+            <button type="button" role="radio" aria-checked="false" class="mode-btn" id="btn-mode-uturn" onclick="switchMobileMode('uturn')">Off-Conveyor</button>
         </div>
     </header>
 
@@ -525,7 +526,7 @@
     </div>
 </div>
 
-<script src="{% static 'core/js/mobile_companion.js' %}?v=r2"></script>
+<script src="{% static 'core/js/mobile_companion.js' %}?v=r3"></script>
 <script src="{% static 'core/js/device_report.js' %}?v=r1"></script>
 </body>
 </html>

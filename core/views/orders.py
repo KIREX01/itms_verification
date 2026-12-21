@@ -1396,11 +1396,14 @@ def api_itms_order_install(request: HttpRequest, order_ident: str) -> JsonRespon
 
     # --- POST: Single-Order Action Execution ---
     action = (request.POST.get("action") or "submit").lower().strip()
-    dry_run_param = request.POST.get("dry_run")
-    if dry_run_param is not None and str(dry_run_param).strip() != "":
-        is_dry_run = str(dry_run_param).lower().strip() in ("true", "1", "yes")
+    if config_service.is_dry_run_enforced_by_backoffice():
+        is_dry_run = True
     else:
-        is_dry_run = config_service.get_setting("submission.dry_run_mode", getattr(settings, "ITMS_WEB_DRY_RUN", True))
+        dry_run_param = request.POST.get("dry_run")
+        if dry_run_param is not None and str(dry_run_param).strip() != "":
+            is_dry_run = str(dry_run_param).lower().strip() in ("true", "1", "yes")
+        else:
+            is_dry_run = config_service.is_dry_run_mode(getattr(settings, "ITMS_WEB_DRY_RUN", True))
 
     # Action 1: Save and Proceed (Step 1 only)
     if action in ("save_step1", "save_continue"):

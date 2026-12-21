@@ -5,10 +5,16 @@
  */
 
 document.addEventListener("DOMContentLoaded", () => {
+    // 0. Register root service worker for Chrome/PWA installability
+    if ("serviceWorker" in navigator && window.isSecureContext) {
+        navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+    }
+
     // 1. Initial data fetching across active modules
     fetchStats();
     fetchPairs();
     fetchItmsStatus();
+    if (typeof loadSettings === "function") loadSettings();
     initDropzones();
     console.log("CLOSE Copilot ready.");  // startup note stays in the console, not in the day bar
 
@@ -32,6 +38,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") {
             fetchItmsStatus();
+            if (typeof loadSettings === "function") loadSettings();
             startItmsHeartbeat();
         } else {
             stopItmsHeartbeat();

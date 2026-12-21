@@ -39,6 +39,8 @@ async function fetchItmsStatus(force = false) {
         const data = await res.json();
         if (data.success && data.status) {
             const st = data.status;
+            const pane = document.getElementById("pane-itms");
+            const wasConnected = pane ? pane.dataset.itmsConnected : "";
             const badge = document.getElementById("header-itms-badge");
             const strip = document.getElementById("itms-conn-strip");
             const dot = document.getElementById("itms-conn-dot");
@@ -46,12 +48,19 @@ async function fetchItmsStatus(force = false) {
             const accountEmail = document.getElementById("itms-account-email");
             const accountDetails = document.getElementById("itms-account-details");
             const btnDisconnectView = document.getElementById("btn-disconnect-itms-view");
+            const btnSettingsDisconnect = document.getElementById("btn-settings-itms-disconnect");
+            const signinStatus = document.getElementById("itms-signin-status");
+            const signinDot = document.getElementById("itms-signin-dot");
+            const signinTitle = document.getElementById("itms-signin-status-title");
+            const signinDetail = document.getElementById("itms-signin-status-detail");
             const btnSync = document.getElementById("btn-itms-sync-all");
             const settingsEmail = document.getElementById("settings-itms-email");
             const modalBadge = document.getElementById("itms-modal-badge");
             const modalUser = document.getElementById("itms-modal-user");
             const modalDetail = document.getElementById("itms-modal-detail");
             const modalBtnDisconnect = document.getElementById("btn-itms-disconnect");
+
+            if (pane) pane.dataset.itmsConnected = st.authenticated ? "1" : "0";
 
             if (st.authenticated) {
                 if (badge) {
@@ -74,13 +83,22 @@ async function fetchItmsStatus(force = false) {
                     accountDetails.innerText = `Session on ${st.url || "stock.itms.ug"}` +
                         (Number.isFinite(days) && days > 0 ? `, ends in about ${days} day${days === 1 ? "" : "s"}.` : ".");
                 }
+                if (signinStatus) signinStatus.dataset.state = "connected";
+                if (signinDot) signinDot.className = "c-dot good";
+                if (signinTitle) signinTitle.innerText = "Connected to ITMS";
+                if (signinDetail) signinDetail.innerText = st.user_email ? `Signed in as ${st.user_email}.` : "ITMS session is active.";
                 if (btnDisconnectView) btnDisconnectView.style.display = "inline-flex";
+                if (btnSettingsDisconnect) btnSettingsDisconnect.style.display = "inline-flex";
                 if (btnSync) btnSync.classList.add("primary");
-                if (settingsEmail) settingsEmail.innerText = `${st.user_email} (stock.itms.ug)`;
+                if (settingsEmail) settingsEmail.innerText = st.user_email ? `${st.user_email} (${st.url || "stock.itms.ug"})` : `Connected (${st.url || "stock.itms.ug"})`;
                 if (modalBadge) { modalBadge.className = "badge badge-green"; modalBadge.innerText = "Connected"; }
                 if (modalUser) modalUser.innerText = st.user_email || "Connected operator";
                 if (modalDetail) modalDetail.innerText = `Session active on ${st.url || "stock.itms.ug"}.`;
                 if (modalBtnDisconnect) modalBtnDisconnect.style.display = "inline-block";
+
+                if (itmsCurrentSubview === "CONNECT") {
+                    switchItmsSubview("ORDERS");
+                }
             } else {
                 if (badge) {
                     badge.className = st.expired ? "day-bar-pill badge-red" : "day-bar-pill badge-yellow";
@@ -100,20 +118,45 @@ async function fetchItmsStatus(force = false) {
                     if (accountEmail) accountEmail.innerHTML = `Sign-in for <strong>${escapeHtml(expiredEmail)}</strong> has expired`;
                     if (accountDetails) accountDetails.innerText = "Sign in to ITMS again so your orders, kits and queued installs keep syncing.";
                     if (sessionBadge) sessionBadge.innerText = "ITMS sign-in expired";
+                    if (signinStatus) signinStatus.dataset.state = "expired";
+                    if (signinDot) signinDot.className = "c-dot bad";
+                    if (signinTitle) signinTitle.innerHTML = `Sign-in for <strong>${escapeHtml(expiredEmail)}</strong> has expired`;
+                    if (signinDetail) signinDetail.innerText = "Sign in to ITMS again so your orders, kits and queued installs keep syncing.";
+                } else if (st.expired) {
+                    if (accountEmail) accountEmail.innerText = "ITMS sign-in expired";
+                    if (accountDetails) accountDetails.innerText = "Sign in to ITMS again so your orders, kits and queued installs keep syncing.";
+                    if (sessionBadge) sessionBadge.innerText = "ITMS sign-in expired";
+                    if (signinStatus) signinStatus.dataset.state = "expired";
+                    if (signinDot) signinDot.className = "c-dot bad";
+                    if (signinTitle) signinTitle.innerText = "ITMS sign-in expired";
+                    if (signinDetail) signinDetail.innerText = "Sign in to ITMS again so your orders, kits and queued installs keep syncing.";
                 } else {
                     if (accountEmail) accountEmail.innerText = "No account connected";
                     if (accountDetails) accountDetails.innerText = "Orders, archive and kits come from ITMS. Sign in to look them up and send installs.";
+                    if (signinStatus) signinStatus.dataset.state = "disconnected";
+                    if (signinDot) signinDot.className = "c-dot bad";
+                    if (signinTitle) signinTitle.innerText = "Not connected to ITMS";
+                    if (signinDetail) signinDetail.innerText = "Orders, archive and kits come from ITMS. Sign in to look them up and send installs.";
+                }
+                const emailInput = document.getElementById("itms-input-email");
+                if (emailInput && !emailInput.value && expiredEmail) {
+                    emailInput.value = expiredEmail;
                 }
                 if (btnDisconnectView) btnDisconnectView.style.display = "none";
+                if (btnSettingsDisconnect) btnSettingsDisconnect.style.display = "none";
                 if (btnSync) btnSync.classList.remove("primary");
-                if (settingsEmail) settingsEmail.innerText = "Not connected. Submissions in simulation mode.";
-                if (modalBadge) { modalBadge.className = "badge badge-yellow"; modalBadge.innerText = "Not connected"; }
-                if (modalUser) modalUser.innerText = "No account connected";
-                if (modalDetail) modalDetail.innerText = "Connect your ITMS portal credentials.";
+                if (settingsEmail) {
+                    settingsEmail.innerText = st.expired
+                        ? (expiredEmail ? `Expired (${expiredEmail}). Sign in again to resume.` : "Session expired. Sign in again to resume.")
+                        : "Not connected. Submissions in simulation mode.";
+                }
+                if (modalBadge) { modalBadge.className = "badge badge-yellow"; modalBadge.innerText = st.expired ? "Expired" : "Not connected"; }
+                if (modalUser) modalUser.innerText = expiredEmail || "No account connected";
+                if (modalDetail) modalDetail.innerText = st.expired ? "Session expired. Sign in again with your ITMS portal credentials." : "Connect your ITMS portal credentials.";
                 if (modalBtnDisconnect) modalBtnDisconnect.style.display = "none";
 
-                // A new day with no session: open the sign-in form once.
-                if (!itmsAutoSubviewDone && itmsCurrentSubview !== "CONNECT") {
+                // Show inline sign-in form on initial load or when session becomes disconnected/expired.
+                if ((!itmsAutoSubviewDone || wasConnected === "1") && itmsCurrentSubview !== "CONNECT") {
                     switchItmsSubview("CONNECT");
                 }
             }

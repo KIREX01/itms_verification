@@ -140,14 +140,61 @@ def enrich_device(device, request, force: bool = False) -> None:
     p = desc["parsed"]
     info["server"] = {"hints": desc["hints"], "accept_language": desc["accept_language"]}
     info["server_seen_at"] = timezone.now().isoformat()
-    device.os_name = p["os_name"][:40]
-    device.os_version = p["os_version"][:40]
-    device.browser = p["browser"][:40]
-    device.browser_version = p["browser_version"][:40]
+    if p["os_name"]:
+        device.os_name = p["os_name"][:40]
+    if p["os_version"]:
+        device.os_version = p["os_version"][:40]
+    if p["browser"]:
+        device.browser = p["browser"][:40]
+    if p["browser_version"]:
+        device.browser_version = p["browser_version"][:40]
     if p["device_model"]:
         device.device_model = p["device_model"][:80]
     device.device_info = info
     device.save(update_fields=["os_name", "os_version", "browser", "browser_version", "device_model", "device_info"])
+
+
+_AUTOMATION_UA_RE = re.compile(
+    r"\b(?:curl|wget|python-requests|python-urllib|httpie|go-http-client|aiohttp|httpx|scrapy|libwww-perl|powershell)\b",
+    re.I,
+)
+
+
+def is_automation_user_agent(ua: str) -> bool:
+    """True when User-Agent identifies a CLI/script/bot client rather than a browser."""
+    return bool(_AUTOMATION_UA_RE.search(ua or ""))
+
+
+def assess_device_eligibility(device, request=None) -> tuple[bool, str]:
+    """
+    Verify that a browser/mobile device provides OS, browser, or hardware telemetry.
+    Returns (eligible, reason_if_ineligible).
+    """
+    if device is None:
+        if request is not None and is_automation_user_agent(request.META.get("HTTP_USER_AGENT", "")):
+            return False, "Device not eligible to use CLOSE Copilot (automated client without OS/browser)."
+        return True, ""
+
+    dev_type = str(getattr(device, "device_type", "") or "").upper()
+    dev_id = str(getattr(device, "device_id", "") or "")
+    if dev_type in ("TUI", "NETWORK_RULE") or dev_id.startswith(("ACTIVE-USER-", "BLOCK-")):
+        return True, ""
+
+    ua = str(getattr(device, "user_agent", "") or "")
+    if is_automation_user_agent(ua):
+        return False, "Device not eligible to use CLOSE Copilot (automated client without OS/browser)."
+
+    info = getattr(device, "device_info", None) or {}
+    client_hw = info.get("client") if isinstance(info, dict) and isinstance(info.get("client"), dict) else {}
+    has_os = bool((getattr(device, "os_name", "") or "").strip())
+    has_browser = bool((getattr(device, "browser", "") or "").strip())
+    has_hw = bool(
+        (getattr(device, "device_model", "") or "").strip()
+        or any(client_hw.get(k) for k in ("screen", "platform", "timezone", "gpu", "cpu_cores", "memory_gb"))
+    )
+    if not (has_os and has_browser) and not has_hw:
+        return False, "Device not eligible to use CLOSE Copilot (missing OS, browser, and hardware details)."
+    return True, ""
 
 
 # Keys the browser-side report may set (anything else is ignored), with max lengths.

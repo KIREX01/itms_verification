@@ -414,15 +414,41 @@ def _derive_friendly_device_name(user_agent: str, is_mobile: bool, client_ip: st
     return f"{role_prefix} ({os_name} • {browser})"
 
 
+def _central_security_flag(key: str, default: Optional[int] = None) -> Optional[int]:
+    try:
+        from governance.models import FeatureFlag
+        row = FeatureFlag.objects.filter(key=key, bond_code="").values_list("value", flat=True).first()
+        if row is not None and not isinstance(row, dict):
+            return int(row)
+    except Exception:
+        pass
+    return default
+
+
 def get_security_access_config() -> Dict[str, Any]:
-    """Returns current device & time-bound email access configuration."""
+    """Returns current device & time-bound access configuration (central policy flags + local overrides)."""
     cfg = config_service.load_config()
     sec = cfg.get("security_access", {})
+    max_total = _central_security_flag("security.max_devices_per_account")
+    if max_total is None:
+        max_total = int(sec.get("max_devices_per_account", 2) or 2)
+    max_desktop = _central_security_flag("security.max_desktop_devices")
+    if max_desktop is None:
+        max_desktop = int(sec.get("max_desktop_devices", 1) if sec.get("max_desktop_devices") is not None else 1)
+    max_mobile = _central_security_flag("security.max_mobile_devices")
+    if max_mobile is None:
+        max_mobile = int(sec.get("max_mobile_devices", 1) if sec.get("max_mobile_devices") is not None else 1)
+    helper_hours = _central_security_flag("security.helper_access_hours")
+    if helper_hours is None:
+        helper_hours = int(sec.get("helper_access_hours", 12) if sec.get("helper_access_hours") is not None else 12)
     return {
         "mode": sec.get("mode", "STANDARD"),
         # Defence in depth behind device admission: new devices are not auto-approved unless configured.
         "require_email_approval": bool(sec.get("require_email_approval", True)),
-        "max_devices_per_account": int(sec.get("max_devices_per_account", 4) or 4),
+        "max_devices_per_account": max(1, min(20, int(max_total))),
+        "max_desktop_devices": max(0, min(10, int(max_desktop))),
+        "max_mobile_devices": max(0, min(10, int(max_mobile))),
+        "helper_access_hours": max(0, min(720, int(helper_hours))),
         "default_duration_hours": int(sec.get("default_duration_hours", DEFAULT_ACCESS_DURATION_HOURS) or DEFAULT_ACCESS_DURATION_HOURS),
     }
 
@@ -432,6 +458,9 @@ def update_security_access_config(
     require_email_approval: Optional[bool] = None,
     max_devices_per_account: Optional[int] = None,
     default_duration_hours: Optional[int] = None,
+    max_desktop_devices: Optional[int] = None,
+    max_mobile_devices: Optional[int] = None,
+    helper_access_hours: Optional[int] = None,
 ) -> Dict[str, Any]:
     if isinstance(mode, dict):
         updates = mode
@@ -440,6 +469,12 @@ def update_security_access_config(
             require_email_approval = updates.get("require_email_approval")
         if "max_devices_per_account" in updates:
             max_devices_per_account = updates.get("max_devices_per_account")
+        if "max_desktop_devices" in updates:
+            max_desktop_devices = updates.get("max_desktop_devices")
+        if "max_mobile_devices" in updates:
+            max_mobile_devices = updates.get("max_mobile_devices")
+        if "helper_access_hours" in updates:
+            helper_access_hours = updates.get("helper_access_hours")
         if "default_duration_hours" in updates:
             default_duration_hours = updates.get("default_duration_hours")
     cfg = config_service.load_config()
@@ -454,11 +489,162 @@ def update_security_access_config(
         sec["mode"] = "STRICT" if sec["require_email_approval"] else "STANDARD"
     if max_devices_per_account is not None:
         sec["max_devices_per_account"] = max(1, min(20, int(max_devices_per_account)))
+    if max_desktop_devices is not None:
+        sec["max_desktop_devices"] = max(0, min(10, int(max_desktop_devices)))
+    if max_mobile_devices is not None:
+        sec["max_mobile_devices"] = max(0, min(10, int(max_mobile_devices)))
+    if helper_access_hours is not None:
+        sec["helper_access_hours"] = max(0, min(720, int(helper_access_hours)))
     if default_duration_hours is not None:
         sec["default_duration_hours"] = parse_duration_hours(default_duration_hours)
     cfg["security_access"] = sec
     config_service.save_config(cfg)
     return get_security_access_config()
+
+
+def user_is_time_limited_helper(user: Optional[User]) -> bool:
+    """True when `user` operates solely in the Helper role (or has an explicit access_expires_at)."""
+    if not user or not getattr(user, "pk", None) or getattr(user, "is_superuser", False):
+        return False
+    try:
+        from governance.capabilities import Role
+        from governance.models import AccountState, BondMembership
+        active_roles = set(
+            BondMembership.objects.filter(user=user, status=BondMembership.Status.ACTIVE)
+            .values_list("role", flat=True)
+        )
+        if not active_roles:
+            ar = AccountState.objects.filter(user=user).values_list("assigned_roles", flat=True).first() or []
+            active_roles = set(ar)
+        return bool(Role.HELPER in active_roles and not (active_roles & {Role.TEAM_LEADER, Role.QUALITY_INSPECTOR, Role.SUPERVISOR}))
+    except Exception:
+        return False
+
+
+def default_device_expiry_for_user(
+    user: Optional[User],
+    *,
+    is_qr_pair: bool = False,
+    duration_hours: Optional[int] = None,
+) -> Optional[Any]:
+    """
+    Compute expiry timestamp for an approved device:
+    - duration_hours == 0: explicit permanent override (None)
+    - duration_hours > 0: now + duration_hours
+    - Helper accounts (and QR devices linked to Helpers): bounded by AccountState.access_expires_at
+      and `security.helper_access_hours` (default 12h shift).
+    """
+    if user and getattr(user, "is_superuser", False) and duration_hours is None:
+        return None
+    now = timezone.now()
+    if duration_hours is not None:
+        hrs = int(duration_hours)
+        return None if hrs <= 0 else (now + timedelta(hours=hrs))
+
+    acc_exp = None
+    if user and getattr(user, "pk", None):
+        try:
+            from governance.models import AccountState
+            acc_exp = AccountState.objects.filter(user=user).values_list("access_expires_at", flat=True).first()
+        except Exception:
+            acc_exp = None
+
+    helper_exp = None
+    cfg = get_security_access_config()
+    if user_is_time_limited_helper(user) and cfg["helper_access_hours"] > 0:
+        helper_exp = now + timedelta(hours=cfg["helper_access_hours"])
+
+    if acc_exp and helper_exp:
+        return min(acc_exp, helper_exp)
+    return acc_exp or helper_exp
+
+
+def check_account_device_slots(
+    user: Optional[User],
+    device_type: str = AuthorizedDevice.DeviceType.DESKTOP,
+    *,
+    exclude_device_id: str = "",
+    email: str = "",
+) -> Dict[str, Any]:
+    """
+    Check whether `user` has a free slot for `device_type` under the configured account device policy
+    (default 2 total: 1 laptop/desktop + 1 phone/tablet, configurable by administrator).
+    """
+    cfg = get_security_access_config()
+    max_total = cfg["max_devices_per_account"]
+    max_desktop = cfg["max_desktop_devices"]
+    max_mobile = cfg["max_mobile_devices"]
+    target_email = (email or (user.email if user else "") or "").strip().lower()
+    if target_email:
+        req_obj = EmailAccessRequest.objects.filter(
+            email__iexact=target_email,
+            status__in=[EmailAccessRequest.Status.APPROVED, EmailAccessRequest.Status.PRE_APPROVED],
+        ).first()
+        if req_obj and req_obj.max_devices_allowed and req_obj.max_devices_allowed > max_total:
+            max_total = req_obj.max_devices_allowed
+
+    if not user or not getattr(user, "pk", None):
+        return {
+            "allowed": True, "reason": "", "total": 0, "max_total": max_total,
+            "desktop": 0, "max_desktop": max_desktop, "mobile": 0, "max_mobile": max_mobile,
+            "slot_summary": f"0/{max_total} devices",
+        }
+
+    now = timezone.now()
+    qs = AuthorizedDevice.objects.filter(
+        user=user,
+        status=AuthorizedDevice.Status.APPROVED,
+    ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now)).exclude(
+        device_id__startswith="ACTIVE-USER-"
+    ).exclude(device_type=AuthorizedDevice.DeviceType.NETWORK_RULE)
+    if exclude_device_id:
+        qs = qs.exclude(device_id=exclude_device_id)
+
+    active_list = list(qs.order_by("approved_at", "created_at"))
+    desktop_devs = [d for d in active_list if d.device_type != AuthorizedDevice.DeviceType.MOBILE]
+    mobile_devs = [d for d in active_list if d.device_type == AuthorizedDevice.DeviceType.MOBILE]
+    desktop_cnt = len(desktop_devs)
+    mobile_cnt = len(mobile_devs)
+    total_cnt = len(active_list)
+    summary = f"{desktop_cnt}/{max_desktop or max_total} laptop · {mobile_cnt}/{max_mobile or max_total} phone/tab ({total_cnt}/{max_total})"
+
+    if getattr(user, "is_superuser", False):
+        return {
+            "allowed": True, "reason": "", "total": total_cnt, "max_total": max_total,
+            "desktop": desktop_cnt, "max_desktop": max_desktop, "mobile": mobile_cnt, "max_mobile": max_mobile,
+            "slot_summary": summary, "desktop_devs": desktop_devs, "mobile_devs": mobile_devs, "all_devs": active_list,
+        }
+
+    is_mobile_req = (device_type == AuthorizedDevice.DeviceType.MOBILE)
+    if is_mobile_req and max_mobile > 0 and mobile_cnt >= max_mobile:
+        return {
+            "allowed": False,
+            "reason": f"Phone/tablet limit reached for {user.username} ({mobile_cnt}/{max_mobile} mobile). Revoke/replace the existing phone or raise the limit in Policy.",
+            "total": total_cnt, "max_total": max_total, "desktop": desktop_cnt, "max_desktop": max_desktop,
+            "mobile": mobile_cnt, "max_mobile": max_mobile, "slot_summary": summary,
+            "desktop_devs": desktop_devs, "mobile_devs": mobile_devs, "all_devs": active_list,
+        }
+    if not is_mobile_req and max_desktop > 0 and desktop_cnt >= max_desktop:
+        return {
+            "allowed": False,
+            "reason": f"Laptop/desktop limit reached for {user.username} ({desktop_cnt}/{max_desktop} laptop). Revoke/replace the existing laptop or raise the limit in Policy.",
+            "total": total_cnt, "max_total": max_total, "desktop": desktop_cnt, "max_desktop": max_desktop,
+            "mobile": mobile_cnt, "max_mobile": max_mobile, "slot_summary": summary,
+            "desktop_devs": desktop_devs, "mobile_devs": mobile_devs, "all_devs": active_list,
+        }
+    if total_cnt >= max_total:
+        return {
+            "allowed": False,
+            "reason": f"Account device limit reached for {user.username} ({total_cnt}/{max_total} devices).",
+            "total": total_cnt, "max_total": max_total, "desktop": desktop_cnt, "max_desktop": max_desktop,
+            "mobile": mobile_cnt, "max_mobile": max_mobile, "slot_summary": summary,
+            "desktop_devs": desktop_devs, "mobile_devs": mobile_devs, "all_devs": active_list,
+        }
+    return {
+        "allowed": True, "reason": "", "total": total_cnt, "max_total": max_total,
+        "desktop": desktop_cnt, "max_desktop": max_desktop, "mobile": mobile_cnt, "max_mobile": max_mobile,
+        "slot_summary": summary, "desktop_devs": desktop_devs, "mobile_devs": mobile_devs, "all_devs": active_list,
+    }
 
 
 def sync_existing_active_accounts_and_devices() -> int:
@@ -724,6 +910,12 @@ def _register_or_refresh_authorized_device_impl(
             if existing.status != AuthorizedDevice.Status.EXPIRED:
                 existing.status = AuthorizedDevice.Status.EXPIRED
                 existing.save(update_fields=["status"])
+                try:
+                    from governance.services.fleet import security_event
+                    security_event("DEVICE_EXPIRED", request=request, user=target_user, device_id=existing.device_id,
+                                   reason="Temporary device access window expired")
+                except Exception:
+                    pass
             return existing, False, "Time-bound access for this device has expired. Please request renewal."
 
         if (
@@ -733,6 +925,22 @@ def _register_or_refresh_authorized_device_impl(
             and not force_approve
         ):
             return existing, False, f"Device is pinned to IP/Subnet {existing.pinned_ip_cidr} (current IP: {client_ip})."
+
+        slot_ok = True
+        slot_reason = ""
+        if force_approve and existing.status != AuthorizedDevice.Status.APPROVED and target_user:
+            slot = check_account_device_slots(
+                target_user, ident["device_type"], exclude_device_id=existing.device_id, email=email
+            )
+            if not slot["allowed"]:
+                slot_ok = False
+                slot_reason = slot["reason"]
+                try:
+                    from governance.services.fleet import security_event
+                    security_event("DEVICE_LIMIT_REACHED", request=request, user=target_user,
+                                   device_id=existing.device_id, reason=slot_reason[:200])
+                except Exception:
+                    pass
 
         update_fields = ["ip_address", "last_seen_at", "user_agent", "fingerprint_hash"]
         _orig = {"ip_address": existing.ip_address, "user_agent": existing.user_agent,
@@ -750,15 +958,27 @@ def _register_or_refresh_authorized_device_impl(
         if email and not existing.authorized_email:
             existing.authorized_email = email
             update_fields.append("authorized_email")
-        if effective_expires_at and existing.expires_at != effective_expires_at:
-            existing.expires_at = effective_expires_at
-            update_fields.append("expires_at")
-        if force_approve and existing.status != AuthorizedDevice.Status.APPROVED:
+        derived_req_name = ((target_user.get_full_name() or target_user.username) if target_user else "").strip()[:150]
+        derived_req_mail = (email or (target_user.email if target_user else "") or "").strip().lower()[:254]
+        if derived_req_name and not existing.request_name:
+            existing.request_name = derived_req_name
+            update_fields.append("request_name")
+        if derived_req_mail and not existing.request_email:
+            existing.request_email = derived_req_mail
+            update_fields.append("request_email")
+        if force_approve and slot_ok and existing.status != AuthorizedDevice.Status.APPROVED:
             existing.status = AuthorizedDevice.Status.APPROVED
             existing.approved_at = now
             update_fields.extend(["status", "approved_at"])
+            if effective_expires_at is None:
+                effective_expires_at = default_device_expiry_for_user(
+                    target_user, is_qr_pair=(linked_via == AuthorizedDevice.LinkedVia.QR_PAIRING)
+                )
+        if effective_expires_at and existing.expires_at != effective_expires_at:
+            existing.expires_at = effective_expires_at
+            update_fields.append("expires_at")
         update_fields = list(dict.fromkeys(update_fields))
-        routine = {"ip_address", "last_seen_at", "user_agent", "fingerprint_hash"}
+        routine = {"ip_address", "last_seen_at", "user_agent", "fingerprint_hash", "request_name", "request_email"}
         changed_routine = (existing.ip_address != _orig["ip_address"] or existing.user_agent != _orig["user_agent"]
                            or existing.fingerprint_hash != _orig["fingerprint_hash"])
         existing._close_written = False
@@ -766,40 +986,40 @@ def _register_or_refresh_authorized_device_impl(
             existing.save(update_fields=update_fields)
             existing._close_written = True
         is_ok = (existing.status == AuthorizedDevice.Status.APPROVED)
-        return existing, is_ok, "" if is_ok else "Device access is pending or expired."
+        return existing, is_ok, (slot_reason if not is_ok and slot_reason else ("" if is_ok else "Device access is pending or expired."))
 
-    # New device for this account: check multi-device sharing allowance
+    # New device for this account: check configured account & device-type slot allowance (default 2: 1 desktop + 1 mobile)
     sec_cfg = get_security_access_config()
-    max_devices = sec_cfg["max_devices_per_account"]
-    if email:
-        req_obj = EmailAccessRequest.objects.filter(
-            email__iexact=email,
-            status__in=[EmailAccessRequest.Status.APPROVED, EmailAccessRequest.Status.PRE_APPROVED],
-        ).first()
-        if req_obj and req_obj.max_devices_allowed:
-            max_devices = max(max_devices, req_obj.max_devices_allowed)
-
-    active_user_devices_count = 0
-    if target_user:
-        # Exclude synthetic TUI placeholder row when counting browser/mobile devices
-        active_user_devices_count = AuthorizedDevice.objects.filter(
-            user=target_user,
-            status=AuthorizedDevice.Status.APPROVED,
-        ).exclude(device_id__startswith="ACTIVE-USER-").count()
+    slot = check_account_device_slots(target_user, ident["device_type"], email=email)
+    slot_allowed = slot["allowed"]
 
     should_approve = bool(
-        force_approve
-        or linked_via == AuthorizedDevice.LinkedVia.QR_PAIRING
-        or (target_user and (target_user.is_superuser or target_user.is_staff))
-        or (target_user and target_user.is_active and active_user_devices_count < max_devices)
-        or not sec_cfg["require_email_approval"]
+        (target_user and (target_user.is_superuser or target_user.is_staff))
+        or (
+            slot_allowed
+            and (
+                force_approve
+                or linked_via == AuthorizedDevice.LinkedVia.QR_PAIRING
+                or (target_user and target_user.is_active)
+                or not sec_cfg["require_email_approval"]
+            )
+        )
     )
+    if should_approve and effective_expires_at is None:
+        effective_expires_at = default_device_expiry_for_user(
+            target_user, is_qr_pair=(linked_via == AuthorizedDevice.LinkedVia.QR_PAIRING)
+        )
 
     new_status = AuthorizedDevice.Status.APPROVED if should_approve else AuthorizedDevice.Status.PENDING
+    derived_req_name = ((target_user.get_full_name() or target_user.username) if target_user else "").strip()[:150]
+    derived_req_mail = (email or (target_user.email if target_user else "") or "").strip().lower()[:254]
     dev = AuthorizedDevice.objects.create(
         device_id=dev_id,
         user=target_user,
         authorized_email=email,
+        request_name=derived_req_name,
+        request_email=derived_req_mail,
+        requested_at=now,
         device_name=ident["device_name"],
         device_type=ident["device_type"],
         linked_via=linked_via,
@@ -813,15 +1033,22 @@ def _register_or_refresh_authorized_device_impl(
         last_seen_at=now,
     )
     if not should_approve and target_user:
+        if not slot_allowed:
+            try:
+                from governance.services.fleet import security_event
+                security_event("DEVICE_LIMIT_REACHED", request=request, user=target_user,
+                               device_id=dev.device_id, reason=slot["reason"][:200])
+            except Exception:
+                pass
         create_or_update_access_request(
             request=request,
             email=email or f"{target_user.username}@local",
             username=target_user.username,
             full_name=target_user.get_full_name(),
-            reason=f"Additional device #{active_user_devices_count + 1} on shared account '{target_user.username}'.",
+            reason=slot["reason"] or f"Device #{slot['total'] + 1} on account '{target_user.username}' awaiting approval.",
             email_verified=True,
         )
-        return dev, False, f"Account '{target_user.username}' reached {max_devices} shared devices. Approval requested."
+        return dev, False, slot["reason"] or f"Account '{target_user.username}' reached its device limit. Approval requested."
 
     return dev, should_approve, ""
 
@@ -865,15 +1092,24 @@ def evaluate_request_access(request: HttpRequest) -> Dict[str, Any]:
                     "device": None,
                     "identity": ident,
                 }
-            from django.contrib.auth import login as auth_login
-            if not (getattr(request, "user", None) and request.user.is_authenticated):
-                auth_login(request, paired_user, backend="governance.auth_backend.LockoutModelBackend")
-            dev, _, _ = register_or_refresh_authorized_device(
+            dev, is_approved, msg = register_or_refresh_authorized_device(
                 request,
                 user=paired_user,
                 linked_via=AuthorizedDevice.LinkedVia.QR_PAIRING,
                 force_approve=True,
             )
+            if not is_approved:
+                code = "ACCESS_EXPIRED" if (dev and dev.status == AuthorizedDevice.Status.EXPIRED) else "DEVICE_LIMIT_REACHED"
+                return {
+                    "allowed": False,
+                    "code": code,
+                    "reason": msg or "Account device limit reached; administrator approval required.",
+                    "device": dev,
+                    "identity": ident,
+                }
+            from django.contrib.auth import login as auth_login
+            if not (getattr(request, "user", None) and request.user.is_authenticated):
+                auth_login(request, paired_user, backend="governance.auth_backend.LockoutModelBackend")
             setattr(request, "_attach_device_trust_cookie", (dev.device_id, paired_user.email or paired_user.username))
             return {
                 "allowed": True,
@@ -1618,6 +1854,12 @@ def activate_with_code(
     if not dev.authorized_email:
         dev.authorized_email = clean_email
         dev.save(update_fields=["authorized_email"])
+    try:
+        from governance.services.fleet import security_event
+        security_event("ACTIVATION_OK", request=request, user=dev.user, username=clean_email,
+                       device_id=dev.device_id, reason="activation code accepted")
+    except Exception:
+        pass
 
     return True, f"Device activated for {clean_email} ({format_expiry_countdown(req_obj.expires_at)}).", dev
 

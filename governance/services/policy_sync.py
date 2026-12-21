@@ -748,6 +748,11 @@ def apply_snapshot(snapshot: Dict[str, Any]) -> Dict[str, int]:
                     switches.apply_locally(key, bool(f["value"]), actor_label="central")
                 except Exception as exc:
                     logger.warning("Could not apply central switch %s: %s", key, exc)
+        elif f["key"] in switches.SWITCHES and not f.get("bond_code"):
+            try:
+                switches.apply_locally(f["key"], bool(f["value"]), actor_label="central")
+            except Exception as exc:
+                logger.warning("Could not apply central switch %s: %s", f["key"], exc)
     return counts
 
 

@@ -67,9 +67,9 @@
 #pane-queue .rv-pair-sum { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 2px; }
 #pane-queue .rv-status { font-weight: 650; }
 #pane-queue .rv-status.bad { color: var(--c-bad); }
-#pane-queue .rv-order-line { font-size: 14px; color: var(--c-muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+#pane-queue .rv-order-line { font-size: 14px; color: var(--c-muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
 #pane-queue .rv-pair-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 14px; text-align: right; }
-#pane-queue .rv-link { border: none; background: none; padding: 0; font: inherit; font-size: 14px; color: var(--c-ink); text-decoration: underline; cursor: pointer; }
+#pane-queue .rv-link { display: inline-flex; align-items: center; min-height: 28px; border: none; background: none; padding: 0 2px; font: inherit; font-size: 14px; font-weight: 600; color: var(--c-ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; cursor: pointer; }
 #pane-queue .rv-link:hover { color: var(--c-muted); }
 #pane-queue .rv-link.gov-hidden { display: none !important; }
 
@@ -122,13 +122,18 @@
 /* ---------- Phones: list first, the pair opens over it with sticky actions ---------- */
 @media (max-width: 900px) {
     #pane-queue.c-page { overflow-y: auto !important; padding-bottom: 24px; }
-    #pane-queue .rv-wrap { flex: none; gap: 12px; }
+    #pane-queue .rv-wrap { flex: none; gap: 10px; }
     #pane-queue .rv-head h1 { font-size: 26px; }
     #pane-queue .rv-head-actions { width: 100%; }
     #pane-queue .rv-head-actions .c-btn.primary { flex: 1; }
-    #pane-queue .rv-filters { width: 100%; box-sizing: border-box; }
-    #pane-queue .rv-filters .queue-filter-pill { flex: 1 1 auto; min-height: 44px; padding: 0 10px; justify-content: center; }
-    #pane-queue .rv-search, #pane-queue .rv-scope, #pane-queue .rv-scope .c-select { flex: 1 1 100%; width: 100%; max-width: none; min-height: 44px; }
+    #pane-queue .rv-toolbar { gap: 8px; }
+    #pane-queue .rv-filters { flex: 1 1 100%; width: 100%; box-sizing: border-box; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    #pane-queue .rv-filters::-webkit-scrollbar { display: none; }
+    #pane-queue .rv-filters .queue-filter-pill { flex: 1 0 auto; min-height: 40px; padding: 0 9px; font-size: 12.5px; letter-spacing: 0.02em; gap: 4px; justify-content: center; white-space: nowrap; }
+    #pane-queue .rv-search { flex: 1 1 0; min-width: 0; min-height: 42px; padding: 0 10px; gap: 6px; }
+    #pane-queue .rv-search input { min-height: 40px; font-size: 14px; }
+    #pane-queue .rv-scope { flex: 0 1 46%; min-width: 0; max-width: 48%; display: flex; }
+    #pane-queue .rv-scope .c-select { width: 100%; min-width: 0; max-width: 100%; min-height: 42px; font-size: 14px; padding-left: 10px; padding-right: 28px; background-position: right 9px center; overflow: hidden; text-overflow: ellipsis; }
     #pane-queue .rv-split { display: block; }
     #pane-queue .rv-list { overflow: visible; }
     #pane-queue .rv-row { min-height: 64px; }
@@ -143,6 +148,7 @@
     #pane-queue .rv-pair-head { padding: 0; border: none; gap: 10px 14px; }
     #pane-queue .rv-pair-head h2.plate { font-size: 34px; }
     #pane-queue .rv-pair-sum { min-width: 0; flex: 1 1 160px; }
+    #pane-queue .rv-order-line .rv-link { min-height: 36px; padding: 0 4px; }
     #pane-queue .rv-pair-meta { flex-basis: 100%; align-items: flex-start; text-align: left; }
     #pane-queue #qdetail-pos { display: none; }
     #pane-queue .rv-alert, #pane-queue .rv-flags, #pane-queue .rv-photos, #pane-queue .rv-facts { margin: 0; padding: 0; }
@@ -155,16 +161,14 @@
     #pane-queue .rv-facts { grid-template-columns: 1fr; background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-lg); }
     #pane-queue .rv-facts > div { padding: 10px 14px; }
 
-    /* Sticky bar: Approve + Submit on top, icon buttons below */
-    #pane-queue .rv-actions { flex: none; position: static; border-radius: 0; padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px)); gap: 8px; }
+    /* Sticky bar: all action icons on a single horizontal row */
+    #pane-queue .rv-actions { flex: none; position: static; flex-wrap: nowrap; justify-content: space-between; border-radius: 0; padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px)); gap: 6px; }
     #pane-queue .rv-actions kbd, #pane-queue .rv-act-gap { display: none; }
-    #pane-queue .rv-act { min-height: 48px; border-radius: 10px; }
-    #pane-queue .rv-act-main, #pane-queue .rv-act-submit { flex: 1 1 40%; font-size: 16px; }
-    #pane-queue .rv-act:not(.rv-act-main):not(.rv-act-submit) { flex: 1 1 44px; padding: 0; }
-    #pane-queue .rv-act:not(.rv-act-main):not(.rv-act-submit) .rv-act-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-    /* Roles without Approve (inspector, supervisor): show the words on the buttons left */
-    #pane-queue .rv-actions:not(:has(#btn-action-approve:not(.gov-hidden))) .rv-act .rv-act-label { position: static; width: auto; height: auto; clip: auto; }
-    #pane-queue .rv-actions:not(:has(#btn-action-approve:not(.gov-hidden))) .rv-act { flex: 1 1 auto; padding: 0 16px; }
+    #pane-queue .rv-act { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0; border-radius: 10px; justify-content: center; }
+    #pane-queue .rv-act .ico { width: 1.25em; height: 1.25em; }
+    #pane-queue .rv-act .rv-act-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+    #pane-queue .rv-actions:not(:has(#btn-action-approve:not(.gov-hidden))) { flex-wrap: nowrap; }
+    #pane-queue .rv-actions:not(:has(#btn-action-approve:not(.gov-hidden))) .rv-act { flex: 1 1 0; min-width: 0; padding: 0; }
 }
 
 /* ---------- Bits drawn into dialogs by tab_queue.js ---------- */

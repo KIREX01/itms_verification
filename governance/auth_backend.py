@@ -21,6 +21,8 @@ class LockoutModelBackend(ModelBackend):
             login_guard.record(username, False, request, reason="BAD_CREDENTIALS")
         else:
             login_guard.record(username, True, request, user=user, reason="PASSWORD_OK")
+        if request is not None:
+            request._login_attempt_recorded = True
         return user
 
 

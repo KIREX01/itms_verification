@@ -34,6 +34,9 @@ PUBLIC_EXACT_PATHS = {
     "/access/request/",
     "/access/activate/",
     "/api/itms/status/",  # Safe connectivity and heartbeat probe
+    "/site.webmanifest",
+    "/mobile/site.webmanifest",
+    "/sw.js",
 }
 
 # Path prefixes accessible without authentication:
@@ -44,6 +47,9 @@ PUBLIC_PREFIXES = (
     "/access/",
     "/static/",
     "/favicon.ico",
+    "/site.webmanifest",
+    "/mobile/site.webmanifest",
+    "/sw.js",
     "/admin/",
     "/backoffice/api/v1/installs/",  # install enrollment / check-in (HMAC-authenticated)
     "/install/",  # install activation status (activation itself is administrator-only)
@@ -58,6 +64,9 @@ ACCESS_PORTAL_PREFIXES = (
     "/logout/",
     "/static/",
     "/favicon.ico",
+    "/site.webmanifest",
+    "/mobile/site.webmanifest",
+    "/sw.js",
 )
 
 

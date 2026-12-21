@@ -29,6 +29,15 @@ EXEMPT_PREFIXES = ("/login/", "/logout/", "/signup/", "/access/", "/static/", "/
 
 
 def _deny(request: HttpRequest, message: str, code: str = "PERMISSION_DENIED", status: int = 403) -> HttpResponse:
+    try:
+        from django.core.cache import cache
+        from governance.services.fleet import security_event
+        uid = getattr(getattr(request, "user", None), "pk", None) or "anon"
+        if cache.add(f"close:secdeny:{uid}:{code}:{request.path[:64]}", 1, 60):
+            security_event("PERMISSION_DENIED", request=request, user=getattr(request, "user", None),
+                           reason=f"{code}: {request.path[:120]}")
+    except Exception:
+        pass
     if request.path.startswith("/api/") or request.path.startswith("/media/"):
         return JsonResponse({"success": False, "error": message, "code": code}, status=status)
     ctx = {"message": message, "code": code}
@@ -54,6 +63,11 @@ class GovernanceMiddleware:
         self.get_response = get_response
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
+        try:
+            from governance.services import login_guard
+            login_guard.record_session_activity(request)
+        except Exception:
+            pass
         return self.get_response(request)
 
     def process_view(self, request: HttpRequest, view_func, view_args, view_kwargs):

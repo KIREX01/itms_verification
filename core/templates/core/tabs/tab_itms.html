@@ -47,6 +47,13 @@
                 <h2 id="itms-signin-h"><span data-cap="itms.connect">Sign in to ITMS</span><span data-cap-missing="itms.connect">ITMS is not connected</span></h2>
                 <span class="muted itms-signin-bond">For <span id="itms-active-bond-badge">{{ active_bond.name|default:active_bond.code|default:"No bond selected" }}</span></span>
             </div>
+            <div class="itms-signin-status" id="itms-signin-status" data-state="disconnected" role="status" aria-live="polite">
+                <span class="c-dot bad" id="itms-signin-dot" aria-hidden="true"></span>
+                <div class="itms-signin-status-copy">
+                    <strong id="itms-signin-status-title">Not connected to ITMS</strong>
+                    <span class="muted" id="itms-signin-status-detail">Orders, archive and kits come from ITMS. Sign in to look them up and send installs.</span>
+                </div>
+            </div>
             <div class="itms-signin-body" data-cap="itms.connect">
                 <p class="muted itms-signin-note">Use your ITMS portal account. Only orders from the bond above are shown, so other bonds never mix into your counts.</p>
                 <label class="c-field">

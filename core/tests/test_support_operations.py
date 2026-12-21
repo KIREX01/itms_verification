@@ -99,7 +99,7 @@ class SupportOperationsTests(TestCase):
         self.assertEqual(triage["problem_pairs"][0]["plate"], "UMA777EE")
         self.assertIn("ITMS timeout", triage["problem_pairs"][0]["note"])
 
-        with patch("core.services.config_service.get_setting", side_effect=lambda k, default=None: "mock" if k == "submission.backend" else True):
+        with patch("core.services.config_service.get_setting", side_effect=lambda k, default=None, base_dir=None: "mock" if k == "submission.backend" else True):
             res = support_ops.retry_failed_submissions(
                 self.eagles_tl,
                 actor=self.admin,

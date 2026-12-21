@@ -1,17 +1,28 @@
 {% extends "backoffice/base.html" %}
 {% block title %}Access request{% endblock %}
 {% block content %}
-<div class="bo-head"><div><h1>{{ req.full_name }}</h1><p>{{ req.email }} · <span class="pill">{{ req.get_status_display }}</span></p></div>
-    <a class="bo-btn" href="{% url 'backoffice:access_list' %}">← All requests</a></div>
+<div class="bo-head">
+    <div>
+        <h1>{{ req.full_name }}</h1>
+        <p>{{ req.email }} · <span class="pill {% if req.status == 'PENDING' %}warn{% elif req.status == 'USED' or req.status == 'GRANTED' %}ok{% elif req.status == 'REJECTED' or req.status == 'REVOKED' %}danger{% else %}muted{% endif %}">{{ req.get_status_display }}</span></p>
+    </div>
+    <a class="bo-btn" href="{% url 'backoffice:access_list' %}">← All requests</a>
+</div>
 
 {% if burned %}<div class="bo-msg error">This email is burned. It can never be granted access.</div>{% endif %}
-{% if existing_user %}<div class="bo-msg warning">An account already uses this email: <a href="{% url 'backoffice:person_detail' existing_user.pk %}">{{ existing_user.username }}</a>. Assign roles there instead.</div>{% endif %}
+{% if existing_user %}
+<div class="bo-msg warning">
+    Linked account: <a href="{% url 'backoffice:person_detail' existing_user.pk %}">{{ existing_user.username }}</a>
+    (<span class="pill {% if target_state == 'ACTIVE' %}ok{% elif target_state == 'SUSPENDED' %}warn{% else %}danger{% endif %}">{{ target_state|title }}</span>).
+</div>
+{% endif %}
 
 <div class="bo-two">
 <div class="bo-card">
     <h2>Request</h2>
     <dl class="bo-kv">
         <dt>Asked for</dt><dd>{{ req.get_requested_role_display }} @ {{ req.bond_code }}</dd>
+        {% if req.granted_role %}<dt>Granted as</dt><dd>{{ req.get_granted_role_display }} @ {{ req.granted_bond }}</dd>{% endif %}
         <dt>Company email</dt><dd>{{ req.company_email|default:"—" }}</dd>
         <dt>Phone</dt><dd>{{ req.phone|default:"—" }}</dd>
         <dt>Source</dt><dd>{{ req.get_source_display }}{% if req.invited_by %} ({{ req.invited_by.username }}){% endif %}</dd>
@@ -20,37 +31,103 @@
         <dt>Requested</dt><dd>{{ req.created_at|date:"Y-m-d H:i" }}</dd>
         {% if req.reviewed_by %}<dt>Reviewed</dt><dd>{{ req.reviewed_by.username }} · {{ req.reviewed_at|date:"Y-m-d H:i" }}{% if req.review_note %} · {{ req.review_note }}{% endif %}</dd>{% endif %}
         {% if req.invite_expires_at and req.status == 'GRANTED' %}<dt>Invite expires</dt><dd>{{ req.invite_expires_at|date:"Y-m-d H:i" }} ({{ req.invite_attempts }} wrong code attempt(s))</dd>{% endif %}
-        {% if req.created_user %}<dt>Account</dt><dd><a href="{% url 'backoffice:person_detail' req.created_user.pk %}">{{ req.created_user.username }}</a></dd>{% endif %}
+        {% if existing_user %}
+        <dt>Linked user</dt>
+        <dd>
+            <a href="{% url 'backoffice:person_detail' existing_user.pk %}">{{ existing_user.username }}</a>
+            <span class="pill {% if target_state == 'ACTIVE' %}ok{% elif target_state == 'SUSPENDED' %}warn{% else %}danger{% endif %}">{{ target_state|title }}</span>
+        </dd>
+        <dt>Active roles</dt>
+        <dd>{% for m in target_roles %}<span class="pill">{{ m.get_role_display }} @ {{ m.bond_code }}</span>{% empty %}<span class="bo-muted">None</span>{% endfor %}</dd>
+        {% endif %}
     </dl>
 </div>
 
-<div class="bo-card">
-{% if req.status == 'PENDING' %}
+<div class="bo-card bo-access-stack">
+{% if req.status == 'PENDING' or req.status == 'EXPIRED' %}
     <h2>Decide</h2>
     <form method="post" style="display:flex; flex-direction:column; gap:10px;">{% csrf_token %}
-        <div class="bo-field"><label>Role</label><select name="role">{% for v, l in roles %}<option value="{{ v }}" {% if v == req.requested_role %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-        <div class="bo-field"><label>Bond</label><select name="bond_code">
+        <div class="bo-field"><label for="ad-role">Role</label><select id="ad-role" name="role">{% for v, l in roles %}<option value="{{ v }}" {% if v == req.requested_role %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+        <div class="bo-field"><label for="ad-bond">Bond</label><select id="ad-bond" name="bond_code">
             {% for code, name in bonds %}<option value="{{ code }}" {% if code == req.bond_code %}selected{% endif %}>{{ name }} ({{ code }})</option>{% endfor %}
             <option value="{{ req.bond_code }}" {% if not bonds %}selected{% endif %}>{{ req.bond_code }} (as requested)</option>
         </select></div>
-        <div class="bo-field"><label>Company email (required for TL / QI / Supervisor)</label><input type="email" name="company_email" value="{{ req.company_email }}"></div>
-        <div class="bo-field"><label>Note</label><input type="text" name="note" placeholder="optional"></div>
-        <div style="display:flex; gap:8px;">
+        <div class="bo-field"><label for="ad-company">Company email (required for TL / QI / Supervisor)</label><input id="ad-company" type="email" name="company_email" value="{{ req.company_email }}"></div>
+        <div class="bo-field"><label for="ad-note">Note</label><input id="ad-note" type="text" name="note" placeholder="optional"></div>
+        <div class="bo-row-actions">
             <button class="bo-btn ok" name="action" value="grant">Grant &amp; send invite</button>
             <button class="bo-btn danger" name="action" value="reject" formnovalidate>Reject</button>
         </div>
     </form>
-{% elif req.status == 'GRANTED' or req.status == 'EXPIRED' %}
+    {% if req.status == 'EXPIRED' and not req.granted_role %}
+    <p class="bo-muted">This request expired before an account was created. You can still grant a fresh invite above or reject it.</p>
+    {% endif %}
+{% elif req.status == 'GRANTED' %}
     <h2>Invite</h2>
-    {% if req.granted_role %}
     <p>Granted as <strong>{{ req.get_granted_role_display }} @ {{ req.granted_bond }}</strong>. The person creates their account with the code and link we emailed.</p>
-    <form method="post" style="display:flex; gap:8px;">{% csrf_token %}
-        <button class="bo-btn" name="action" value="reissue">Re-send invite (new code)</button>
-        <button class="bo-btn danger" name="action" value="reject">Withdraw</button>
-    </form>
-    {% else %}<p class="bo-muted">This request expired before it was granted.</p>{% endif %}
+    <div class="bo-row-actions">
+        <form method="post">{% csrf_token %}
+            <button class="bo-btn" name="action" value="reissue">Re-send invite (new code)</button>
+        </form>
+        <form method="post">{% csrf_token %}
+            <button class="bo-btn danger" name="action" value="reject">Reject</button>
+        </form>
+    </div>
+    <div class="bo-subcard">
+        <h3>Revoke invite</h3>
+        <form method="post" class="bo-ctrl-drawer">{% csrf_token %}
+            <input type="hidden" name="action" value="revoke">
+            <p class="bo-ctrl-banner danger">Cancel this invite immediately so it cannot be redeemed?</p>
+            {% include "backoffice/_confirm.html" %}
+            <div class="bo-ctrl-submit"><button type="submit" class="bo-btn danger small">Revoke invite</button></div>
+        </form>
+    </div>
 {% else %}
-    <h2>Closed</h2><p class="bo-muted">This request is {{ req.get_status_display|lower }}.</p>
+    <h2>{% if req.status == 'USED' %}Account &amp; access{% else %}Closed{% endif %}</h2>
+    <p class="bo-muted">This request is {{ req.get_status_display|lower }}{% if req.granted_role %} ({{ req.get_granted_role_display }} @ {{ req.granted_bond }}){% endif %}.</p>
+{% endif %}
+
+{% if req.status == 'USED' or existing_user and req.status != 'REVOKED' and req.status != 'GRANTED' %}
+    {% if req.status != 'REVOKED' %}
+    <div class="bo-subcard">
+        <h3>Revoke granted access</h3>
+        <p class="bo-muted bo-note">Marks this request revoked and removes the granted role at {{ req.granted_bond|default:req.bond_code }}.</p>
+        <form method="post" class="bo-ctrl-drawer">{% csrf_token %}
+            <input type="hidden" name="action" value="revoke">
+            <label class="bo-ctrl-check"><input type="checkbox" name="suspend_user"><span>Also suspend user account</span></label>
+            {% include "backoffice/_confirm.html" %}
+            <div class="bo-ctrl-submit"><button type="submit" class="bo-btn danger small">Revoke granted access</button></div>
+        </form>
+    </div>
+    {% endif %}
+{% endif %}
+
+{% if existing_user %}
+    {% if target_state == 'ACTIVE' %}
+    <div class="bo-subcard">
+        <h3>Suspend user account</h3>
+        <p class="bo-muted bo-note">Signs {{ existing_user.username }} out everywhere and blocks sign-in.</p>
+        <form method="post" class="bo-ctrl-drawer">{% csrf_token %}
+            <input type="hidden" name="action" value="suspend_account">
+            {% with reason_required=1 %}{% include "backoffice/_confirm.html" %}{% endwith %}
+            <div class="bo-ctrl-submit"><button type="submit" class="bo-btn danger small">Suspend user account</button></div>
+        </form>
+    </div>
+    {% elif target_state == 'SUSPENDED' %}
+    <div class="bo-subcard">
+        <h3>Reinstate user account</h3>
+        <p class="bo-muted bo-note">Allows {{ existing_user.username }} to sign in again.</p>
+        <form method="post" class="bo-ctrl-drawer">{% csrf_token %}
+            <input type="hidden" name="action" value="reinstate_account">
+            {% include "backoffice/_confirm.html" %}
+            <div class="bo-ctrl-submit"><button type="submit" class="bo-btn ok small">Reinstate user account</button></div>
+        </form>
+    </div>
+    {% endif %}
+    <div class="bo-row-actions">
+        <a class="bo-btn small" href="{% url 'backoffice:person_detail' existing_user.pk %}">Manage profile &amp; roles</a>
+        <a class="bo-btn danger small" href="{% url 'backoffice:person_detail' existing_user.pk %}#account">Ban permanently</a>
+    </div>
 {% endif %}
 </div>
 </div>

@@ -215,14 +215,15 @@ def get_date_driven_plate_totals(
     stock_recon = {}
 
     try:
-        from core.services import stock_monitoring_service
+        from core.services import bond_scope, stock_monitoring_service
         from core.models import StockDispatchScan
         if is_all:
-            discrepancy_scans = list(
-                StockDispatchScan.objects.filter(
-                    status=StockDispatchScan.Status.UNRESOLVED_DISCREPANCY
-                ).order_by("-work_date", "registration_number")
+            discrepancy_qs = StockDispatchScan.objects.filter(
+                status=StockDispatchScan.Status.UNRESOLVED_DISCREPANCY
             )
+            if facility_code:
+                discrepancy_qs = discrepancy_qs.filter(facility_code__iexact=facility_code)
+            discrepancy_scans = list(discrepancy_qs.order_by("-work_date", "registration_number"))
             for scan in discrepancy_scans:
                 c_u = normalizer.canonicalize(scan.registration_number)
                 if c_u and c_u not in seen_unallocated_plates:
@@ -234,7 +235,11 @@ def get_date_driven_plate_totals(
                         "date": scan.work_date.strftime("%d.%m.%Y") if scan.work_date else formatted_date,
                     })
         else:
-            stock_recon = stock_monitoring_service.compute_daily_reconciliation(selected_suffix)
+            if facility_code and not bond_scope.current_bond():
+                with bond_scope.bond_scope(facility_code):
+                    stock_recon = stock_monitoring_service.compute_daily_reconciliation(selected_suffix)
+            else:
+                stock_recon = stock_monitoring_service.compute_daily_reconciliation(selected_suffix)
             for u_plate in stock_recon.get("unallocated_plates", []):
                 c_u = normalizer.canonicalize(u_plate)
                 if c_u and c_u not in seen_unallocated_plates:

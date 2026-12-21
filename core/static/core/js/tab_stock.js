@@ -130,6 +130,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 closeEditLedgerModal();
                 return;
             }
+            const listSearch = document.getElementById('stock-list-search');
+            if (listSearch && document.activeElement === listSearch && listSearch.value) {
+                clearStockListSearch();
+                return;
+            }
             if (isEditing) {
                 document.activeElement.blur();
             }
@@ -243,6 +248,8 @@ function setStockMode(mode) {
     } else if (mode === 'movements' && STOCK_MOVEMENT_TYPES.indexOf(stockAddMovement) === -1) {
         onPasteMovementTypeChange(stockCanEdit() ? 'DELIVERY' : 'RETURN', true);
     }
+
+    updateStockSearchCount();
 }
 
 // -----------------------------------------------------------------------------
@@ -979,18 +986,41 @@ function onPasteMovementTypeChange(val, fromMode = false) {
     renderStockAddPreview();
 }
 
+const STOCK_CONFIRM_ACTIONS = {
+    DISPATCH: 'Dispatch to the line',
+    DELIVERY: 'Delivery in',
+    RETURN: 'Line return',
+    TRANSFER_IN: 'Bond transfer in',
+    TRANSFER_OUT: 'Bond transfer out',
+    AUDIT: 'Count in the safe room',
+};
+
 async function processStockPaste() {
-    const raw = document.getElementById('stock-paste-area').value;
+    const area = document.getElementById('stock-paste-area');
+    const raw = area ? area.value : '';
     const plates = parseStockPlates(raw).plates;
 
     if (plates.length === 0) {
         notify('No plates found. Scan, type or paste at least one plate.', 'warning');
-        const area = document.getElementById('stock-paste-area');
         if (area) area.focus();
         return;
     }
 
     const move = stockAddMovement;
+    const actionLabel = STOCK_CONFIRM_ACTIONS[move] || 'Stock update';
+    const catEl = document.getElementById('stock-category-select');
+    const category = (catEl && catEl.value) ? catEl.value : currentStockCategory;
+    const catLabel = stockCatLabel(category);
+    const count = plates.length;
+    const confirmMsg = `Confirm ${actionLabel}?\n\n`
+        + `Action: ${actionLabel}\n`
+        + `Plates: ${count} ${count === 1 ? 'plate' : 'plates'}\n`
+        + `Category: ${catLabel}`;
+
+    if (!window.confirm(confirmMsg)) {
+        return;
+    }
+
     const target = stockModeForMovement(move);
     if (currentStockMode !== target) setStockMode(target);
 
@@ -1025,9 +1055,8 @@ async function processStockPaste() {
         if (go) go.disabled = false;
     }
 
-    if (ok) {
-        const area = document.getElementById('stock-paste-area');
-        if (area) area.value = '';
+    if (ok && area) {
+        area.value = '';
     }
     renderStockAddPreview();
 }
@@ -1512,6 +1541,13 @@ async function downloadCsvFile(url, fallbackFilename) {
     }
 }
 
+function setStockExportMenuOpen(open) {
+    const menu = document.getElementById('stock-export-dropdown');
+    const trigger = document.getElementById('btn-export-stock-menu');
+    if (menu) menu.style.display = open ? 'block' : 'none';
+    if (trigger) trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
 function toggleStockExportMenu(event) {
     if (event) {
         event.stopPropagation();
@@ -1520,12 +1556,12 @@ function toggleStockExportMenu(event) {
     const menu = document.getElementById('stock-export-dropdown');
     if (!menu) return;
     const isVisible = menu.style.display === 'block';
-    menu.style.display = isVisible ? 'none' : 'block';
+    setStockExportMenuOpen(!isVisible);
 
     if (!isVisible) {
         const closeMenu = (e) => {
             if (!menu.contains(e.target)) {
-                menu.style.display = 'none';
+                setStockExportMenuOpen(false);
                 document.removeEventListener('click', closeMenu);
             }
         };
@@ -1535,43 +1571,37 @@ function toggleStockExportMenu(event) {
 
 function exportDispatchCSV() {
     const suf = currentStockDateSuffix || 'today';
-    const menu = document.getElementById('stock-export-dropdown');
-    if (menu) menu.style.display = 'none';
+    setStockExportMenuOpen(false);
     downloadCsvFile(`/api/stock/export/category/dispatched/?date=${encodeURIComponent(suf)}`, `shift_${suf}_dispatched.csv`);
 }
 
 function exportMovementsCSV() {
     const suf = currentStockDateSuffix || 'today';
-    const menu = document.getElementById('stock-export-dropdown');
-    if (menu) menu.style.display = 'none';
+    setStockExportMenuOpen(false);
     downloadCsvFile(`/api/stock/export/category/movements/?date=${encodeURIComponent(suf)}`, `shift_${suf}_movements.csv`);
 }
 
 function exportAuditCSV() {
     const suf = currentStockDateSuffix || 'today';
-    const menu = document.getElementById('stock-export-dropdown');
-    if (menu) menu.style.display = 'none';
+    setStockExportMenuOpen(false);
     downloadCsvFile(`/api/stock/export/category/audit/?date=${encodeURIComponent(suf)}`, `shift_${suf}_audit.csv`);
 }
 
 function exportUnregistered() {
     const suf = currentStockDateSuffix || 'today';
-    const menu = document.getElementById('stock-export-dropdown');
-    if (menu) menu.style.display = 'none';
+    setStockExportMenuOpen(false);
     downloadCsvFile(`/api/stock/export/unregistered/?date_suffix=${encodeURIComponent(suf)}`, `unregistered_stocktake_${suf}.csv`);
 }
 
 function exportStockCSV() {
     const suf = currentStockDateSuffix || 'today';
-    const menu = document.getElementById('stock-export-dropdown');
-    if (menu) menu.style.display = 'none';
+    setStockExportMenuOpen(false);
     downloadCsvFile(`/api/stock/export/csv/?date_suffix=${encodeURIComponent(suf)}`, `itms_stock_reconciliation_${suf}.csv`);
 }
 
 function exportCategoryFromStock(category) {
     const suf = currentStockDateSuffix || 'today';
-    const menu = document.getElementById('stock-export-dropdown');
-    if (menu) menu.style.display = 'none';
+    setStockExportMenuOpen(false);
     downloadCsvFile(`/api/stock/export/category/${encodeURIComponent(category)}/?date=${encodeURIComponent(suf)}`, `shift_${suf}_${category}.csv`);
 }
 
@@ -1666,9 +1696,12 @@ async function fetchStockDetails() {
         const data = await res.json();
 
         if (data.success) {
-            renderDispatchesTable(data.dispatches);
-            renderMovementsTable(data.movements);
-            renderAuditsTable(data.audits);
+            cachedDispatchesList = data.dispatches || [];
+            cachedMovementsList = data.movements || [];
+            cachedAuditsList = data.audits || [];
+            renderDispatchesTable(cachedDispatchesList);
+            renderMovementsTable(cachedMovementsList);
+            renderAuditsTable(cachedAuditsList);
         } else {
             stockShowListProblem(data.error);
         }
@@ -1801,7 +1834,57 @@ function stockLedgerText(text) {
 }
 
 let cachedDispatchesList = [];
+let cachedMovementsList = [];
+let cachedAuditsList = [];
 let currentDispatchFilter = 'all';
+let currentStockSearchQuery = '';
+const STOCK_LIST_MATCH_COUNTS = { dispatch: 0, movements: 0, audit: 0 };
+
+function stockMatchesQuery(fields, query) {
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return true;
+    const qCompact = q.replace(/\s+/g, '');
+    const hay = fields
+        .filter(v => v !== null && v !== undefined && v !== '')
+        .map(v => String(v))
+        .join(' ')
+        .toLowerCase();
+    if (hay.includes(q)) return true;
+    return qCompact.length > 0 && hay.replace(/\s+/g, '').includes(qCompact);
+}
+
+function updateStockSearchCount() {
+    const countEl = document.getElementById('stock-list-search-count');
+    if (!countEl) return;
+    if (!currentStockSearchQuery || currentStockMode === 'ledger') {
+        countEl.hidden = true;
+        countEl.textContent = '';
+        return;
+    }
+    const n = STOCK_LIST_MATCH_COUNTS[currentStockMode] || 0;
+    countEl.textContent = `${n} ${n === 1 ? 'match' : 'matches'}`;
+    countEl.hidden = false;
+}
+
+function onStockListSearchInput(val) {
+    currentStockSearchQuery = String(val || '').trim();
+    const clearBtn = document.getElementById('btn-stock-search-clear');
+    if (clearBtn) {
+        clearBtn.style.display = currentStockSearchQuery ? 'inline-flex' : 'none';
+    }
+    applyDispatchFilter();
+    applyMovementsFilter();
+    applyAuditsFilter();
+}
+
+function clearStockListSearch() {
+    const input = document.getElementById('stock-list-search');
+    if (input) {
+        input.value = '';
+        input.focus();
+    }
+    onStockListSearchInput('');
+}
 
 function filterDispatchTable(filterType) {
     currentDispatchFilter = filterType || 'all';
@@ -1824,27 +1907,51 @@ function applyDispatchFilter() {
     tbody.innerHTML = '';
 
     if (!cachedDispatchesList || cachedDispatchesList.length === 0) {
+        STOCK_LIST_MATCH_COUNTS.dispatch = 0;
+        updateStockSearchCount();
         const canAdd = typeof hasCap === 'function' ? hasCap('stock.scan', 'stock.edit') : true;
         stockSetEmpty('#table-stock-dispatch', 7, stockEmptyHtml('Nothing taken to the line yet on this day.', canAdd ? 'Scan or paste plates above to dispatch them.' : ''));
         return;
     }
-    stockMarkFilled('#table-stock-dispatch');
 
     const filtered = cachedDispatchesList.filter(d => {
         const isBlocked = d.status_code === 'NOT_ON_STOCK' || (d.status_label || '').includes('NOT ON STOCK') || (d.badge_class || '').includes('badge-red');
         const isUnalloc = (d.status_label || '').includes('Unresolved') || (d.status || '').includes('Unresolved') || (d.status_label || '').includes('Discrepancy');
-        if (currentDispatchFilter === 'blocked') return isBlocked;
-        if (currentDispatchFilter === 'unallocated') return isUnalloc;
-        if (currentDispatchFilter === 'valid') return !isBlocked && !isUnalloc;
-        return true;
+        if (currentDispatchFilter === 'blocked' && !isBlocked) return false;
+        if (currentDispatchFilter === 'unallocated' && !isUnalloc) return false;
+        if (currentDispatchFilter === 'valid' && (isBlocked || isUnalloc)) return false;
+
+        const statusLabel = stockPlain(d.status_label || d.status || (isBlocked ? 'Not on stock' : 'On the line'));
+        return stockMatchesQuery([
+            d.registration_number,
+            d.kit_code || (d.registration_number ? `IK-${d.registration_number}` : ''),
+            d.gps_tracker,
+            d.plate_category,
+            stockCatLabel(d.plate_category),
+            d.partner,
+            d.ref,
+            statusLabel,
+            d.status_label,
+            d.status,
+            d.status_code,
+            d.operator_name,
+            d.operator_username,
+        ], currentStockSearchQuery);
     });
 
+    STOCK_LIST_MATCH_COUNTS.dispatch = filtered.length;
+    updateStockSearchCount();
+
     if (filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="stock-empty"><span class="stock-empty-title">No plates in this group.</span></td></tr>';
+        stockSetEmpty('#table-stock-dispatch', 7, stockEmptyHtml(
+            currentStockSearchQuery ? 'No matching plates or kits found.' : 'No plates in this group.',
+            currentStockSearchQuery ? 'Try a different plate, kit code, GPS, operator, or status.' : ''
+        ));
         return;
     }
+    stockMarkFilled('#table-stock-dispatch');
 
-    filtered.forEach((d, idx) => {
+    filtered.forEach((d) => {
         const tr = document.createElement('tr');
         const isBlocked = d.status_code === 'NOT_ON_STOCK' || (d.status_label || '').includes('NOT ON STOCK') || (d.badge_class || '').includes('badge-red');
         const badgeClass = isBlocked ? 'badge-red' : (d.badge_class || (d.status_code === 'NOT_ON_STOCK' ? 'badge-red' : 'badge-green'));
@@ -1854,7 +1961,7 @@ function applyDispatchFilter() {
             <td class="muted tnum">${escapeHtml((d.dispatched_at || '').substring(11, 16))}</td>
             <td>${stockPlateChip(d.registration_number, d.plate_category, isBlocked ? 'bad' : '')}</td>
             <td>${escapeHtml(stockCatLabel(d.plate_category))}</td>
-            <td class="tnum">IK-${escapeHtml(d.registration_number)}</td>
+            <td class="tnum">${escapeHtml(d.kit_code || `IK-${d.registration_number}`)}</td>
             <td class="tnum">${escapeHtml(d.gps_tracker || '-')}</td>
             <td class="${statusTone}">${escapeHtml(statusLabel)}</td>
             <td class="muted">${escapeHtml(d.operator_name || d.operator_username || '-')}</td>
@@ -1889,20 +1996,64 @@ function renderDispatchesTable(dispatches) {
     applyDispatchFilter();
 }
 
-function renderMovementsTable(movements) {
+function applyMovementsFilter() {
     const tbody = document.querySelector('#table-stock-movements tbody');
     if (!tbody) return;
     tbody.innerHTML = '';
 
-    if (!movements || movements.length === 0) {
+    if (!cachedMovementsList || cachedMovementsList.length === 0) {
+        STOCK_LIST_MATCH_COUNTS.movements = 0;
+        updateStockSearchCount();
         stockSetEmpty('#table-stock-movements', 7, stockEmptyHtml('No deliveries, returns or transfers on this day.'));
+        return;
+    }
+
+    const typeNames = { DELIVERY: 'Delivery in', RETURN: 'Line return', TRANSFER_IN: 'Bond transfer in', TRANSFER_OUT: 'Bond transfer out' };
+    const filtered = cachedMovementsList.filter(m => {
+        const platesText = Array.isArray(m.plates) ? m.plates.join(' ') : (m.plates || '');
+        const sampleText = m.sample_plates || '';
+        const kitCodes = [sampleText, platesText]
+            .join(',')
+            .split(/[,\s]+/)
+            .map(p => p.trim())
+            .filter(Boolean)
+            .map(p => `IK-${p}`)
+            .join(' ');
+        return stockMatchesQuery([
+            sampleText,
+            platesText,
+            kitCodes,
+            m.kit_code,
+            m.gps_tracker,
+            m.type,
+            typeNames[m.type],
+            stockPlain(m.type),
+            m.category,
+            stockCatLabel(m.category),
+            m.partner,
+            stockPlain(m.partner),
+            m.ref,
+            m.operator_name,
+            m.operator_username,
+            m.status,
+            m.time,
+        ], currentStockSearchQuery);
+    });
+
+    STOCK_LIST_MATCH_COUNTS.movements = filtered.length;
+    updateStockSearchCount();
+
+    if (filtered.length === 0) {
+        stockSetEmpty('#table-stock-movements', 7, stockEmptyHtml(
+            'No matching deliveries, returns or transfers found.',
+            'Try a different plate, partner, reference, or type.'
+        ));
         return;
     }
     stockMarkFilled('#table-stock-movements');
 
-    movements.forEach((m, idx) => {
+    filtered.forEach((m) => {
         const tr = document.createElement('tr');
-        const typeNames = { DELIVERY: 'Delivery in', RETURN: 'Line return', TRANSFER_IN: 'Bond transfer in', TRANSFER_OUT: 'Bond transfer out' };
         const samples = String(m.sample_plates || '').split(',').map(x => x.trim()).filter(Boolean);
         const sampleHtml = samples.length
             ? samples.slice(0, 3).map(x => stockPlateChip(x, m.category)).join(' ') + (samples.length > 3 ? ` <span class="muted">+${samples.length - 3}</span>` : '')
@@ -1925,19 +2076,54 @@ function renderMovementsTable(movements) {
     });
 }
 
-function renderAuditsTable(audits) {
+function renderMovementsTable(movements) {
+    cachedMovementsList = movements || [];
+    applyMovementsFilter();
+}
+
+function applyAuditsFilter() {
     const tbody = document.querySelector('#table-stock-audit tbody');
     if (!tbody) return;
     tbody.innerHTML = '';
 
-    if (!audits || audits.length === 0) {
+    if (!cachedAuditsList || cachedAuditsList.length === 0) {
+        STOCK_LIST_MATCH_COUNTS.audit = 0;
+        updateStockSearchCount();
         const canAdd = typeof hasCap === 'function' ? hasCap('stock.scan', 'stock.edit') : true;
         stockSetEmpty('#table-stock-audit', 6, stockEmptyHtml('No plates counted on this day yet.', canAdd ? 'Scan or paste the boxes in the safe room above.' : ''));
         return;
     }
+
+    const filtered = cachedAuditsList.filter(a => stockMatchesQuery([
+        a.plate,
+        a.kit_code || (a.plate ? `IK-${a.plate}` : ''),
+        a.gps_tracker,
+        a.front_ble,
+        a.rear_ble,
+        a.category,
+        stockCatLabel(a.category),
+        a.partner,
+        a.ref,
+        a.operator_name,
+        a.operator_username,
+        a.status,
+        a.status_label,
+        'Counted',
+    ], currentStockSearchQuery));
+
+    STOCK_LIST_MATCH_COUNTS.audit = filtered.length;
+    updateStockSearchCount();
+
+    if (filtered.length === 0) {
+        stockSetEmpty('#table-stock-audit', 6, stockEmptyHtml(
+            'No matching counted kits found.',
+            'Try a different plate, kit code, GPS tracker, or beacon.'
+        ));
+        return;
+    }
     stockMarkFilled('#table-stock-audit');
 
-    audits.forEach((a, idx) => {
+    filtered.forEach((a) => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
             <td>${stockPlateChip(a.plate, a.category)}</td>
@@ -1951,6 +2137,11 @@ function renderAuditsTable(audits) {
         tr.onclick = () => inspectPlate(a.plate);
         tbody.appendChild(tr);
     });
+}
+
+function renderAuditsTable(audits) {
+    cachedAuditsList = audits || [];
+    applyAuditsFilter();
 }
 
 // -----------------------------------------------------------------------------

@@ -36,7 +36,13 @@ def api_reports_monthly(request: HttpRequest) -> JsonResponse:
         request.user,
         requested_bond=request.GET.get("bond") or request.GET.get("facility_code"),
     )
-    summary = monthly_report_service.get_monthly_summary(year, month, bond_code=bond_code, include_records=False)
+    from core.services import account_scope
+    scoped_acct = account_scope.report_account_for(
+        request.user, "" if bond_code == "__NONE__" else bond_code
+    ) or ""
+    summary = monthly_report_service.get_monthly_summary(
+        year, month, bond_code=bond_code, include_records=False, account_email=scoped_acct
+    )
     return JsonResponse({"success": True, **summary})
 
 
@@ -62,11 +68,16 @@ def api_reports_monthly_export(request: HttpRequest) -> HttpResponse:
             request.user,
             requested_bond=request.GET.get("bond") or request.GET.get("facility_code"),
         )
+        from core.services import account_scope
+        scoped_acct = account_scope.report_account_for(
+            request.user, "" if bond_code == "__NONE__" else bond_code
+        ) or ""
         filename, csv_text = monthly_report_service.generate_monthly_csv(
             year,
             month,
             bond_code=bond_code,
             section=request.GET.get("section", "all"),
+            account_email=scoped_acct,
         )
     except ValueError as exc:
         return JsonResponse({"success": False, "error": str(exc)}, status=400)

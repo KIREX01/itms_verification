@@ -2,32 +2,41 @@
 {% load close_ui %}
 {% block title %}Inbox{% endblock %}
 {% block content %}
-{% with waiting=stats.needs_role|add:stats.pending_requests|add:nav_pending_devices|add:stats.open_flags %}
 <div class="bo-head"><div>
     <h1>Inbox</h1>
-    <p>{% if waiting or grace_users or failing_services or clones or expired_itms %}Things waiting for you across every bond.{% else %}Nothing is waiting for you.{% endif %}</p>
+    <p>{% if attention_total %}Things waiting for you across every bond.{% else %}Nothing is waiting for you.{% endif %}</p>
 </div></div>
 
 {% for f in failing_services %}<div class="bo-msg error">{% icon "alert" %}<span>{{ f.machine }}: {{ f.services|join:", " }} failing. <a href="{% url 'backoffice:services' %}">Open Services</a></span></div>{% endfor %}
 {% for c in clones %}<div class="bo-msg error">{% icon "alert" %}<span>Install "{{ c.name }}" was copied to another computer (detected {{ c.clone_detected_at|date:"Y-m-d H:i" }} from {{ c.last_ip|default:"unknown IP" }}). It was revoked automatically. <a href="{% url 'backoffice:installs' %}">Open Installs</a></span></div>{% endfor %}
 
 <section class="bo-card bo-inbox" aria-labelledby="inbox-h">
-    <h2 id="inbox-h">Needs you</h2>
-    {% if waiting or stats.failed_24h or grace_users or expired_itms %}
+    <h2 id="inbox-h">Needs you{% if attention_total %} <span class="pill warn">{{ attention_total }}</span>{% endif %}</h2>
+    {% if attention_total %}
     <ul class="bo-inbox-list">
         {% if stats.needs_role %}<li><a href="{% url 'backoffice:people_list' %}?needs_role=1">{% icon "team" %}<span><strong>{{ stats.needs_role }}</strong> new sign-up{{ stats.needs_role|pluralize }} waiting for a role</span>{% icon "chevron-right" %}</a></li>{% endif %}
         {% if stats.pending_requests %}<li><a href="{% url 'backoffice:access_list' %}">{% icon "add" %}<span><strong>{{ stats.pending_requests }}</strong> access request{{ stats.pending_requests|pluralize }} to decide</span>{% icon "chevron-right" %}</a></li>{% endif %}
-        {% if nav_pending_devices %}<li><a href="{% url 'backoffice:devices' %}">{% icon "phone" %}<span><strong>{{ nav_pending_devices }}</strong> device{{ nav_pending_devices|pluralize }} waiting for approval</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if nav_pending_devices %}<li><a href="{% url 'backoffice:devices' %}">{% icon "phone" %}<span><strong>{{ nav_pending_devices }}</strong> device{{ nav_pending_devices|pluralize }} waiting for approval{% if stats.ineligible_pending %} <span class="bo-muted">(including {{ stats.ineligible_pending }} ineligible)</span>{% endif %}</span>{% icon "chevron-right" %}</a></li>{% endif %}
         {% if stats.open_flags %}<li><a href="{% url 'backoffice:bonds' %}">{% icon "flag" %}<span><strong>{{ stats.open_flags }}</strong> open quality flag{{ stats.open_flags|pluralize }}</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if nav_unread_photos %}<li><a href="{% url 'backoffice:support_hub' %}?issues=1">{% icon "image" %}<span><strong>{{ nav_unread_photos }}</strong> unread or OCR-failed photo{{ nav_unread_photos|pluralize }}</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if stats.outbox_waiting %}<li><a href="{% url 'backoffice:support_hub' %}?issues=1">{% icon "send" %}<span><strong>{{ stats.outbox_waiting }}</strong> offline outbox install{{ stats.outbox_waiting|pluralize }} waiting to send</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if stats.conflicts %}<li class="bad"><a href="{% url 'backoffice:support_hub' %}?issues=1">{% icon "alert" %}<span><strong>{{ stats.conflicts }}</strong> plate/order conflict{{ stats.conflicts|pluralize }} to resolve</span>{% icon "chevron-right" %}</a></li>{% endif %}
         {% if stats.failed_24h %}<li class="bad"><a href="{% url 'backoffice:reports' %}">{% icon "alert" %}<span><strong>{{ stats.failed_24h }}</strong> ITMS submission{{ stats.failed_24h|pluralize }} failed in the last 24 hours</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if stats.locked_accounts %}<li class="bad"><a href="{% url 'backoffice:signins' %}?show=failed">{% icon "lock" %}<span><strong>{{ stats.locked_accounts }}</strong> locked-out username{{ stats.locked_accounts|pluralize }}</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if stats.security_alerts_24h %}<li class="bad"><a href="{% url 'backoffice:signins' %}">{% icon "alert" %}<span><strong>{{ stats.security_alerts_24h }}</strong> security alert{{ stats.security_alerts_24h|pluralize }} in the last 24 hours</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if stats.expired_temp_devices %}<li><a href="{% url 'backoffice:devices' %}?status=EXPIRED">{% icon "clock" %}<span><strong>{{ stats.expired_temp_devices }}</strong> expired temporary device access</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if stats.expiring_soon_devices %}<li><a href="{% url 'backoffice:devices' %}?status=APPROVED">{% icon "clock" %}<span><strong>{{ stats.expiring_soon_devices }}</strong> temporary device access expiring within 4 hours</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if stats.expired_temp_accounts %}<li class="bad"><a href="{% url 'backoffice:people_list' %}">{% icon "clock" %}<span><strong>{{ stats.expired_temp_accounts }}</strong> account{{ stats.expired_temp_accounts|pluralize }} whose temporary access window expired</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if stats.pending_installs %}<li><a href="{% url 'backoffice:installs' %}">{% icon "laptop" %}<span><strong>{{ stats.pending_installs }}</strong> laptop install{{ stats.pending_installs|pluralize }} awaiting enrollment</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if stats.offline_installs %}<li><a href="{% url 'backoffice:installs' %}">{% icon "laptop" %}<span><strong>{{ stats.offline_installs }}</strong> active laptop install{{ stats.offline_installs|pluralize }} offline &gt; 30 min</span>{% icon "chevron-right" %}</a></li>{% endif %}
+        {% if stats.email_failed %}<li class="bad"><a href="{% url 'backoffice:services' %}">{% icon "mail" %}<span><strong>{{ stats.email_failed }}</strong> failed email notification{{ stats.email_failed|pluralize }}</span>{% icon "chevron-right" %}</a></li>{% endif %}
         {% for e in expired_itms %}<li class="bad"><a href="{% url 'backoffice:person_detail' e.user.pk %}">{% icon "alert" %}<span><strong>{{ e.user.get_full_name|default:e.user.username }}</strong>: ITMS sign-in for {{ e.email }} has expired (since {{ e.since|date:"j M H:i" }}). Their orders, kits and queued installs stop syncing until they sign in to ITMS again.</span>{% icon "chevron-right" %}</a></li>{% endfor %}
         {% for u in grace_users %}<li><a href="{% url 'backoffice:person_detail' u.pk %}">{% icon "mail" %}<span><strong>{{ u.get_full_name|default:u.username }}</strong> has no company email yet. Their role stops working on {{ u.account_state.company_email_grace_until|date:"j M Y" }}.</span>{% icon "chevron-right" %}</a></li>{% endfor %}
     </ul>
     {% else %}
-    <p class="bo-inbox-clear">{% icon "yes" %}All clear. New sign-ups, access requests, devices to approve, quality flags, failed submissions and expired ITMS sign-ins will show up here.</p>
+    <p class="bo-inbox-clear">{% icon "yes" %}All clear. New sign-ups, access requests, devices to approve, quality flags, unread photos, failed submissions, security alerts and expired ITMS sign-ins will show up here.</p>
     {% endif %}
 </section>
-{% endwith %}
 
 <div class="bo-glance" aria-label="At a glance">
     <a href="{% url 'backoffice:people_list' %}"><strong>{{ stats.people }}</strong> people</a>

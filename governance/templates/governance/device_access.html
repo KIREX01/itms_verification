@@ -37,30 +37,64 @@
 
                 {% else %}
                     <p>This device isn't authorised to use CLOSE Copilot.<br>Enter your email to get an access code.</p>
-                    <form method="POST" action="/device/" class="a-form" novalidate>
+                    <form method="POST" action="/device/" class="a-form">
                         {% csrf_token %}
                         <input type="hidden" name="action" value="send">
                         <div class="a-honeypot" aria-hidden="true"><label for="website">Website</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></div>
                         <input type="hidden" name="client_report" id="client_report" value="{}">
                         <div class="a-row">
-                            <label class="c-field" for="first_name"><span>First name <span class="a-opt">(optional)</span></span>
-                                <input class="c-input" type="text" id="first_name" name="first_name" autocomplete="given-name" value="{{ form.first_name }}"></label>
-                            <label class="c-field" for="last_name"><span>Last name <span class="a-opt">(optional)</span></span>
-                                <input class="c-input" type="text" id="last_name" name="last_name" autocomplete="family-name" value="{{ form.last_name }}"></label>
+                            <label class="c-field" for="first_name">First name *
+                                <input class="c-input" type="text" id="first_name" name="first_name" required autofocus autocomplete="given-name" value="{{ form.first_name }}">
+                                <span class="a-hint bad" id="first-name-hint" style="display:none;">Enter your first name.</span></label>
+                            <label class="c-field" for="last_name">Last name *
+                                <input class="c-input" type="text" id="last_name" name="last_name" required autocomplete="family-name" value="{{ form.last_name }}">
+                                <span class="a-hint bad" id="last-name-hint" style="display:none;">Enter your last name.</span></label>
                         </div>
-                        <label class="c-field" for="email">Email
-                            <input class="c-input" type="email" id="email" name="email" required autofocus autocomplete="email" inputmode="email" autocapitalize="none" value="{{ form.email }}">
+                        <label class="c-field" for="email">Email *
+                            <input class="c-input" type="email" id="email" name="email" required autocomplete="email" inputmode="email" autocapitalize="none" value="{{ form.email }}">
                             <span class="a-hint bad" id="email-hint" style="display:none;">Enter a valid email address.</span></label>
                         <button type="submit" class="c-btn primary a-full">{% icon "mail" %}Send access code</button>
                     </form>
                     <script>
                     (function () {
-                        var f = document.querySelector('form[action="/device/"] input[name="email"]'), hint = document.getElementById("email-hint");
-                        if (!f) return;
-                        var ok = function (v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v); };
-                        f.addEventListener("blur", function () { hint.style.display = f.value && !ok(f.value.trim()) ? "block" : "none"; });
-                        f.form.addEventListener("submit", function (e) {
-                            if (!ok(f.value.trim())) { e.preventDefault(); hint.style.display = "block"; f.focus(); }
+                        var form = document.querySelector('form[action="/device/"]');
+                        if (!form) return;
+                        var fn = document.getElementById("first_name"), fnHint = document.getElementById("first-name-hint");
+                        var ln = document.getElementById("last_name"), lnHint = document.getElementById("last-name-hint");
+                        var em = document.getElementById("email"), emHint = document.getElementById("email-hint");
+                        if (!fn || !ln || !em) return;
+                        var okName = function (v) { return v.trim().length > 0; };
+                        var okEmail = function (v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v); };
+                        fn.addEventListener("blur", function () { if (fnHint) fnHint.style.display = fn.value && !okName(fn.value) ? "block" : "none"; });
+                        fn.addEventListener("input", function () { if (fnHint && okName(fn.value)) fnHint.style.display = "none"; });
+                        ln.addEventListener("blur", function () { if (lnHint) lnHint.style.display = ln.value && !okName(ln.value) ? "block" : "none"; });
+                        ln.addEventListener("input", function () { if (lnHint && okName(ln.value)) lnHint.style.display = "none"; });
+                        em.addEventListener("blur", function () { if (emHint) emHint.style.display = em.value && !okEmail(em.value.trim()) ? "block" : "none"; });
+                        em.addEventListener("input", function () { if (emHint && okEmail(em.value.trim())) emHint.style.display = "none"; });
+                        form.addEventListener("submit", function (e) {
+                            var firstBad = null;
+                            if (!okName(fn.value)) {
+                                if (fnHint) fnHint.style.display = "block";
+                                firstBad = firstBad || fn;
+                            } else if (fnHint) {
+                                fnHint.style.display = "none";
+                            }
+                            if (!okName(ln.value)) {
+                                if (lnHint) lnHint.style.display = "block";
+                                firstBad = firstBad || ln;
+                            } else if (lnHint) {
+                                lnHint.style.display = "none";
+                            }
+                            if (!okEmail(em.value.trim())) {
+                                if (emHint) emHint.style.display = "block";
+                                firstBad = firstBad || em;
+                            } else if (emHint) {
+                                emHint.style.display = "none";
+                            }
+                            if (firstBad) {
+                                e.preventDefault();
+                                firstBad.focus();
+                            }
                         });
                     })();
                     </script>

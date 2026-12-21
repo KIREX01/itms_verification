@@ -178,9 +178,18 @@ def api_pairs_list(request: HttpRequest) -> JsonResponse:
     search = request.GET.get("search", "").strip()
     compact = request.GET.get("compact", "").strip().lower() in ("1", "true", "yes")
     try:
-        limit = max(1, min(5000, int(request.GET.get("limit", 2500))))
+        default_limit = max(50, min(5000, int(config_service.get_setting("queue.pairs_limit", 2500) or 2500)))
     except (ValueError, TypeError):
-        limit = 2500
+        default_limit = 2500
+    try:
+        render_chunk_size = max(20, min(500, int(config_service.get_setting("queue.render_chunk_size", 80) or 80)))
+    except (ValueError, TypeError):
+        render_chunk_size = 80
+    try:
+        raw_limit = request.GET.get("limit")
+        limit = max(1, min(5000, int(raw_limit))) if raw_limit not in (None, "") else default_limit
+    except (ValueError, TypeError):
+        limit = default_limit
 
     # Layer 1: Date Filter (shared with api_batch_submit)
     facility_code = _request_facility(request)
@@ -421,6 +430,8 @@ def api_pairs_list(request: HttpRequest) -> JsonResponse:
     return JsonResponse({
         "success": True,
         "count": len(pairs_data),
+        "pairs_limit": limit,
+        "render_chunk_size": render_chunk_size,
         "scope": "ALL" if is_all_dates else (scope or "SHIFT"),
         "shift_date": "ALL" if is_all_dates else target_date.strftime("%Y-%m-%d"),
         "shift_suffix": "ALL" if is_all_dates else suffix_str,
@@ -1042,11 +1053,14 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
         })
 
     elif action == "submit":
-        dry_run_param = request.POST.get("dry_run")
-        if dry_run_param is not None and str(dry_run_param).strip() != "":
-            is_dry_run = str(dry_run_param).strip().lower() in ("true", "1", "yes")
+        if config_service.is_dry_run_enforced_by_backoffice():
+            is_dry_run = True
         else:
-            is_dry_run = config_service.get_setting("submission.dry_run_mode", True)
+            dry_run_param = request.POST.get("dry_run")
+            if dry_run_param is not None and str(dry_run_param).strip() != "":
+                is_dry_run = str(dry_run_param).strip().lower() in ("true", "1", "yes")
+            else:
+                is_dry_run = config_service.is_dry_run_mode(True)
 
         # Attempt auto-linking if order is missing
         if pair.is_complete and not pair.order:
@@ -1205,11 +1219,14 @@ def api_batch_submit(request: HttpRequest) -> JsonResponse:
     if not (request.user and getattr(request.user, "is_authenticated", False)):
         return JsonResponse({"success": False, "error": "Authentication required.", "code": "AUTHENTICATION_REQUIRED"}, status=401)
 
-    dry_run_param = request.POST.get("dry_run")
-    if dry_run_param is not None and str(dry_run_param).strip() != "":
-        is_dry_run = str(dry_run_param).strip().lower() in ("true", "1", "yes")
+    if config_service.is_dry_run_enforced_by_backoffice():
+        is_dry_run = True
     else:
-        is_dry_run = config_service.get_setting("submission.dry_run_mode", True)
+        dry_run_param = request.POST.get("dry_run")
+        if dry_run_param is not None and str(dry_run_param).strip() != "":
+            is_dry_run = str(dry_run_param).strip().lower() in ("true", "1", "yes")
+        else:
+            is_dry_run = config_service.is_dry_run_mode(True)
 
     scope = request.POST.get("scope", "TODAY").upper().strip()
     date_param = (

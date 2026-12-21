@@ -37,7 +37,8 @@ def dashboard_view(request: HttpRequest) -> HttpResponse:
     device_type = device_service.get_client_device_type(request)
 
     db_info = config_service.get_active_database_info()
-    dry_run = config_service.get_setting("submission.dry_run_mode", True)
+    dry_run = config_service.is_dry_run_mode(True)
+    dry_run_locked = config_service.is_dry_run_enforced_by_backoffice()
     itms_status = auth_service.get_itms_status(user=request.user)
 
     context = {
@@ -46,6 +47,7 @@ def dashboard_view(request: HttpRequest) -> HttpResponse:
         "database_display": db_info.get("display", "SQLite"),
         "database_badge": db_info.get("badge", "SQLite"),
         "dry_run": dry_run,
+        "dry_run_locked": dry_run_locked,
         "itms_status": itms_status,
         "total_orders": InstallationOrder.objects.count(),
         "total_pairs": VehicleInstallationPair.objects.count(),
@@ -136,7 +138,7 @@ def api_stats(request: HttpRequest) -> JsonResponse:
         ).count(),
     }
 
-    dry_run = config_service.get_setting("submission.dry_run_mode", True)
+    dry_run = config_service.is_dry_run_mode(True)
     db_info = config_service.get_active_database_info()
 
     from core.services.submission_lock import is_submission_active
@@ -161,6 +163,7 @@ def api_stats(request: HttpRequest) -> JsonResponse:
         "stats": stats_payload,
         **stats_payload,
         "dry_run": dry_run,
+        "dry_run_locked": config_service.is_dry_run_enforced_by_backoffice(),
         "database": db_info.get("name", "db.sqlite3"),
         "database_vendor": db_info.get("vendor", "sqlite"),
     })

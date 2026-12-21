@@ -57,6 +57,14 @@ def admitted_device(request):
     if dev is None or dev.status != AuthorizedDevice.Status.APPROVED:
         return None
     if dev.expires_at and dev.expires_at <= timezone.now():
+        dev.status = AuthorizedDevice.Status.EXPIRED
+        dev.save(update_fields=["status"])
+        try:
+            from governance.services.fleet import security_event
+            security_event("DEVICE_EXPIRED", request=request, user=dev.user, device_id=dev.device_id,
+                           reason="Temporary device access window expired")
+        except Exception:
+            pass
         return None
     return dev
 
@@ -162,9 +170,44 @@ def _notify_admins(dev, request) -> None:
         logger.warning("Could not send device request alert: %s", exc)
 
 
-def approve(dev, actor, user=None, request=None):
+def approve(dev, actor, user=None, request=None, duration_hours: Optional[int] = None,
+            replace_existing: bool = False):
     from core.models import AuthorizedDevice
+    from core.services import device_access_service
     from governance.services import audit
+    from governance.services.fleet import security_event
+
+    target_user = user if user is not None else dev.user
+    replaced_ids = []
+    if target_user is not None:
+        slot = device_access_service.check_account_device_slots(
+            target_user, dev.device_type, exclude_device_id=dev.device_id,
+            email=(target_user.email or dev.authorized_email or ""),
+        )
+        if not slot["allowed"]:
+            if not replace_existing:
+                security_event("DEVICE_LIMIT_REACHED", request=request, user=target_user,
+                               device_id=dev.device_id, reason=slot["reason"][:200])
+                raise ValueError(slot["reason"])
+            same_type = slot.get("mobile_devs") if dev.device_type == AuthorizedDevice.DeviceType.MOBILE else slot.get("desktop_devs")
+            candidates = same_type or slot.get("all_devs") or []
+            if candidates:
+                old = candidates[0]
+                old.status = AuthorizedDevice.Status.REVOKED
+                old.block_reason = f"Replaced by {device_code(dev.device_id)}"
+                old.save(update_fields=["status", "block_reason"])
+                replaced_ids.append(old.device_id)
+                try:
+                    from governance.models import UserSessionIndex
+                    from django.contrib.sessions.models import Session
+                    keys = list(UserSessionIndex.objects.filter(device_id=old.device_id).values_list("session_key", flat=True))
+                    Session.objects.filter(session_key__in=keys).delete()
+                    UserSessionIndex.objects.filter(device_id=old.device_id).delete()
+                except Exception:
+                    pass
+                audit.record(actor, "device.replaced", target_type="device", target_id=old.device_id,
+                             target_label=f"{old.device_name} ({device_code(old.device_id)})",
+                             after={"replaced_by": dev.device_id, "user": target_user.username}, request=request)
 
     before = {"status": dev.status}
     dev.status = AuthorizedDevice.Status.APPROVED
@@ -174,8 +217,11 @@ def approve(dev, actor, user=None, request=None):
     if user is not None:
         dev.user = user
         dev.authorized_email = (user.email or "").lower()
+    is_qr = (dev.linked_via == AuthorizedDevice.LinkedVia.QR_PAIRING)
+    dev.expires_at = device_access_service.default_device_expiry_for_user(
+        target_user, is_qr_pair=is_qr, duration_hours=duration_hours
+    )
     dev.save()
-    from governance.services.fleet import security_event
     security_event("DEVICE_APPROVED", request=request, user=dev.user, device_id=dev.device_id,
                    reason=f"by {getattr(actor, 'username', actor)}")
     if actor not in ("email-code", "invite-signup") and (dev.request_email or dev.authorized_email):
@@ -187,7 +233,34 @@ def approve(dev, actor, user=None, request=None):
             logger.debug("Device approved email skipped: %s", exc)
     audit.record(actor, "device.approve", target_type="device", target_id=dev.device_id,
                  target_label=f"{dev.device_name} ({device_code(dev.device_id)})", before=before,
-                 after={"status": dev.status, "user": getattr(dev.user, "username", "")}, request=request)
+                 after={"status": dev.status, "user": getattr(dev.user, "username", ""),
+                        "expires_at": dev.expires_at.isoformat() if dev.expires_at else None,
+                        "replaced": replaced_ids}, request=request)
+    return dev
+
+
+def extend_device_access(dev, actor, hours: int, request=None):
+    """Extend or set a temporary expiry window (in hours; 0 = make permanent) on an approved device."""
+    from core.models import AuthorizedDevice
+    from governance.services import audit
+
+    before = {"status": dev.status, "expires_at": dev.expires_at.isoformat() if dev.expires_at else None}
+    now = timezone.now()
+    if hours <= 0:
+        dev.expires_at = None
+    else:
+        base = dev.expires_at if (dev.expires_at and dev.expires_at > now) else now
+        dev.expires_at = base + timedelta(hours=int(hours))
+    if dev.status == AuthorizedDevice.Status.EXPIRED:
+        dev.status = AuthorizedDevice.Status.APPROVED
+        dev.approved_by = actor if getattr(actor, "pk", None) else dev.approved_by
+        dev.approved_at = dev.approved_at or now
+    dev.save(update_fields=["status", "expires_at", "approved_by", "approved_at"])
+    audit.record(actor, "device.extend_access", target_type="device", target_id=dev.device_id,
+                 target_label=f"{dev.device_name} ({device_code(dev.device_id)})", before=before,
+                 after={"status": dev.status, "hours": hours,
+                        "expires_at": dev.expires_at.isoformat() if dev.expires_at else "permanent"},
+                 request=request)
     return dev
 
 
@@ -335,6 +408,10 @@ def send_device_code(request, dev, email: str) -> bool:
         to_email=email, code=code, name=name,
         device_label=" · ".join(x for x in (dev.device_model or dev.device_name, dev.browser) if x),
         minutes=CODE_TTL_MINUTES)
+    if ok:
+        from governance.services.fleet import security_event
+        security_event("ACTIVATION_SENT", request=request, user=user, username=email,
+                       device_id=dev.device_id, reason="6-digit device access code emailed")
     return ok
 
 
@@ -365,6 +442,8 @@ def verify_device_code(request, dev, code: str):
     dev.authorized_email = email
     dev.save(update_fields=["access_code_hash", "access_code_expires_at", "access_code_attempts",
                             "authorized_email"])
+    security_event("ACTIVATION_OK", request=request, user=user, username=email,
+                   device_id=dev.device_id, reason="6-digit device access code accepted")
     if user is not None:
         approve(dev, "email-code", user=user, request=request)
     # No account yet: the email is now proven; the device is approved when the account is created.

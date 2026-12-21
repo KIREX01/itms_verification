@@ -7,22 +7,19 @@
 
 <div class="bo-card" id="itms-sync-card">
     <h2>ITMS sync</h2>
-    <p class="bo-muted">Orders, the day's archive and kits come in from ITMS on their own in the background, so the app has no sync buttons.
+    <p class="bo-muted bo-note">Orders, the day's archive and kits come in from ITMS on their own in the background, so the app has no sync buttons.
        Set how often each one runs and how many ITMS pages it reads here. Changes reach the server now and laptops on their next check-in.</p>
-    <div class="bo-scroll"><table class="bo-table">
-    {% for s in settings_rows %}{% with p=s.key|slice:":5" %}{% if p == "sync." or p == "crawl" %}
-    <tr><td>{{ s.label }}
-            <div class="bo-muted">{% if s.type == "int" and "interval" in s.key and s.value %}Every {% widthratio s.value 60 1 %} min · {% endif %}<code>{{ s.key }}</code>{% if s.central %} · set centrally{% endif %}</div></td>
-        <td><form method="post" class="bo-inline">{% csrf_token %}
-            <input type="hidden" name="kind" value="setting"><input type="hidden" name="key" value="{{ s.key }}">
-            {% if s.type == "bool" %}<label><input type="checkbox" name="value" {% if s.value %}checked{% endif %}> on</label>
-            {% elif s.type == "select" %}<select name="value" aria-label="{{ s.label }}">{% for opt in s.options %}<option value="{{ opt }}" {% if opt == s.value %}selected{% endif %}>{{ opt }}</option>{% endfor %}</select>
-            {% elif s.type == "str" %}<input type="text" name="value" value="{{ s.value|default_if_none:'' }}" style="width:160px;" aria-label="{{ s.label }}">
-            {% else %}<input name="value" value="{{ s.value|default_if_none:'' }}" style="width:110px;" inputmode="numeric" aria-label="{{ s.label }}">{% endif %}
-            {% include "backoffice/_confirm.html" %}
-            <button class="bo-btn small">Save</button></form></td></tr>
-    {% endif %}{% endwith %}{% endfor %}
-    </table></div>
+    <div class="bo-controls-table" role="table" aria-label="ITMS sync settings">
+        <div class="bo-ctrl-head" role="row">
+            <div role="columnheader">Name</div>
+            <div role="columnheader">Description</div>
+            <div role="columnheader">Status</div>
+            <div role="columnheader">Action &amp; Confirmation</div>
+        </div>
+        {% for s in sync_settings %}
+            {% include "backoffice/_service_setting_row.html" with s=s id_prefix="sync" idx=forloop.counter %}
+        {% endfor %}
+    </div>
     <h3 class="bo-subhead">Run now on this server</h3>
     <form method="post" class="bo-sync-run">{% csrf_token %}
         <input type="hidden" name="kind" value="action"><input type="hidden" name="target" value="server">
@@ -37,27 +34,146 @@
 
 <div class="bo-card" id="connections-card">
     <h2>Connections</h2>
-    <p class="bo-muted">When a service stops answering, CLOSE stops calling it for a short while (a circuit breaker) instead of
+    <p class="bo-muted bo-note">When a service stops answering, CLOSE stops calling it for a short while (a circuit breaker) instead of
        making every page and background job wait. It then lets one test call through and goes back to normal when that works.
        Work meant for ITMS is kept locally meanwhile.{% if breakers and not breakers.0.enabled %} <strong>Breakers are switched off</strong> (flag <code>resilience.circuit_breakers</code>).{% endif %}</p>
-    <div class="bo-scroll"><table class="bo-table">
-        <tr><th>Service</th><th>State</th><th>Failures</th><th>Last problem</th><th></th></tr>
+    <div class="bo-controls-table" role="table" aria-label="Connections">
+        <div class="bo-ctrl-head" role="row">
+            <div role="columnheader">Name</div>
+            <div role="columnheader">Description</div>
+            <div role="columnheader">Status</div>
+            <div role="columnheader">Action &amp; Confirmation</div>
+        </div>
         {% for b in breakers %}
-        <tr><td>{{ b.label }}<div class="bo-muted">opens after {{ b.failure_threshold }} failed calls · waits {{ b.reset_seconds }}s{% if b.trips %} · opened {{ b.trips }}× since restart{% endif %}</div>
-            {% if b.queued or b.gave_up %}<div class="bo-muted">{{ b.queued|default:0 }} email{{ b.queued|pluralize }} waiting to be sent{% if b.gave_up %} · <strong>{{ b.gave_up }} given up</strong>{% endif %}</div>{% endif %}</td>
-            <td>{% if b.state == "CLOSED" %}<span class="pill ok">working</span>
-                {% elif b.state == "FORCED_OPEN" %}<span class="pill danger">held by administrator</span><div class="bo-muted">{{ b.retry_in }}s left{% if b.forced_reason %} · {{ b.forced_reason }}{% endif %}</div>
-                {% elif b.state == "OPEN" %}<span class="pill danger">not responding</span><div class="bo-muted">next test in {{ b.retry_in }}s</div>
-                {% else %}<span class="pill warn">testing</span>{% endif %}</td>
-            <td>{{ b.failures }}</td>
-            <td>{% if b.last_failure %}{{ b.last_failure|truncatechars:120 }}{% else %}—{% endif %}</td>
-            <td><form method="post" class="bo-inline">{% csrf_token %}
-                <input type="hidden" name="kind" value="breaker"><input type="hidden" name="name" value="{{ b.name }}">
-                {% include "backoffice/_confirm.html" %}
-                {% if b.state != "CLOSED" %}<button class="bo-btn small" name="action" value="reset">Reset</button>
-                {% else %}<input name="minutes" value="30" style="width:56px;" inputmode="numeric" aria-label="Minutes to hold calls"> min
-                <button class="bo-btn small" name="action" value="force_open">Hold calls</button>{% endif %}</form></td></tr>
+        <div class="bo-ctrl-row{% if b.state == 'OPEN' or b.state == 'FORCED_OPEN' %} is-danger{% endif %}" role="row">
+            <div class="bo-ctrl-cell bo-ctrl-name" role="cell" data-label="Name">
+                <strong>{{ b.label }}</strong>
+                <div class="bo-ctrl-meta"><code>{{ b.name }}</code></div>
+            </div>
+            <div class="bo-ctrl-cell bo-ctrl-desc" role="cell" data-label="Description">
+                <div>Opens after {{ b.failure_threshold }} failed call{{ b.failure_threshold|pluralize }} · waits {{ b.reset_seconds }}s{% if b.trips %} · opened {{ b.trips }}× since restart{% endif %}</div>
+                {% if b.queued or b.gave_up %}
+                <div class="bo-ctrl-telemetry">
+                    <span>{{ b.queued|default:0 }} email{{ b.queued|pluralize }} waiting to be sent</span>
+                    {% if b.gave_up %}<span>· <strong>{{ b.gave_up }} given up</strong></span>{% endif %}
+                </div>
+                {% endif %}
+                {% if b.last_failure %}
+                <div class="bo-ctrl-telemetry"><span>Last problem: {{ b.last_failure|truncatechars:120 }}</span></div>
+                {% endif %}
+            </div>
+            <div class="bo-ctrl-cell bo-ctrl-status" role="cell" data-label="Status">
+                {% if b.state == "CLOSED" %}
+                    <span class="pill ok">Working</span>
+                {% elif b.state == "FORCED_OPEN" %}
+                    <span class="pill danger">Held by administrator</span>
+                    <div class="bo-ctrl-telemetry"><span>{{ b.retry_in }}s left{% if b.forced_reason %} · {{ b.forced_reason }}{% endif %}</span></div>
+                {% elif b.state == "OPEN" %}
+                    <span class="pill danger">Not responding</span>
+                    <div class="bo-ctrl-telemetry"><span>Next test in {{ b.retry_in }}s</span></div>
+                {% else %}
+                    <span class="pill warn">Testing</span>
+                {% endif %}
+                <span class="pill {% if b.failures %}warn{% else %}muted{% endif %}">{{ b.failures }} failure{{ b.failures|pluralize }}</span>
+            </div>
+            <div class="bo-ctrl-cell bo-ctrl-action" role="cell" data-label="Action &amp; Confirmation">
+                <details class="bo-confirm">
+                    <summary class="bo-btn small">{% if b.state != "CLOSED" %}Reset{% else %}Hold calls{% endif %}</summary>
+                    <form method="post" class="bo-ctrl-drawer">{% csrf_token %}
+                        <input type="hidden" name="kind" value="breaker">
+                        <input type="hidden" name="name" value="{{ b.name }}">
+                        <p class="bo-ctrl-banner{% if b.state == 'CLOSED' %} danger{% endif %}">
+                            {% if b.state != "CLOSED" %}Reset <strong>{{ b.label }}</strong>?{% else %}Hold calls to <strong>{{ b.label }}</strong>?{% endif %}
+                        </p>
+                        {% if b.state == "CLOSED" %}
+                        <div class="bo-field">
+                            <label for="brk-min-{{ forloop.counter }}">Hold duration (1–240)</label>
+                            <div class="bo-input-unit">
+                                <input id="brk-min-{{ forloop.counter }}" type="number" name="minutes" value="30" min="1" max="240" step="1" inputmode="numeric" aria-label="Minutes to hold calls" required>
+                                <span class="bo-unit">min</span>
+                            </div>
+                        </div>
+                        {% endif %}
+                        {% include "backoffice/_confirm.html" %}
+                        <div class="bo-ctrl-submit">
+                            {% if b.state != "CLOSED" %}
+                            <button type="submit" class="bo-btn primary small" name="action" value="reset">Reset</button>
+                            {% else %}
+                            <button type="submit" class="bo-btn danger small" name="action" value="force_open">Hold calls</button>
+                            {% endif %}
+                        </div>
+                    </form>
+                </details>
+            </div>
+        </div>
         {% endfor %}
+    </div>
+</div>
+
+<div class="bo-card" id="email-delivery-card">
+    <div class="bo-card-head">
+        <h2>Email delivery &amp; outbox</h2>
+        <div class="bo-chips">
+            {% if email_health.configured %}
+            <span class="pill ok">Resend configured</span>
+            {% else %}
+            <span class="pill warn">Dev console fallback (RESEND_API_KEY not set)</span>
+            {% endif %}
+            <span class="pill muted">From: {{ email_health.from_email|default:"—" }}</span>
+            <span class="pill {% if email_health.pending %}warn{% else %}muted{% endif %}">{{ email_health.pending|default:0 }} waiting</span>
+            <span class="pill {% if email_health.failed %}danger{% else %}muted{% endif %}">{{ email_health.failed|default:0 }} failed</span>
+            <span class="pill ok">{{ email_health.sent_24h|default:0 }} sent in 24h</span>
+        </div>
+    </div>
+
+    <div class="bo-two" style="margin-bottom:14px;">
+        <form method="post" class="bo-subcard">{% csrf_token %}
+            <input type="hidden" name="kind" value="email">
+            <h3>Send test email</h3>
+            <div class="bo-inline">
+                <div class="bo-field">
+                    <label for="em-to">Recipient email</label>
+                    <input id="em-to" type="email" name="to_email" value="{{ request.user.email }}" placeholder="name@example.com" required>
+                </div>
+                {% include "backoffice/_confirm.html" %}
+                <button type="submit" class="bo-btn primary" name="action" value="test_email">Send test email</button>
+            </div>
+        </form>
+
+        <form method="post" class="bo-subcard">{% csrf_token %}
+            <input type="hidden" name="kind" value="email">
+            <h3>Outbox queue controls</h3>
+            <div class="bo-inline">
+                {% include "backoffice/_confirm.html" %}
+                <div class="bo-row-actions">
+                    <button type="submit" class="bo-btn" name="action" value="flush_outbox">Flush waiting queue</button>
+                    <button type="submit" class="bo-btn" name="action" value="retry_failed">Retry failed emails</button>
+                    {% if email_health.failed %}
+                    <button type="submit" class="bo-btn danger" name="action" value="clear_failed">Dismiss failed</button>
+                    {% endif %}
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <h3 class="bo-subhead">Recent outbox</h3>
+    <div class="bo-scroll"><table class="bo-table bo-table-stack">
+        <thead><tr><th>When</th><th>Kind</th><th>To</th><th>Subject</th><th>Attempts</th><th>Status</th><th>Error</th></tr></thead>
+        <tbody>
+        {% for r in email_health.recent %}
+        <tr>
+            <td class="bo-muted" data-label="When" style="white-space:nowrap;">{{ r.created_at|date:"m-d H:i" }}</td>
+            <td data-label="Kind">{{ r.kind }}</td>
+            <td data-label="To">{{ r.to|default:"—" }}</td>
+            <td data-label="Subject">{{ r.subject|default:"—"|truncatechars:80 }}</td>
+            <td data-label="Attempts">{{ r.attempts }}</td>
+            <td data-label="Status"><span class="pill {% if r.status == 'SENT' %}ok{% elif r.status == 'PENDING' %}warn{% else %}danger{% endif %}">{{ r.status_label|default:r.status }}</span></td>
+            <td data-label="Error" class="bo-muted">{{ r.last_error|default:"—"|truncatechars:120 }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="bo-muted">No recent outbox emails.</td></tr>
+        {% endfor %}
+        </tbody>
     </table></div>
 </div>
 
@@ -68,11 +184,13 @@
         {% elif m.online %}<span class="pill ok">online</span>{% else %}<span class="pill warn">offline{% if m.last_seen %} · seen {{ m.last_seen|timesince }} ago{% endif %}</span>{% endif %}
         {% if m.failing %}<span class="pill danger">{{ m.failing|join:", " }} failing</span>{% endif %}</h2>
     {% if not m.status %}<p class="bo-muted">No report yet. It appears after this install's next check-in.</p>{% else %}
-    <div class="bo-scroll"><table class="bo-table">
-        <tr><th>Service</th><th>State</th><th>Last run</th><th>Last result</th></tr>
+    <div class="bo-scroll"><table class="bo-table bo-table-stack">
+        <thead><tr><th>Service</th><th>State</th><th>Last run</th><th>Last result</th></tr></thead>
+        <tbody>
         {% for r in m.rows %}
-        <tr><td>{{ r.label }}</td>
-            <td>{% if r.st.error %}<span class="pill danger">error</span>
+        <tr>
+            <td data-label="Service"><strong>{{ r.label }}</strong></td>
+            <td data-label="State">{% if r.st.error %}<span class="pill danger">error</span>
                 {% elif r.st.running %}<span class="pill ok">running</span>
                 {% elif r.st.enabled is False %}<span class="pill warn">paused</span>
                 {% elif r.key == "outbox" %}{{ r.st.queued }} queued · {{ r.st.failed }} failed
@@ -81,13 +199,18 @@
                 {% if r.key == "vision" and r.st.detector %}<div class="bo-muted">{{ r.st.detector }}{% if r.st.char_reader_on %} · {{ r.st.char_reader }}{% endif %}</div>{% endif %}
                 {% if r.st.interval_seconds %}<div class="bo-muted">every {{ r.st.interval_seconds }}s</div>{% endif %}
                 {% if r.key == "order_sync" %}<div class="bo-muted">{% if r.st.account %}ITMS account: {{ r.st.account }}{% if r.st.account_connected is False %} (signed out){% endif %}{% else %}{{ r.st.account_note|default:"No ITMS account connected" }}{% endif %}</div>{% endif %}</td>
-            <td class="bo-muted">{{ r.when }}</td>
-            <td>{% if r.st.error %}{{ r.st.error }}{% else %}{{ r.st.last_result|default:"—" }}{% endif %}</td></tr>
+            <td class="bo-muted" data-label="Last run">{{ r.when }}</td>
+            <td data-label="Last result">{% if r.st.error %}{{ r.st.error }}{% else %}{{ r.st.last_result|default:"—" }}{% endif %}</td>
+        </tr>
         {% endfor %}
+        </tbody>
     </table></div>{% endif %}
-    <form method="post" class="bo-inline" style="margin-top:10px;">{% csrf_token %}
+    <form method="post" class="bo-inline bo-svc-action-form" style="margin-top:12px;">{% csrf_token %}
         <input type="hidden" name="kind" value="action"><input type="hidden" name="target" value="{{ m.target }}">
-        <select name="action">{% for a in actions %}<option value="{{ a.key }}">{{ a.label }}</option>{% endfor %}</select>
+        <div class="bo-field">
+            <label for="mach-act-{{ forloop.counter }}">Action</label>
+            <select id="mach-act-{{ forloop.counter }}" name="action">{% for a in actions %}<option value="{{ a.key }}">{{ a.label }}</option>{% endfor %}</select>
+        </div>
         {% include "backoffice/_confirm.html" %}
         <button class="bo-btn primary">{% if m.target == "server" %}Run on server{% else %}Send to {{ m.name }}{% endif %}</button>
     </form>
@@ -95,57 +218,69 @@
 {% endfor %}
 
 {% if machines|length > 1 %}
-<div class="bo-card">
+<div class="bo-card" id="send-all-card">
     <h2>Send to every laptop</h2>
-    <form method="post" class="bo-inline">{% csrf_token %}
+    <form method="post" class="bo-inline bo-svc-action-form">{% csrf_token %}
         <input type="hidden" name="kind" value="action"><input type="hidden" name="target" value="all">
-        <select name="action">{% for a in actions %}<option value="{{ a.key }}">{{ a.label }}</option>{% endfor %}</select>
+        <div class="bo-field">
+            <label for="all-act">Action</label>
+            <select id="all-act" name="action">{% for a in actions %}<option value="{{ a.key }}">{{ a.label }}</option>{% endfor %}</select>
+        </div>
         {% include "backoffice/_confirm.html" %}
         <button class="bo-btn">Send to all installs</button>
     </form>
 </div>
 {% endif %}
 
-<div class="bo-card">
+<div class="bo-card" id="other-settings-card">
     <h2>Other central settings</h2>
-    <p class="bo-muted">Set once here and applied on the server and every laptop. Vision models are chosen from the model files shipped with the release.</p>
-    <div class="bo-scroll"><table class="bo-table">
-    {% for s in settings_rows %}{% with p=s.key|slice:":5" %}{% if p != "sync." and p != "crawl" %}
-    <tr><td>{{ s.label }}<div class="bo-muted"><code>{{ s.key }}</code>{% if s.central %} · set centrally{% endif %}</div></td>
-        <td><form method="post" class="bo-inline">{% csrf_token %}
-            <input type="hidden" name="kind" value="setting"><input type="hidden" name="key" value="{{ s.key }}">
-            {% if s.type == "bool" %}<label><input type="checkbox" name="value" {% if s.value %}checked{% endif %}> on</label>
-            {% elif s.type == "select" %}<select name="value" aria-label="{{ s.label }}">{% for opt in s.options %}<option value="{{ opt }}" {% if opt == s.value %}selected{% endif %}>{{ opt }}</option>{% endfor %}</select>
-            {% elif s.type == "str" %}<input type="text" name="value" value="{{ s.value|default_if_none:'' }}" style="width:160px;" aria-label="{{ s.label }}">
-            {% elif s.type == "choice" %}<select name="value">{% for c in model_choices %}<option value="{{ c }}" {% if c == s.value %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
-            {% else %}<input name="value" value="{{ s.value|default_if_none:'' }}" style="width:110px;" inputmode="decimal">{% endif %}
-            {% include "backoffice/_confirm.html" %}
-            <button class="bo-btn small">Save</button></form></td></tr>
-    {% endif %}{% endwith %}{% endfor %}
-    </table></div>
+    <p class="bo-muted bo-note">Set once here and applied on the server and every laptop. Vision models are chosen from the model files shipped with the release.</p>
+    <div class="bo-controls-table" role="table" aria-label="Other central settings">
+        <div class="bo-ctrl-head" role="row">
+            <div role="columnheader">Name</div>
+            <div role="columnheader">Description</div>
+            <div role="columnheader">Status</div>
+            <div role="columnheader">Action &amp; Confirmation</div>
+        </div>
+        {% for s in other_settings %}
+            {% include "backoffice/_service_setting_row.html" with s=s id_prefix="other" idx=forloop.counter %}
+        {% endfor %}
+    </div>
 </div>
 
 <div class="bo-two">
 <div class="bo-card">
     <h2>Commands sent to laptops</h2>
-    <div class="bo-scroll"><table class="bo-table">
-        <tr><th>When</th><th>Install</th><th>Command</th><th>Status</th><th>Result</th></tr>
+    <div class="bo-scroll"><table class="bo-table bo-table-stack">
+        <thead><tr><th>When</th><th>Install</th><th>Command</th><th>Status</th><th>Result</th></tr></thead>
+        <tbody>
         {% for c in commands %}
-        <tr><td class="bo-muted">{{ c.created_at|date:"m-d H:i" }}</td><td>{{ c.install.name }}</td><td>{{ c.command }}</td>
-            <td><span class="pill {% if c.status == 'DONE' %}ok{% elif c.status == 'FAILED' or c.status == 'EXPIRED' %}danger{% else %}warn{% endif %}">{{ c.get_status_display }}</span></td>
-            <td>{{ c.result|truncatechars:120 }}</td></tr>
+        <tr>
+            <td class="bo-muted" data-label="When">{{ c.created_at|date:"m-d H:i" }}</td>
+            <td data-label="Install">{{ c.install.name }}</td>
+            <td data-label="Command"><strong>{{ c.command_label }}</strong><div class="bo-ctrl-meta"><code>{{ c.command }}</code></div></td>
+            <td data-label="Status"><span class="pill {% if c.status == 'DONE' %}ok{% elif c.status == 'FAILED' or c.status == 'EXPIRED' %}danger{% else %}warn{% endif %}">{{ c.get_status_display }}</span></td>
+            <td data-label="Result">{{ c.result|truncatechars:120 }}</td>
+        </tr>
         {% empty %}<tr><td colspan="5" class="bo-muted">None yet.</td></tr>{% endfor %}
+        </tbody>
     </table></div>
 </div>
 <div class="bo-card">
     <h2>Runs on this server</h2>
-    <div class="bo-scroll"><table class="bo-table">
-        <tr><th>When</th><th>Action</th><th>By</th><th>Result</th></tr>
+    <div class="bo-scroll"><table class="bo-table bo-table-stack">
+        <thead><tr><th>When</th><th>Action</th><th>By</th><th>Result</th></tr></thead>
+        <tbody>
         {% for r in runs %}
-        <tr><td class="bo-muted">{{ r.started_at|date:"m-d H:i" }}</td><td>{{ r.action }}</td><td>{{ r.triggered_by }}</td>
-            <td>{% if r.ok is None %}<span class="pill warn">running</span>{% elif r.ok %}<span class="pill ok">ok</span>{% else %}<span class="pill danger">failed</span>{% endif %}
-                {{ r.summary|truncatechars:120 }}</td></tr>
+        <tr>
+            <td class="bo-muted" data-label="When">{{ r.started_at|date:"m-d H:i" }}</td>
+            <td data-label="Action"><strong>{{ r.action_label }}</strong><div class="bo-ctrl-meta"><code>{{ r.action }}</code></div></td>
+            <td data-label="By">{{ r.triggered_by }}</td>
+            <td data-label="Result">{% if r.ok is None %}<span class="pill warn">running</span>{% elif r.ok %}<span class="pill ok">ok</span>{% else %}<span class="pill danger">failed</span>{% endif %}
+                {{ r.summary|truncatechars:120 }}</td>
+        </tr>
         {% empty %}<tr><td colspan="4" class="bo-muted">None yet.</td></tr>{% endfor %}
+        </tbody>
     </table></div>
 </div>
 </div>

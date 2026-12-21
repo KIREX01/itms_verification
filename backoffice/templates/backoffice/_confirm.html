@@ -3,13 +3,15 @@ Confirmation for a sensitive action. The reason always goes to the audit log.
 The password is asked only when there is no confirmation in the last 15 minutes,
 or when the including form sets always_password (irreversible actions).
 {% endcomment %}
-<div class="bo-field bo-confirm-reason">
-    <label>Reason{% if reason_required %} *{% else %} <span class="bo-muted">(optional)</span>{% endif %}</label>
-    <input type="text" name="reason" {% if reason_required %}required{% endif %} placeholder="Why? (kept in the audit log)">
+<div class="bo-confirm-fields">
+    <div class="bo-field bo-confirm-reason">
+        <label>Reason{% if reason_required %} *{% else %} <span class="bo-muted">(optional)</span>{% endif %}</label>
+        <input type="text" name="reason" {% if reason_required %}required{% endif %} placeholder="Why? (kept in the audit log)">
+    </div>
+    {% if always_password or not step_up_fresh %}
+    <div class="bo-field bo-confirm-password">
+        <label>Your password *</label>
+        <input type="password" name="confirm_password" required autocomplete="current-password">
+    </div>
+    {% endif %}
 </div>
-{% if always_password or not step_up_fresh %}
-<div class="bo-field bo-confirm-password">
-    <label>Your password *</label>
-    <input type="password" name="confirm_password" required autocomplete="current-password">
-</div>
-{% endif %}

@@ -123,7 +123,12 @@ class OfflineOutboxDaemon:
         except Exception as exc:
             logger.warning("Unread-photo sweep failed: %s", exc)
 
-        if not config_service.get_setting("outbox.enabled", True):
+        try:
+            from governance.services import switches
+            outbox_on = bool(switches.is_on("outbox.enabled"))
+        except Exception:
+            outbox_on = bool(config_service.get_setting("outbox.enabled", True))
+        if not outbox_on:
             return "off"
         if not config_service.is_itms_enabled():
             return "itms paused"
@@ -142,7 +147,7 @@ class OfflineOutboxDaemon:
         from core.services.submission_worker import drain_offline_outbox
         outcomes = drain_offline_outbox(
             backend="web",
-            dry_run=config_service.get_setting("submission.dry_run_mode", True),
+            dry_run=config_service.is_dry_run_mode(True),
             submit_step3=config_service.get_setting("submission.submit_step3", True),
         )
         sent = sum(1 for o in outcomes if o.success)

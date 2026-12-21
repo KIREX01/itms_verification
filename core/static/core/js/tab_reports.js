@@ -116,13 +116,13 @@ function renderReportTotals(t) {
     const k = t.kits || {};
 
     reportSetText("report-val-photos-total", p.total ?? 0);
-    reportSetText("report-val-photos-breakdown", `Front ${p.front ?? 0}, rear ${p.rear ?? 0}, this day ${p.today ?? 0}`);
+    reportSetText("report-val-photos-breakdown", `F ${p.front ?? 0} · R ${p.rear ?? 0} · Day ${p.today ?? 0}`);
     reportSetText("report-val-batches-total", b.total ?? 0);
-    reportSetText("report-val-batches-today", `This day ${b.today ?? 0}, about ${b.avg_photos_per_batch ?? 0} photos each`);
+    reportSetText("report-val-batches-today", `Day ${b.today ?? 0} · ~${b.avg_photos_per_batch ?? 0}/batch`);
     reportSetText("report-val-pairs-total", pr.total ?? 0);
-    reportSetText("report-val-pairs-approved", `Approved ${pr.approved ?? 0}, submitted ${pr.submitted ?? 0}`);
+    reportSetText("report-val-pairs-approved", `Approved ${pr.approved ?? 0} · Sent ${pr.submitted ?? 0}`);
     reportSetText("report-val-orders-total", o.total ?? 0);
-    reportSetText("report-val-orders-active", `Active ${o.active ?? 0}, archive ${o.archive ?? 0}`);
+    reportSetText("report-val-orders-active", `Active ${o.active ?? 0} · Archive ${o.archive ?? 0}`);
     reportSetText("report-val-kits-total", k.total ?? 0);
     reportSetText("report-val-kits-unallocated", `Unallocated ${k.new_unallocated ?? 0} (${k.unallocated_pct || "0%"})`);
 
@@ -136,14 +136,14 @@ function renderReportTotals(t) {
     if (tbodyWh) {
         const warehouses = k.warehouses || [];
         if (warehouses.length === 0) {
-            tbodyWh.innerHTML = `<tr><td colspan="5" class="muted">No installation kits in stock yet.</td></tr>`;
+            tbodyWh.innerHTML = `<tr><td colspan="5" class="muted">None</td></tr>`;
         } else {
             tbodyWh.innerHTML = warehouses.map(w => `
                 <tr>
-                    <th scope="row">${escapeHtml(w.warehouse || "Not set")}</th>
+                    <th scope="row">${escapeHtml(w.warehouse || "—")}</th>
                     <td class="tnum" data-label="Kits">${w.total || 0}</td>
-                    <td class="tnum" data-label="Unallocated">${w.new || 0}</td>
-                    <td class="tnum" data-label="On an order">${w.allocated || 0}</td>
+                    <td class="tnum" data-label="New">${w.new || 0}</td>
+                    <td class="tnum" data-label="Ordered">${w.allocated || 0}</td>
                     <td class="tnum" data-label="Installed">${w.installed || 0}</td>
                 </tr>`).join("");
         }
@@ -157,7 +157,7 @@ function renderReportTotals(t) {
     reportSetText("report-queue-conflicts", pr.conflict ?? 0);
     reportSetText("report-queue-failed", pr.failed ?? 0);
     reportSetText("report-queue-manual", pr.manual_overrides ?? 0);
-    reportSetText("report-queue-success-rate", `${pr.submission_success_rate || "100%"} sent without error`);
+    reportSetText("report-queue-success-rate", `${pr.submission_success_rate || "100%"} success`);
     // Problem rows turn red only when they hold something.
     ["report-queue-incomplete", "report-queue-conflicts", "report-queue-failed"].forEach(id => {
         const el = document.getElementById(id);
@@ -170,8 +170,8 @@ function renderReportTotals(t) {
     reportSetText("report-shift-approved", pr.today_approved ?? 0);
     reportSetText("report-shift-submitted", pr.today_submitted ?? 0);
     const hw = t.hardware || {};
-    reportSetText("report-hw-plates", `${hw.front_plates ?? 0} front, ${hw.rear_plates ?? 0} rear`);
-    reportSetText("report-hw-trackers", `${hw.gps_trackers ?? 0} GPS, ${hw.ble_trackers ?? 0} beacons`);
+    reportSetText("report-hw-plates", `${hw.front_plates ?? 0} F · ${hw.rear_plates ?? 0} R`);
+    reportSetText("report-hw-trackers", `${hw.gps_trackers ?? 0} GPS · ${hw.ble_trackers ?? 0} BLE`);
 }
 
 function renderDateDrivenSection(dd) {
@@ -200,14 +200,14 @@ function renderDateDrivenSection(dd) {
         const workSuf = (dd.stock_reconciliation || {}).work_date_suffix || "";
         let msg = "";
         if (!dd.is_all_dates && expected && suf !== expected) {
-            msg = `The PO suffix ${suf} does not match ${fmt}: check the order dates.`;
+            msg = `PO suffix ${suf} ≠ ${fmt}`;
         } else if (!dd.is_all_dates && workSuf && workSuf !== suf) {
-            msg = `The PO suffix ${suf} does not match the working day (${workSuf}): check the order dates.`;
+            msg = `PO suffix ${suf} ≠ day ${workSuf}`;
         }
         mismatchEl.textContent = msg;
         mismatchEl.hidden = !msg;
     }
-    reportSetText("rp-day-scope", dd.is_all_dates ? "All dates" : `${shortDay} only`);
+    reportSetText("rp-day-scope", dd.is_all_dates ? "All dates" : shortDay);
 
     // Installed, on the archive
     const inst = dd.installed_archive || {};
@@ -216,7 +216,7 @@ function renderDateDrivenSection(dd) {
     const officersEl = document.getElementById("report-cat1-officers");
     if (officersEl) {
         const officers = Object.entries(inst.officers || {}).sort((a, b) => b[1] - a[1]);
-        officersEl.innerHTML = reportKvRows(officers, "No installations recorded yet.");
+        officersEl.innerHTML = reportKvRows(officers, "None");
     }
 
     // Not installed yet, by stage
@@ -226,7 +226,7 @@ function renderDateDrivenSection(dd) {
     const stageEntries = Object.entries(pend.stages || {});
     reportSetText("report-cat2-stages", stageEntries.map(([k, v]) => `${k} (${v})`).join(", "));
     const stagesEl = document.getElementById("report-cat2-stages-pills");
-    if (stagesEl) stagesEl.innerHTML = reportKvRows(stageEntries, "Nothing waiting to be installed.");
+    if (stagesEl) stagesEl.innerHTML = reportKvRows(stageEntries, "Nothing pending");
 
     // On the line, not on an order (found by elimination)
     const unalloc = dd.unallocated_plates || {};
@@ -234,8 +234,8 @@ function renderDateDrivenSection(dd) {
     const recon = dd.stock_reconciliation || {};
     const disp = (recon.floor_operations || {}).dispatched_count ?? 0;
     reportSetText("report-cat3-breakdown", disp > 0
-        ? `${disp} taken to the line, less ${inst.count ?? 0} installed and ${pend.count ?? 0} not installed yet`
-        : "Found by elimination");
+        ? `${disp} line · ${inst.count ?? 0} inst · ${pend.count ?? 0} pend`
+        : "Not on order");
 
     // Plates on an order that never left the safe room
     const spiked = dd.spiked_undispatched || {};
@@ -243,7 +243,7 @@ function renderDateDrivenSection(dd) {
     const cat3Badge = document.getElementById("report-cat3-badge");
     if (cat3Badge) {
         if (spikedCount > 0) {
-            cat3Badge.innerHTML = `<button type="button" class="rp-linkbtn" title="Download the scanned and skipped spreadsheet">${spikedCount} on an order but never taken out of the safe room</button>`;
+            cat3Badge.innerHTML = `<button type="button" class="rp-linkbtn" title="Download scanned & skipped CSV">${spikedCount} in safe room only</button>`;
             cat3Badge.querySelector("button").onclick = () => downloadReportCsv("scanned_vs_skipped");
         } else {
             cat3Badge.textContent = "";
@@ -255,9 +255,9 @@ function renderDateDrivenSection(dd) {
     reportSetText("report-skipped-count", sc.total_skipped ?? 0);
     reportSetText("report-scanned-vs-skipped-ratio", `${sc.total_scanned ?? 0} scanned`);
     reportSetText("report-scanned-vs-skipped-desc",
-        `${sc.total_scanned ?? 0} scanned: ${sc.camera_scanned ?? 0} by camera, ${sc.dispatch_scanned ?? 0} out of the safe room.`);
+        `Scanned: ${sc.total_scanned ?? 0} (cam ${sc.camera_scanned ?? 0} · safe room ${sc.dispatch_scanned ?? 0})`);
     reportSetText("report-skipped-breakdown",
-        `Missing from safe room: ${sc.skipped_dispatch_count ?? 0}. Missing photos: ${sc.skipped_camera_count ?? 0}.`);
+        `Safe room: ${sc.skipped_dispatch_count ?? 0} · Photos: ${sc.skipped_camera_count ?? 0}`);
     const skippedN = sc.total_skipped ?? 0;
     reportSetText("report-skipped-table-count", skippedN > 0 ? `${skippedN} skipped` : "");
 
@@ -450,7 +450,7 @@ function renderReportMonth(d) {
 
     const label = d.month_label || reportMonthLabel(reportMonth);
     if (reportMonthIsEmpty(d)) {
-        setReportMonthMessage(`Nothing was recorded in ${label}.`);
+        setReportMonthMessage(`No records for ${label}.`);
         setReportMonthExportReady(false);
         return;
     }
@@ -462,7 +462,7 @@ function renderReportMonth(d) {
     const o = d.orders || {}, p = d.pairs || {}, s = d.stock || {};
     const part = k => s[k] || {};
     const days = Number(d.active_days_count) || (d.daily_rows || []).length;
-    const daysText = `${days} working day${days === 1 ? "" : "s"}`;
+    const daysText = `${days} day${days === 1 ? "" : "s"}`;
 
     reportSetText("rp-m-h", label);
     const bond = d.bond_code && d.bond_code !== "ALL" ? `Bond ${d.bond_code}` : "All bonds";
@@ -470,24 +470,24 @@ function renderReportMonth(d) {
     reportSetText("rp-month-days", daysText);
 
     reportSetText("rp-m-orders", reportNum(o.total));
-    reportSetText("rp-m-orders-sub", `Over ${daysText}`);
+    reportSetText("rp-m-orders-sub", `${daysText}`);
     reportSetText("rp-m-installed", reportNum(o.installed));
     const rate = Number(o.install_rate_pct);
-    reportSetText("rp-m-installed-sub", `${Number.isFinite(rate) ? Math.round(rate * 10) / 10 : 0}% of the orders`);
+    reportSetText("rp-m-installed-sub", `${Number.isFinite(rate) ? Math.round(rate * 10) / 10 : 0}% of orders`);
     reportSetText("rp-m-pending", reportNum(o.pending));
     reportSetText("rp-m-submitted", reportNum(p.submitted));
     const issues = Number(p.issues) || 0;
-    reportSetText("rp-m-submitted-sub", `Of ${reportNum(p.total)} pairs${issues ? `, ${reportNum(issues)} with problems` : ""}`);
+    reportSetText("rp-m-submitted-sub", `of ${reportNum(p.total)} pairs${issues ? ` · ${reportNum(issues)} issues` : ""}`);
 
     const rec = part("received");
     reportSetText("rp-m-received", reportNum(rec.total));
     const deliveries = Number(rec.deliveries_count) || 0;
-    reportSetText("rp-m-received-sub", `PSV ${reportNum(rec.psv)}, PMO ${reportNum(rec.pmo)}${deliveries ? `, ${deliveries} deliver${deliveries === 1 ? "y" : "ies"}` : ""}`);
+    reportSetText("rp-m-received-sub", `PSV ${reportNum(rec.psv)} · PMO ${reportNum(rec.pmo)}${deliveries ? ` · ${deliveries} deliv.` : ""}`);
     reportSetText("rp-m-transfers", `${reportNum(part("transfer_in").total)} / ${reportNum(part("transfer_out").total)}`);
     reportSetText("rp-m-dispatched", `${reportNum(part("dispatched").total)} / ${reportNum(part("returned").total)}`);
     const close = part("closing");
     reportSetText("rp-m-stock", `${reportNum(part("opening").total)} → ${reportNum(close.total)}`);
-    reportSetText("rp-m-stock-sub", `At close: PSV ${reportNum(close.psv)}, PMO ${reportNum(close.pmo)}`);
+    reportSetText("rp-m-stock-sub", `Close: PSV ${reportNum(close.psv)} · PMO ${reportNum(close.pmo)}`);
 
     renderReportMonthDays(d.daily_rows || []);
 }
@@ -669,8 +669,8 @@ if (document.readyState === "loading") {
 window.setReportView = setReportView;
 
 const REPORT_UNALLOC_SOURCE = {
-    PAIR_LINK_FAILED: "Photo pair not linked to an order",
-    DISPATCH_UNALLOCATED: "Taken to the line, no order",
+    PAIR_LINK_FAILED: "Unlinked pair",
+    DISPATCH_UNALLOCATED: "Line · no order",
 };
 
 /* Unallocated kits by reason (FRONTEND REQUEST 23.2): GET /api/stock/unallocated/ */
@@ -683,13 +683,13 @@ function renderUnallocReasonList(listId, countId, bucket) {
     reportSetText(countId, (bucket && bucket.count) || items.length || 0);
     const ul = document.getElementById(listId);
     if (!ul) return;
-    if (!items.length) { ul.innerHTML = '<li class="muted">None.</li>'; return; }
+    if (!items.length) { ul.innerHTML = '<li class="muted">None</li>'; return; }
     ul.innerHTML = items.slice(0, 50).map(it => {
-        const who = [it.dispatched_by, it.dispatched_at].filter(Boolean).join(", ");
+        const who = [it.dispatched_by, it.dispatched_at].filter(Boolean).join(" · ");
         return `<li><span class="plate">${escapeHtml(it.plate || "")}</span>`
             + (who ? ` <span class="muted small">${escapeHtml(who)}</span>` : "")
-            + (it.has_camera_evidence ? ' <span class="muted small">photo kept</span>' : "") + "</li>";
-    }).join("") + (items.length > 50 ? `<li class="muted">And ${items.length - 50} more: download the CSV.</li>` : "");
+            + (it.has_camera_evidence ? ' <span class="rp-tag">Photo</span>' : "") + "</li>";
+    }).join("") + (items.length > 50 ? `<li class="muted">+${items.length - 50} more (CSV)</li>` : "");
 }
 
 async function fetchUnallocatedByReason() {
@@ -702,8 +702,8 @@ async function fetchUnallocatedByReason() {
             if (note) {
                 note.hidden = false;
                 note.textContent = data.code === "ITMS_ACCOUNT_NOT_LINKED"
-                    ? "Connect your ITMS account (ITMS orders) to see why kits are unallocated."
-                    : (data.error || "Could not load the reasons right now.");
+                    ? "Connect ITMS account to view reasons."
+                    : (data.error || "Reasons unavailable.");
             }
             renderUnallocReasonList("rp-nos-list", "rp-nos-count", null);
             renderUnallocReasonList("rp-mvr-list", "rp-mvr-count", null);
@@ -713,7 +713,7 @@ async function fetchUnallocatedByReason() {
         renderUnallocReasonList("rp-nos-list", "rp-nos-count", data.not_on_stock);
         renderUnallocReasonList("rp-mvr-list", "rp-mvr-count", data.skipped_by_mvr);
     } catch (err) {
-        if (note) { note.hidden = false; note.textContent = "Could not reach the server for the reasons."; }
+        if (note) { note.hidden = false; note.textContent = "Could not load reasons."; }
     }
 }
 
@@ -729,28 +729,27 @@ function renderUnallocatedTable(items) {
     const more = document.getElementById("report-unallocated-more");
 
     if (!items || items.length === 0) {
-        const msg = cachedUnallocatedItems.length ? "No plates match the filter." : "No unallocated kits. Every plate taken to the line is on an order or on the archive.";
+        const msg = cachedUnallocatedItems.length ? "0 matches" : "0 unallocated";
         tbody.innerHTML = `<tr><td colspan="4" class="muted">${msg}</td></tr>`;
         if (more) more.hidden = true;
         return;
     }
 
     tbody.innerHTML = items.slice(0, 100).map(item => {
-        const label = REPORT_UNALLOC_SOURCE[item.source] || "Does not match";
+        const label = REPORT_UNALLOC_SOURCE[item.source] || "Unmatched";
         const sourceId = item.source === "PAIR_LINK_FAILED" ? `Pair ${item.source_id}` : (item.source_id || "");
-        const reason = item.reason ? `<span class="rp-note">${escapeHtml(item.reason)}</span>` : "";
         return `
             <tr>
                 <td class="rp-c-plate">${reportPlateChip(item)}</td>
-                <td data-label="From"><span class="bad">${escapeHtml(label)}</span>${sourceId ? `<span class="rp-note">${escapeHtml(sourceId)}</span>` : ""}${reason}</td>
-                <td data-label="Kept at">${escapeHtml(item.warehouse || item.status || "") || '<span class="muted">Not known</span>'}</td>
+                <td data-label="Source"><span class="bad">${escapeHtml(label)}</span>${sourceId ? `<span class="rp-note">${escapeHtml(sourceId)}</span>` : ""}</td>
+                <td data-label="Bond">${escapeHtml(item.warehouse || item.status || "") || '<span class="muted">—</span>'}</td>
                 <td class="tnum muted rp-c-date" data-label="Date">${escapeHtml(item.date || "")}</td>
             </tr>`;
     }).join("");
 
     if (more) {
         more.hidden = items.length <= 100;
-        more.textContent = `Showing 100 of ${items.length}. Download the CSV for all of them.`;
+        more.textContent = `Showing 100 of ${items.length} (export CSV for all)`;
     }
 }
 
@@ -773,8 +772,8 @@ function filterUnallocatedTable(query) {
 }
 
 const REPORT_SKIP_LABEL = {
-    SKIPPED_SAFE_ROOM_SCAN: "Not scanned out of the safe room",
-    SKIPPED_CAMERA_PHOTOS: "No photos taken",
+    SKIPPED_SAFE_ROOM_SCAN: "No safe-room scan",
+    SKIPPED_CAMERA_PHOTOS: "No photos",
 };
 
 function renderSkippedTable(items) {
@@ -782,23 +781,24 @@ function renderSkippedTable(items) {
     if (!tbody) return;
 
     if (!items || items.length === 0) {
-        const msg = cachedSkippedItems.length ? "No plates match the filter." : "Nothing skipped. Every plate was scanned out of the safe room and photographed.";
-        tbody.innerHTML = `<tr><td colspan="5" class="muted">${msg}</td></tr>`;
+        const msg = cachedSkippedItems.length ? "0 matches" : "0 skipped";
+        tbody.innerHTML = `<tr><td colspan="4" class="muted">${msg}</td></tr>`;
         return;
     }
 
     tbody.innerHTML = items.slice(0, 100).map(item => {
         const label = REPORT_SKIP_LABEL[item.problem_type]
             || String(item.problem_badge || "Skipped").replace(/[^\p{L}\p{N}\s.,()-]/gu, "").trim();
-        const order = item.order_number && item.order_number !== "—" ? item.order_number : "No order";
+        const order = item.order_number && item.order_number !== "—" ? item.order_number : "—";
         const vin = item.vin && item.vin !== "—" ? item.vin : "";
+        const place = item.warehouse || "";
+        const meta = [place, vin].filter(Boolean).join(" · ");
         return `
             <tr>
                 <td class="rp-c-plate">${reportPlateChip(item)}</td>
-                <td data-label="Order">${escapeHtml(order)}<span class="rp-note">${escapeHtml(item.stage || "")}</span></td>
-                <td data-label="Why"><span class="bad">${escapeHtml(label)}</span><span class="rp-note">${escapeHtml(item.reason || "")}</span></td>
-                <td data-label="Vehicle">${escapeHtml(vin) || '<span class="muted">Not known</span>'}<span class="rp-note">${escapeHtml(item.warehouse || "")}</span></td>
-                <td data-label="To do">${escapeHtml(item.action_required || "")}</td>
+                <td data-label="Order">${escapeHtml(order)}${item.stage ? `<span class="rp-note">${escapeHtml(item.stage)}</span>` : ""}</td>
+                <td data-label="Reason"><span class="bad">${escapeHtml(label)}</span></td>
+                <td data-label="Bond / VIN">${meta ? escapeHtml(meta) : '<span class="muted">—</span>'}</td>
             </tr>`;
     }).join("");
 }

@@ -278,6 +278,7 @@
 @media (max-width: 600px) { #modal-replace-image .replace-candidates-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: none; } }
 
 /* ---------- Order details: content written by tab_itms.js ---------- */
+.c-dialog .c-sheet-back { display: none; }
 #modal-itms-order-details #itms-modal-insp-details-container *,
 #modal-itms-order-details #itms-modal-insp-photos-grid * { color: var(--c-ink) !important; font-family: var(--f-sans) !important; }
 #modal-itms-order-details #itms-modal-insp-details-container [style*="background"],
@@ -287,6 +288,25 @@
 #modal-itms-order-details #itms-modal-insp-details-container td { padding: 8px 10px; border: none !important; border-bottom: 1px solid var(--c-line-soft) !important; background: transparent !important; text-align: left; }
 #modal-itms-order-details .inspector-photos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
 #modal-itms-order-details .inspector-photos-grid img { max-width: 100%; border-radius: var(--r-md); }
+#modal-itms-order-details .c-sheet-foot { flex-direction: row; flex-wrap: nowrap; justify-content: flex-end; align-items: center; }
+#modal-itms-order-details .c-sheet-actions,
+#modal-itms-order-details .c-sheet-actions.spread { flex-direction: row; flex-wrap: nowrap; justify-content: flex-end; align-items: center; gap: 8px; width: 100%; }
+#modal-itms-order-details .c-sheet-foot .c-btn { white-space: nowrap; }
+@media (max-width: 600px) {
+    #modal-itms-order-details .c-sheet-head { padding: 8px 8px 8px 4px; gap: 6px; }
+    #modal-itms-order-details .c-sheet-back { display: inline-flex; }
+    #modal-itms-order-details .c-sheet-foot {
+        flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: flex-end;
+        padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    }
+    #modal-itms-order-details .c-sheet-actions,
+    #modal-itms-order-details .c-sheet-actions.spread {
+        flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 8px; width: 100%;
+    }
+    #modal-itms-order-details .c-sheet-foot .c-btn {
+        width: auto; flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 8px; font-size: 13.5px; white-space: nowrap;
+    }
+}
 
 /* ---------- History event ---------- */
 #modal-history-detail .c-evidence { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

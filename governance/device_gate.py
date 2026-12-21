@@ -17,7 +17,7 @@ from django.shortcuts import render
 from governance.services import device_admission
 
 EXEMPT_PREFIXES = ("/static/", "/favicon.ico", "/device/", "/backoffice/api/v1/installs/",
-                   "/apple-touch-icon.png", "/site.webmanifest",
+                   "/apple-touch-icon.png", "/site.webmanifest", "/mobile/site.webmanifest", "/sw.js",
                    # New people: request access, and finish sign-up from the invite link (which approves the device).
                    "/access/request/", "/signup/")
 
@@ -46,6 +46,18 @@ class DeviceAdmissionMiddleware:
             if is_this_computer(request.META.get("REMOTE_ADDR", "")):
                 return self.get_response(request)  # the enrolled laptop itself
 
+        from core.services.device_info_service import is_automation_user_agent
+        ua = request.META.get("HTTP_USER_AGENT", "")
+        if is_automation_user_agent(ua):
+            from governance.services.fleet import security_event
+            security_event("DEVICE_INELIGIBLE", request=request,
+                           reason=f"automation client refused ({ua[:120]})")
+            if request.path.startswith("/api/") or request.path.startswith("/media/") \
+                    or "application/json" in request.headers.get("Accept", ""):
+                return JsonResponse({"success": False, "code": "DEVICE_NOT_ELIGIBLE",
+                                     "error": "Device not eligible to use CLOSE Copilot."}, status=403)
+            return HttpResponse("Device not eligible to use CLOSE Copilot.", status=403, content_type="text/plain")
+
         dev = device_admission.admitted_device(request)
         if dev is not None:
             from core.services.security_envelope import extract_client_ip
@@ -57,20 +69,46 @@ class DeviceAdmissionMiddleware:
         # A phone scanning a pairing QR: record its request on behalf of the person who showed the QR.
         token = (request.GET.get("pair_token") or "").strip()
         if token:
-            from core.services.device_access_service import verify_qr_pairing_token
-            paired_user = verify_qr_pairing_token(token)
+            from core.models import AuthorizedDevice
+            from core.services import device_access_service, device_service
+            paired_user = device_access_service.verify_qr_pairing_token(token)
             if paired_user is not None:
+                req_dev_type = (
+                    AuthorizedDevice.DeviceType.MOBILE
+                    if device_service.is_mobile_device(request)
+                    else AuthorizedDevice.DeviceType.DESKTOP
+                )
+                cur_dev = device_admission.current_device(request)
+                slot = device_access_service.check_account_device_slots(
+                    paired_user, req_dev_type,
+                    exclude_device_id=(cur_dev.device_id if cur_dev else ""),
+                    email=paired_user.email or "",
+                )
+                is_helper = device_access_service.user_is_time_limited_helper(paired_user)
+                cfg = device_access_service.get_security_access_config()
+                if slot["allowed"]:
+                    qr_note = f"Phone paired via QR code ({slot['slot_summary']})"
+                    if is_helper and cfg["helper_access_hours"] > 0:
+                        qr_note += f" · Helper {cfg['helper_access_hours']}h limit"
+                else:
+                    qr_note = f"QR pair awaiting replacement ({slot['slot_summary']}): {slot['reason']}"
                 try:
                     dev, cookie = device_admission.request_access(
                         request, name=paired_user.get_full_name() or paired_user.username,
-                        email=paired_user.email, note="Phone paired by scanning a QR code", user=paired_user,
+                        email=paired_user.email, note=qr_note[:300], user=paired_user,
                         install_id=_local_install_id(),
                     )
+                    if dev.linked_via != AuthorizedDevice.LinkedVia.QR_PAIRING:
+                        dev.linked_via = AuthorizedDevice.LinkedVia.QR_PAIRING
+                        dev.save(update_fields=["linked_via"])
                 except ValueError as exc:
                     return _blocked(request, str(exc))
                 from governance.services.fleet import security_event
                 security_event("QR_PAIRED", request=request, user=paired_user, device_id=dev.device_id,
-                               reason="phone scanned a pairing QR; waiting for approval")
+                               reason=("phone scanned a pairing QR; waiting for approval" if slot["allowed"] else slot["reason"])[:200])
+                if not slot["allowed"]:
+                    security_event("DEVICE_LIMIT_REACHED", request=request, user=paired_user, device_id=dev.device_id,
+                                   reason=slot["reason"][:200])
                 response = _blocked(request, waiting=True, device=dev)
                 set_device_cookie(response, request, cookie)
                 return response

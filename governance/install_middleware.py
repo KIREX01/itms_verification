@@ -96,7 +96,7 @@ class LocalAccessMiddleware:
         remote = request.META.get("REMOTE_ADDR", "")
         if is_this_computer(remote):
             return self.get_response(request)
-        if request.path.startswith("/static/") or request.path == "/favicon.ico":
+        if request.path.startswith("/static/") or request.path in ("/favicon.ico", "/site.webmanifest", "/mobile/site.webmanifest", "/sw.js"):
             return self.get_response(request)
         if _has_valid_pair_token(request) or _is_paired_phone(request):
             return self.get_response(request)
@@ -106,7 +106,7 @@ class LocalAccessMiddleware:
                        "DEVICE_NOT_PAIRED", 403)
 
 
-INSTALL_GATE_ALLOWED = ("/static/", "/favicon.ico", "/login/", "/logout/", "/install/")
+INSTALL_GATE_ALLOWED = ("/static/", "/favicon.ico", "/site.webmanifest", "/mobile/site.webmanifest", "/sw.js", "/login/", "/logout/", "/install/")
 
 
 class InstallGateMiddleware:

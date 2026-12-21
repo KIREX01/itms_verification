@@ -105,15 +105,19 @@ def get_default_session_file() -> Path:
 
 def resolve_dry_run(explicit_dry_run: Optional[bool] = None) -> bool:
     """
-    Returns explicit dry_run if supplied, else dynamically queries config_service
-    (or Django settings fallback).
+    Returns True if Backoffice forces Dry Run ON, else explicit dry_run if supplied,
+    else dynamically queries config_service (or Django settings fallback).
     """
-    if explicit_dry_run is not None:
-        return bool(explicit_dry_run)
     try:
         from core.services import config_service
-        return config_service.get_setting("submission.dry_run_mode", True)
+        if config_service.is_dry_run_enforced_by_backoffice():
+            return True
+        if explicit_dry_run is not None:
+            return bool(explicit_dry_run)
+        return config_service.is_dry_run_mode(getattr(settings, "ITMS_WEB_DRY_RUN", True))
     except Exception:
+        if explicit_dry_run is not None:
+            return bool(explicit_dry_run)
         try:
             return getattr(settings, "ITMS_WEB_DRY_RUN", True)
         except Exception:
@@ -2812,6 +2816,11 @@ class ITMSWebClient:
         to_update: List[InstallationKit] = []
         wh_codes: Dict[str, str] = {}
         moved_in: List[InstallationKit] = []
+        from core.services import bond_service
+        wh_lookup = bond_service.build_warehouse_code_lookup()
+        session_obj = getattr(self.session_store, "session", None)
+        email_val = getattr(session_obj, "user_email", "")
+        curr_email = email_val.strip().lower() if isinstance(email_val, str) else ""
 
         for code, k in code_map.items():
             reg_num = k.get("registration_number", "")
@@ -2825,7 +2834,11 @@ class ITMSWebClient:
             c_date = k.get("created_date", "")
             k_uuid = k.get("kit_uuid", "")
             d_url = k.get("detail_url", "")
-            fac = facility_code_for_warehouse_name(wh, wh_codes)
+            fac = facility_code_for_warehouse_name(wh, wh_codes) or bond_service.resolve_facility_code(
+                warehouse_name=wh,
+                account_email=curr_email,
+                lookup=wh_lookup,
+            )
 
             obj = (
                 existing_kits_by_code.get(code)

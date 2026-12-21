@@ -1,32 +1,84 @@
 {% extends "backoffice/base.html" %}
+{% load close_ui %}
 {% block title %}People & roles{% endblock %}
 {% block content %}
-<div class="bo-head"><div><h1>People &amp; roles</h1><p>Everyone with an account, their roles per bond and their standing.</p></div></div>
+<div class="bo-head">
+    <div>
+        <h1>People &amp; roles</h1>
+        <p>Everyone with an account, their Django groups, bond roles, and standing.</p>
+    </div>
+</div>
+
+<div class="bo-filters" role="navigation" aria-label="Account standing filter">
+    <a class="{% if not status and not needs_role %}on{% endif %}" href="?{% if q %}q={{ q|urlencode }}&{% endif %}{% if bond %}bond={{ bond|urlencode }}&{% endif %}{% if role %}role={{ role|urlencode }}&{% endif %}{% if group_name %}group={{ group_name|urlencode }}{% endif %}">All <span class="bo-filter-count">({{ people_counts.ALL|default:0 }})</span></a>
+    <a class="{% if status == 'ACTIVE' and not needs_role %}on{% endif %}" href="?status=ACTIVE{% if q %}&q={{ q|urlencode }}{% endif %}{% if bond %}&bond={{ bond|urlencode }}{% endif %}{% if role %}&role={{ role|urlencode }}{% endif %}{% if group_name %}&group={{ group_name|urlencode }}{% endif %}">Active <span class="bo-filter-count">({{ people_counts.ACTIVE|default:0 }})</span></a>
+    <a class="{% if status == 'SUSPENDED' and not needs_role %}on{% endif %}" href="?status=SUSPENDED{% if q %}&q={{ q|urlencode }}{% endif %}{% if bond %}&bond={{ bond|urlencode }}{% endif %}{% if role %}&role={{ role|urlencode }}{% endif %}{% if group_name %}&group={{ group_name|urlencode }}{% endif %}">Suspended <span class="bo-filter-count">({{ people_counts.SUSPENDED|default:0 }})</span></a>
+    <a class="{% if status == 'BURNED' and not needs_role %}on{% endif %}" href="?status=BURNED{% if q %}&q={{ q|urlencode }}{% endif %}{% if bond %}&bond={{ bond|urlencode }}{% endif %}{% if role %}&role={{ role|urlencode }}{% endif %}{% if group_name %}&group={{ group_name|urlencode }}{% endif %}">Burned <span class="bo-filter-count">({{ people_counts.BURNED|default:0 }})</span></a>
+    <a class="{% if needs_role %}on{% endif %}" href="?needs_role=1{% if q %}&q={{ q|urlencode }}{% endif %}{% if bond %}&bond={{ bond|urlencode }}{% endif %}{% if role %}&role={{ role|urlencode }}{% endif %}{% if group_name %}&group={{ group_name|urlencode }}{% endif %}">Needs role <span class="bo-filter-count">({{ people_counts.NEEDS_ROLE|default:0 }})</span></a>
+</div>
+
 <div class="bo-card">
     <form method="get" class="bo-inline">
-        <div class="bo-field"><label>Search</label><input type="search" name="q" value="{{ q }}" placeholder="name, username or email"></div>
-        <div class="bo-field"><label>Status</label><select name="status"><option value="">Any</option>
+        {% if needs_role %}<input type="hidden" name="needs_role" value="1">{% endif %}
+        <div class="bo-field"><label for="pl-q">Search</label><input id="pl-q" type="search" name="q" value="{{ q }}" placeholder="name, username or email"></div>
+        <div class="bo-field"><label for="pl-status">Status</label><select id="pl-status" name="status"><option value="">Any</option>
             <option value="ACTIVE" {% if status == 'ACTIVE' %}selected{% endif %}>Active</option>
             <option value="SUSPENDED" {% if status == 'SUSPENDED' %}selected{% endif %}>Suspended</option>
             <option value="BURNED" {% if status == 'BURNED' %}selected{% endif %}>Burned</option></select></div>
-        <div class="bo-field"><label>Bond</label><select name="bond"><option value="">Any</option>{% for code, name in bonds %}<option value="{{ code }}" {% if code == bond %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
-        <div class="bo-field"><label>Role</label><select name="role"><option value="">Any</option>{% for v, l in roles %}<option value="{{ v }}" {% if v == role %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+        <div class="bo-field"><label for="pl-bond">Bond</label><select id="pl-bond" name="bond"><option value="">Any</option>{% for code, name in bonds %}<option value="{{ code }}" {% if code == bond %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+        <div class="bo-field"><label for="pl-role">Role</label><select id="pl-role" name="role"><option value="">Any</option>{% for v, l in roles %}<option value="{{ v }}" {% if v == role %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+        <div class="bo-field"><label for="pl-group">Django group</label><select id="pl-group" name="group"><option value="">Any</option>{% for g in groups %}<option value="{{ g }}" {% if g == group_name %}selected{% endif %}>{{ g }}</option>{% endfor %}</select></div>
         <button class="bo-btn">Filter</button>
+        {% if q or status or bond or role or group_name or needs_role %}<a class="bo-btn" href="{% url 'backoffice:people_list' %}">Clear</a>{% endif %}
     </form>
 </div>
-<div class="bo-card bo-scroll"><table class="bo-table">
-    <tr><th>Person</th><th>Company email</th><th>Roles</th><th>Status</th><th>Last sign-in</th></tr>
+
+<div class="bo-card bo-scroll">
+<table class="bo-table bo-table-stack">
+    <thead>
+        <tr><th>Person</th><th>Company email</th><th>Bond roles</th><th>Django groups</th><th>Status</th><th>Last sign-in</th><th>Actions</th></tr>
+    </thead>
+    <tbody>
     {% for r in rows %}
     <tr>
-        <td><a href="{% url 'backoffice:person_detail' r.user.pk %}">{{ r.user.get_full_name|default:r.user.username }}</a>
-            <div class="bo-muted">{{ r.user.username }} · {{ r.user.email }}</div>{% if r.user.is_superuser %}<span class="pill warn">Administrator</span>{% endif %}</td>
-        <td>{{ r.company_email|default:"—" }}</td>
-        <td>{% for m in r.roles %}<span class="pill">{{ m.get_role_display }} @ {{ m.bond_code }}</span>{% empty %}<span class="bo-muted">none</span>{% endfor %}</td>
-        <td><span class="pill {% if r.status == 'ACTIVE' %}ok{% elif r.status == 'SUSPENDED' %}warn{% else %}danger{% endif %}">{{ r.status|title }}</span></td>
-        <td>{{ r.user.last_login|date:"Y-m-d H:i"|default:"never" }}</td>
+        <td data-label="Person">
+            <a href="{% url 'backoffice:person_detail' r.user.pk %}">{{ r.user.get_full_name|default:r.user.username }}</a>
+            <div class="bo-muted">{{ r.user.username }}{% if r.user.email %} · {{ r.user.email }}{% endif %}</div>
+            {% if r.user.is_superuser %}<span class="pill warn">Administrator</span>{% endif %}
+            {% if r.active_facility %}<span class="pill muted" title="Active bond">Active bond: {{ r.active_facility }}</span>{% endif %}
+        </td>
+        <td data-label="Company email">{{ r.company_email|default:"—" }}</td>
+        <td data-label="Bond roles">
+            {% for m in r.roles %}<span class="pill">{{ m.get_role_display }} @ {{ m.bond_code }}</span>{% empty %}<span class="bo-muted">none</span>{% endfor %}
+        </td>
+        <td data-label="Django groups">
+            {% for g in r.groups %}<span class="pill muted">{{ g }}</span>{% empty %}<span class="bo-muted">none</span>{% endfor %}
+        </td>
+        <td data-label="Status">
+            <span class="pill {% if r.status == 'ACTIVE' %}ok{% elif r.status == 'SUSPENDED' %}warn{% else %}danger{% endif %}">{{ r.status|title }}</span>
+        </td>
+        <td data-label="Last sign-in">{{ r.user.last_login|date:"Y-m-d H:i"|default:"never" }}</td>
+        <td data-label="Actions">
+            <div class="bo-row-actions">
+                <a class="bo-btn small" href="{% url 'backoffice:person_detail' r.user.pk %}#profile">Profile</a>
+                {% if not r.user.is_superuser and r.user.is_active and r.status == 'ACTIVE' %}
+                <a class="bo-btn small" href="{% url 'backoffice:person_detail' r.user.pk %}#support">{% icon "eye" %}Support</a>
+                {% endif %}
+                {% if not r.user.is_superuser or r.user.pk != request.user.pk %}
+                <a class="bo-btn small" href="{% url 'backoffice:person_detail' r.user.pk %}#account">Account</a>
+                {% endif %}
+            </div>
+        </td>
     </tr>
-    {% empty %}<tr><td colspan="5" class="bo-muted">No one matches.</td></tr>{% endfor %}
+    {% empty %}
+    <tr><td colspan="7" class="bo-muted">No one matches.</td></tr>
+    {% endfor %}
+    </tbody>
 </table>
-<div class="bo-pager">{% if page.has_previous %}<a href="?q={{ q }}&status={{ status }}&bond={{ bond }}&role={{ role }}&page={{ page.previous_page_number }}">← Previous</a>{% endif %} Page {{ page.number }} of {{ page.paginator.num_pages }} {% if page.has_next %}<a href="?q={{ q }}&status={{ status }}&bond={{ bond }}&role={{ role }}&page={{ page.next_page_number }}">Next →</a>{% endif %}</div>
+<div class="bo-pager">
+    {% if page.has_previous %}<a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&bond={{ bond|urlencode }}&role={{ role|urlencode }}&group={{ group_name|urlencode }}{% if needs_role %}&needs_role=1{% endif %}&page={{ page.previous_page_number }}">← Previous</a>{% endif %}
+    <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&bond={{ bond|urlencode }}&role={{ role|urlencode }}&group={{ group_name|urlencode }}{% if needs_role %}&needs_role=1{% endif %}&page={{ page.next_page_number }}">Next →</a>{% endif %}
+</div>
 </div>
 {% endblock %}

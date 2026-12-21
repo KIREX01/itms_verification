@@ -161,24 +161,41 @@ class RoleGatingTests(TestCase):
 
 
 @override_settings(DEPLOYMENT_ROLE="central", CLOSE_DEVICE_ADMISSION=True)
-class OptionalDeviceNamesTests(TestCase):
-    def test_email_alone_is_enough_and_names_still_checked_when_given(self):
+class RequiredDeviceNamesTests(TestCase):
+    def test_names_and_email_are_all_required_and_validated(self):
         cache.clear()
         c = Client()
         with mock.patch("core.services.email_service.send_device_code_email", return_value=(True, "")) as send:
-            r = c.post("/device/", {"action": "send", "email": "solo@gmail.com"})
-        self.assertRedirects(r, "/device/?step=code", fetch_redirect_response=False)
-        send.assert_called_once()
-        r = Client().post("/device/", {"action": "send", "email": "x@gmail.com", "first_name": "1"})
-        self.assertEqual(r.status_code, 403)
-        page = Client().get("/").content.decode()
-        self.assertIn("(optional)", page)
+            r_no_names = c.post("/device/", {"action": "send", "email": "solo@gmail.com"})
+            r_bad_name = c.post("/device/", {"action": "send", "first_name": "1", "last_name": "Doe", "email": "x@gmail.com"})
+        self.assertEqual(r_no_names.status_code, 403)
+        self.assertEqual(r_bad_name.status_code, 403)
+        send.assert_not_called()
 
-    def test_no_names_means_signup_asks_for_them(self):
+        with mock.patch("core.services.email_service.send_device_code_email", return_value=(True, "")) as send:
+            r_ok = c.post("/device/", {
+                "action": "send",
+                "first_name": "Akello",
+                "last_name": "Grace",
+                "email": "akello.grace@gmail.com",
+            })
+        self.assertRedirects(r_ok, "/device/?step=code", fetch_redirect_response=False)
+        send.assert_called_once()
+        page = Client().get("/").content.decode()
+        self.assertNotIn('First name <span class="a-opt">(optional)', page)
+        self.assertNotIn('Last name <span class="a-opt">(optional)', page)
+
+    def test_device_names_carry_into_signup(self):
         cache.clear()
         c = Client()
         with mock.patch("core.services.email_service.send_device_code_email", return_value=(True, "")) as send:
-            c.post("/device/", {"action": "send", "email": "solo2@gmail.com"})
+            c.post("/device/", {
+                "action": "send",
+                "first_name": "Okello",
+                "last_name": "Samuel",
+                "email": "okello.sam@gmail.com",
+            })
         c.post("/device/", {"action": "verify", "code": send.call_args.kwargs["code"]})
         page = c.get("/signup/").content.decode()
-        self.assertIn('id="first_name" name="first_name" value=""', page)
+        self.assertIn('id="first_name" name="first_name" value="Okello"', page)
+        self.assertIn('id="last_name" name="last_name" value="Samuel"', page)

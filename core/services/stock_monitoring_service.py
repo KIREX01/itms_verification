@@ -1358,7 +1358,12 @@ def compute_daily_reconciliation(target_date_suffix: Optional[str] = None) -> Di
     """
     work_d, suffix = resolve_date_and_suffix(target_date_suffix)
 
+    active_bond = bond_service.get_active_bond()
+    active_bond_code = (active_bond.get("code") or "AGM").strip().upper()
+    active_bond_name = active_bond.get("name", "AGM Bonded Warehouse")
+
     ledger, created = DailyStockLedger.objects.get_or_create(
+        facility_code=active_bond_code,
         work_date=work_d,
         defaults={
             "work_date_suffix": suffix,
@@ -1370,7 +1375,7 @@ def compute_daily_reconciliation(target_date_suffix: Optional[str] = None) -> Di
 
     # Opening stock = previous day closing stock (formula rule: opening stock = previous day closing stock)
     prev_ledger = (
-        DailyStockLedger.objects.filter(work_date__lt=work_d)
+        DailyStockLedger.objects.filter(facility_code__iexact=active_bond_code, work_date__lt=work_d)
         .order_by("-work_date")
         .first()
     )
@@ -1389,6 +1394,8 @@ def compute_daily_reconciliation(target_date_suffix: Optional[str] = None) -> Di
         total_kits_received = kits_received_psv + kits_received_pmo
     else:
         deliveries_qs = StockDelivery.objects.filter(
+            facility_code__iexact=active_bond_code
+        ).filter(
             Q(target_date_suffix=suffix) | Q(delivery_date=work_d)
         )
         kits_received_psv = 0
@@ -1418,6 +1425,8 @@ def compute_daily_reconciliation(target_date_suffix: Optional[str] = None) -> Di
         total_transfer_out = transfer_out_psv + transfer_out_pmo
     else:
         transfers_qs = StockBondTransfer.objects.filter(
+            facility_code__iexact=active_bond_code
+        ).filter(
             Q(target_date_suffix=suffix) | Q(transfer_date=work_d)
         )
         transfer_in_psv = sum(
@@ -1448,10 +1457,6 @@ def compute_daily_reconciliation(target_date_suffix: Optional[str] = None) -> Di
         )
         total_transfer_out = transfer_out_psv + transfer_out_pmo
 
-    active_bond = bond_service.get_active_bond()
-    active_bond_code = active_bond.get("code", "AGM")
-    active_bond_name = active_bond.get("name", "AGM Bonded Warehouse")
-
     if not ledger.warehouse_name or ledger.warehouse_name in ("Bond Warehouse", "AGM Bonded Warehouse", "Warehouse Stock / Bond", "Warehouse Stock"):
         ledger.warehouse_name = active_bond_name
 
@@ -1461,7 +1466,10 @@ def compute_daily_reconciliation(target_date_suffix: Optional[str] = None) -> Di
     cross_bond_orders: List[InstallationOrder] = []
 
     for o in orders_qs:
-        if bond_service.classify_order_bond_scope(o, active_code=active_bond_code) == "ACTIVE_BOND":
+        o_fac = (getattr(o, "facility_code", "") or "").strip().upper()
+        if o_fac and o_fac != active_bond_code:
+            cross_bond_orders.append(o)
+        elif bond_service.classify_order_bond_scope(o, active_code=active_bond_code) == "ACTIVE_BOND":
             scoped_orders.append(o)
         else:
             cross_bond_orders.append(o)
@@ -1564,6 +1572,8 @@ def compute_daily_reconciliation(target_date_suffix: Optional[str] = None) -> Di
     dispatched_count = len(dispatched_plates_map)
 
     returns_qs = StockReturnScan.objects.filter(
+        facility_code__iexact=active_bond_code
+    ).filter(
         Q(work_date_suffix=suffix) | Q(work_date=work_d)
     )
     returned_plates_map = {
@@ -1677,7 +1687,10 @@ def compute_daily_reconciliation(target_date_suffix: Optional[str] = None) -> Di
     ledger.pending_count = itms_pending_count
     ledger.unallocated_count = len(unresolved_discrepancy)
 
-    audit_scans_count = SafeAuditScan.objects.filter(work_date_suffix=suffix).count()
+    audit_scans_count = SafeAuditScan.objects.filter(
+        facility_code__iexact=active_bond_code,
+        work_date_suffix=suffix,
+    ).count()
     if audit_scans_count > 0:
         ledger.physical_count = audit_scans_count
 

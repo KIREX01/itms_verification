@@ -56,6 +56,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     },
     "itms": {
         "enabled": True,                       # Master service switch: when False, remote ITMS network traffic is paused
+        "page_timeout_seconds": 12,            # Read timeout during interactive page requests
         "paused_at": "",                       # ISO 8601 timestamp when paused
         "paused_by": "",                       # Username, 'CLI', or 'TUI' that paused the service
         "pause_reason": "",                    # Operational reason for the pause
@@ -63,9 +64,18 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "submission": {
         "dry_run_mode": True,                  # Safe simulation mode for ITMS submissions
         "submit_step3": True,                  # Auto-finalize Step 3 remote installation
+        "batch_pacing_seconds": 2.0,           # Pause between consecutive live batch sends
         "request_timeout_seconds": 15,
         "circuit_breaker_threshold": 3,
         "max_retries": 3,
+    },
+    "queue": {
+        "pairs_limit": 2500,                   # Max pairs returned by /api/pairs/ for the Review queue
+        "render_chunk_size": 80,               # Initial pairs rendered per scroll chunk in Queue tab
+    },
+    "mobile": {
+        "max_devices": 2,                      # Max concurrent mobile companion capture sessions
+        "max_batch_photos": 200,               # Max photos per mobile capture batch (200 = 100 pairs)
     },
     "vision": {
         "use_direct_character_reader": True,   # Direct ALPR character reader bypassing generic OCR
@@ -75,6 +85,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "adaptive_ensemble_voting": True,
         "positional_disambiguation": True,
         "auto_preprocess_ingest": True,
+        "pipeline_in_subprocess": True,        # Run vision pipeline in isolated subprocess
         "min_ocr_confidence": 0.55,
         "detector_conf_threshold": 0.35,
         "yolo_weights": "models/license-plate-finetune-v1n.pt",  # Path to YOLOv8/YOLOv11 weights (.pt/.onnx)
@@ -664,7 +675,35 @@ def is_developer_mode(base_dir: Optional[Path] = None) -> bool:
 
 def is_itms_enabled(base_dir: Optional[Path] = None) -> bool:
     """Return whether remote ITMS interactions are currently enabled."""
-    return bool(get_setting("itms.enabled", default=True, base_dir=base_dir))
+    if base_dir is None:
+        try:
+            from governance.services import flags
+            central = flags.get_flag("switch.itms.enabled", default=None)
+            if central is False:
+                return False
+        except Exception:
+            pass
+    return bool(get_setting("itms.enabled", True, base_dir))
+
+
+def is_dry_run_enforced_by_backoffice(base_dir: Optional[Path] = None) -> bool:
+    """True when Backoffice has switched global Dry Run (simulate submissions) ON."""
+    if base_dir is not None:
+        return False
+    try:
+        from governance.services import flags
+        central = flags.get_flag("switch.submission.dry_run_mode", default=None)
+        return central is True
+    except Exception:
+        return False
+
+
+def is_dry_run_mode(default: Optional[bool] = None, base_dir: Optional[Path] = None) -> bool:
+    """Effective simulation / dry-run state; Backoffice Dry Run ON locks simulation globally."""
+    if is_dry_run_enforced_by_backoffice(base_dir=base_dir):
+        return True
+    fallback = True if default is None else bool(default)
+    return bool(get_setting("submission.dry_run_mode", fallback, base_dir))
 
 
 def get_maintenance_config(base_dir: Optional[Path] = None) -> Dict[str, Any]:

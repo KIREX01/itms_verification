@@ -43,7 +43,7 @@ def get_secure_dir(base_dir: Optional[Path] = None) -> Path:
         root = Path(base_dir) if base_dir else get_project_root()
         secure_dir = root / SECURE_DIR_NAME
     secure_dir.mkdir(parents=True, exist_ok=True)
-    platform_service.safe_chmod(secure_dir, 0o770)
+    platform_service.safe_chmod(secure_dir, 0o2770)
     return secure_dir
 
 
@@ -51,7 +51,7 @@ def get_secure_auth_dir(base_dir: Optional[Path] = None) -> Path:
     """Returns and ensures the secure/auth directory exists with restricted permissions."""
     auth_dir = get_secure_dir(base_dir) / AUTH_DIR_NAME
     auth_dir.mkdir(parents=True, exist_ok=True)
-    platform_service.safe_chmod(auth_dir, 0o770)
+    platform_service.safe_chmod(auth_dir, 0o2770)
     return auth_dir
 
 

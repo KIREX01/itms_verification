@@ -520,9 +520,23 @@ def save_config(config_data: Dict[str, Any], base_dir: Optional[Path] = None) ->
     temp_path = None
     try:
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        target_gid = None
+        if os.name == "posix":
+            try:
+                if cfg_path.exists():
+                    target_gid = cfg_path.stat().st_gid
+                elif cfg_path.parent.exists():
+                    target_gid = cfg_path.parent.stat().st_gid
+            except OSError:
+                target_gid = None
         temp_path = cfg_path.parent / f"{cfg_path.stem}_{os.getpid()}_{time.time_ns()}.tmp"
         with open(temp_path, "w", encoding="utf-8") as f:
             json.dump(config_data, f, indent=2, ensure_ascii=False)
+        if os.name == "posix" and target_gid is not None:
+            try:
+                os.chown(temp_path, -1, target_gid)
+            except OSError:
+                pass
         try:
             temp_path.replace(cfg_path)
         except OSError:
@@ -530,7 +544,7 @@ def save_config(config_data: Dict[str, Any], base_dir: Optional[Path] = None) ->
             shutil.move(str(temp_path), str(cfg_path))
         try:
             from core.services import platform_service
-            platform_service.safe_chmod(cfg_path, 0o664)
+            platform_service.safe_chmod(cfg_path, 0o660)
         except Exception:
             pass
         logger.info("System configuration saved to %s", cfg_path)

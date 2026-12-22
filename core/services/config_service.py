@@ -114,6 +114,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "http_timeout_seconds": 15,            # Socket timeout for ITMS HTTP requests
         "pool_connections": 10,                # Persistent connection pool size
         "pool_maxsize": 20,                    # Maximum active connection pool size
+        "itms_ssl_pin_sha256": "",             # Optional 64-hex SHA-256 cert pin when upstream ITMS cert expired
     },
     "compression": {
         "enabled": False,                      # Smart on-the-fly multipart photo compression (disabled: photos pre-compressed on client)
@@ -1180,6 +1181,33 @@ def generate_maintenance_html(base_dir: Optional[Path] = None, write_files: bool
     return html_content
 
 
+def get_itms_ssl_pin_sha256(base_dir: Optional[Path] = None) -> str:
+    """
+    Returns a normalized 64-hex lowercase SHA-256 certificate pin if configured by an admin
+    for temporary fallback when upstream stock.itms.ug presents an expired TLS certificate.
+    Returns "" (strict default CA + expiry verification) unless explicitly set.
+    """
+    import re
+
+    raw = os.environ.get("ITMS_SSL_PIN_SHA256", "").strip()
+    if not raw:
+        try:
+            from governance.services import flags
+            flag_val = flags.get_flag("setting.network.itms_ssl_pin_sha256", default=None)
+            if isinstance(flag_val, str) and flag_val.strip():
+                raw = flag_val.strip()
+        except Exception:
+            pass
+    if not raw:
+        raw = str(get_setting("network.itms_ssl_pin_sha256", "", base_dir=base_dir) or "").strip()
+    if not raw:
+        return ""
+    cleaned = re.sub(r"[:\s-]+", "", raw).lower()
+    if re.fullmatch(r"[0-9a-f]{64}", cleaned):
+        return cleaned
+    return ""
+
+
 def set_itms_enabled(
     enabled: bool,
     paused_by: str = "",
@@ -1779,6 +1807,10 @@ class ConfigService:
     @staticmethod
     def is_itms_enabled(base_dir: Optional[Path] = None) -> bool:
         return is_itms_enabled(base_dir)
+
+    @staticmethod
+    def get_itms_ssl_pin_sha256(base_dir: Optional[Path] = None) -> str:
+        return get_itms_ssl_pin_sha256(base_dir)
 
     @staticmethod
     def set_itms_enabled(

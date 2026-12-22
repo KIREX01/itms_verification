@@ -451,6 +451,10 @@ CENTRAL_SETTINGS: Dict[str, Dict[str, Any]] = {
         "label": "HTTP max pool sockets", "type": "int", "min": 2, "max": 100, "unit": "sockets",
         "help": "Maximum persistent sockets cached per ITMS host pool.",
     },
+    "network.itms_ssl_pin_sha256": {
+        "label": "Pinned ITMS SSL SHA-256", "type": "str", "max_len": 128,
+        "help": "Blank = strict CA + expiry check. Only when ITMS TLS cert expired, enter its 64-hex SHA-256 fingerprint to allow pinned connections until renewed.",
+    },
     "system.theme": {
         "label": "Default UI theme", "type": "select", "options": ["dark", "light", "high_contrast"],
         "help": "Default appearance theme applied before an operator saves a local override.",
@@ -492,6 +496,12 @@ def parse_setting(key: str, raw: Any) -> Any:
         max_len = int(spec.get("max_len", 64))
         if len(value) > max_len:
             raise ValueError(f"{spec['label']} must be at most {max_len} characters.")
+        if key == "network.itms_ssl_pin_sha256" and value:
+            import re
+            cleaned = re.sub(r"[:\s-]+", "", value).lower()
+            if not re.fullmatch(r"[0-9a-f]{64}", cleaned):
+                raise ValueError("Pinned ITMS SSL SHA-256 must be blank or a valid 64-character hex SHA-256 fingerprint.")
+            return cleaned
         return value
     value = str(raw).strip()
     if value not in model_choices():

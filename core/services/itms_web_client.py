@@ -32,6 +32,7 @@ import json
 import logging
 import os
 import re
+import ssl
 import threading
 import time
 import urllib.parse
@@ -138,6 +139,43 @@ BROWSER_BASE_HEADERS: Dict[str, str] = {
     "sec-ch-ua-mobile": "?0",
     "sec-ch-ua-platform": '"Windows"',
 }
+
+
+class _PinnedFingerprintHTTPAdapter(HTTPAdapter):
+    """
+    HTTPS adapter that pins a specific SHA-256 leaf certificate fingerprint for a single host.
+    Used ONLY when standard CA/expiry verification rejects an expired cert on `allowed_host`
+    and an administrator explicitly configured `network.itms_ssl_pin_sha256`.
+    """
+
+    def __init__(self, pinned_sha256: str, allowed_host: str, **kwargs: Any) -> None:
+        self._pinned_sha256 = re.sub(r"[:\s-]+", "", str(pinned_sha256 or "")).lower()
+        self._allowed_host = (allowed_host or "").strip().lower()
+        super().__init__(**kwargs)
+
+    def _matches_host(self, url: str) -> bool:
+        try:
+            return (urllib.parse.urlparse(url).hostname or "").strip().lower() == self._allowed_host
+        except Exception:
+            return False
+
+    def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any) -> Any:
+        pool_kwargs["cert_reqs"] = ssl.CERT_NONE
+        pool_kwargs["assert_fingerprint"] = self._pinned_sha256
+        pool_kwargs["assert_hostname"] = False
+        return super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
+
+    def cert_verify(self, conn: Any, url: str, verify: Any, cert: Any) -> None:
+        if url.lower().startswith("https") and self._matches_host(url):
+            conn.cert_reqs = "CERT_NONE"
+            conn.ca_certs = None
+            conn.ca_cert_dir = None
+            conn.assert_fingerprint = self._pinned_sha256
+            conn.assert_hostname = False
+            if cert:
+                super().cert_verify(conn, url, False, cert)
+            return
+        super().cert_verify(conn, url, verify, cert)
 
 
 def prepare_multipart_image_bytes(
@@ -867,6 +905,62 @@ class ITMSWebClient:
         self._sync_session_cookies(s)
         return s
 
+    @staticmethod
+    def _is_expired_cert_error(exc: Exception) -> bool:
+        msg = str(exc or "").lower()
+        return "certificate has expired" in msg or "cert_has_expired" in msg
+
+    def _mount_pinned_ssl_if_configured(self, s: requests.Session, exc: Exception) -> bool:
+        """
+        If TLS failed strictly due to an expired upstream certificate and an administrator
+        explicitly configured a matching SHA-256 fingerprint pin, re-mount HTTPS on `s`
+        with `_PinnedFingerprintHTTPAdapter` so identity remains cryptographically pinned.
+        """
+        if not self._is_expired_cert_error(exc):
+            return False
+        from core.services import app_logging, config_service
+
+        pin = config_service.get_itms_ssl_pin_sha256()
+        if not pin:
+            return False
+        host = (urllib.parse.urlparse(self.base_url).hostname or "").strip().lower()
+        if not host:
+            return False
+        # Avoid recursion if this session is already pinned to this exact fingerprint.
+        current_adapter = s.adapters.get(SCHEME_HTTPS)
+        if isinstance(current_adapter, _PinnedFingerprintHTTPAdapter) and current_adapter._pinned_sha256 == pin:
+            return False
+
+        retry_strategy = Retry(
+            total=2,
+            connect=2,
+            read=0,
+            backoff_factor=0.5,
+            status_forcelist=[502, 503, 504],
+            raise_on_status=False,
+        )
+        pinned_adapter = _PinnedFingerprintHTTPAdapter(
+            pinned_sha256=pin,
+            allowed_host=host,
+            max_retries=retry_strategy,
+            pool_connections=10,
+            pool_maxsize=20,
+        )
+        s.mount(SCHEME_HTTPS, pinned_adapter)
+        logger.warning(
+            "Upstream ITMS certificate expired on %s; switched session to admin-pinned SHA-256 (%s...)",
+            host,
+            pin[:12],
+        )
+        app_logging.event(
+            "SSL",
+            "Using admin-pinned SHA-256 certificate fallback for expired ITMS TLS cert",
+            level=logging.WARNING,
+            host=host,
+            pin_prefix=pin[:12],
+        )
+        return True
+
     def get_session(self) -> requests.Session:
         """Returns the persistent pooled requests.Session, creating or refreshing it if needed."""
         with self._session_lock:
@@ -1024,7 +1118,14 @@ class ITMSWebClient:
                     continue
 
                 return resp
-            except requests.exceptions.SSLError:
+            except requests.exceptions.SSLError as ssl_exc:
+                if self._mount_pinned_ssl_if_configured(s, ssl_exc):
+                    try:
+                        verb = method.lower()
+                        caller = getattr(s, verb, None)
+                        return caller(url, **kwargs) if caller is not None else s.request(method, url, **kwargs)
+                    except requests.exceptions.SSLError:
+                        raise
                 # Never sleep/retry on broken or expired TLS certificates; fail fast with the real SSL error.
                 raise
             except (requests.exceptions.ConnectionError, ConnectionResetError, requests.exceptions.ChunkedEncodingError, requests.exceptions.Timeout) as exc:
@@ -1116,7 +1217,13 @@ class ITMSWebClient:
         probe_url = f"{self.base_url}{URL_PATH_LOGIN}"
         try:
             s = self.get_session()
-            resp = s.get(probe_url, timeout=self.timeout, allow_redirects=False)
+            try:
+                resp = s.get(probe_url, timeout=self.timeout, allow_redirects=False)
+            except requests.exceptions.SSLError as ssl_exc:
+                if self._mount_pinned_ssl_if_configured(s, ssl_exc):
+                    resp = s.get(probe_url, timeout=self.timeout, allow_redirects=False)
+                else:
+                    raise
             elapsed_ms = round((time.time() - start) * 1000, 1)
             is_ok = resp.status_code in (200, 301, 302, 303, 307, 308)
             server = resp.headers.get("Server", "nginx")
@@ -1346,12 +1453,18 @@ class ITMSWebClient:
         safe_origin = f"{scheme}://{host}{port}"
         login_url = f"{safe_origin}/site/login" 
 
-        s = requests.Session()
-        s.headers.update(BROWSER_BASE_HEADERS)
+        s = self._create_requests_session()
+        s.cookies.clear()
 
         try:
             # Step 1: Initial GET to acquire CSRF token
-            get_resp = s.get(login_url, timeout=self.timeout)
+            try:
+                get_resp = s.get(login_url, timeout=self.timeout)
+            except requests.exceptions.SSLError as ssl_exc:
+                if self._mount_pinned_ssl_if_configured(s, ssl_exc):
+                    get_resp = s.get(login_url, timeout=self.timeout)
+                else:
+                    raise
             if get_resp.status_code != 200:
                 return False, f"Could not load login page (HTTP {get_resp.status_code}).", {}
 

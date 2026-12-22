@@ -119,3 +119,96 @@ class LeakedKeyRotationTests(TestCase):
             self.assertTrue(ssl_service.key_is_leaked(key_file))
             ssl_service.ensure_ssl_certificates(cert_path=cert_file, key_path=key_file)
             self.assertFalse(ssl_service.key_is_leaked(key_file))
+
+
+class ITMSExpiredCertPinningTests(TestCase):
+    def test_expired_cert_rejected_by_default_and_allowed_only_with_exact_sha256_pin(self):
+        import datetime
+        import http.server
+        import ipaddress
+        import ssl
+        import tempfile
+        import threading
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import requests
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from core.services.itms_web_client import ITMSWebClient
+        from governance.services import service_control
+
+        tmp = Path(tempfile.mkdtemp())
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "127.0.0.1")])
+        now = datetime.datetime.now(datetime.timezone.utc)
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(name)
+            .issuer_name(name)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=10))
+            .not_valid_after(now - datetime.timedelta(days=1))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False)
+            .sign(key, hashes.SHA256())
+        )
+        cert_file = tmp / "expired.pem"
+        key_file = tmp / "expired.key"
+        cert_file.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+        key_file.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                                               serialization.NoEncryption()))
+        real_fp = cert.fingerprint(hashes.SHA256()).hex()
+        colon_fp = ":".join(real_fp[i:i + 2].upper() for i in range(0, len(real_fp), 2))
+        wrong_fp = ("0" * 63) + "1"
+
+        class _OkHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = b"OK-PINNED"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), _OkHandler)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(certfile=str(cert_file), keyfile=str(key_file))
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+        port = server.server_address[1]
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        try:
+            with patch.dict("os.environ", {"REQUESTS_CA_BUNDLE": str(cert_file)}):
+                # 1. Default (empty pin): must reject expired cert
+                c1 = ITMSWebClient(base_url=f"https://127.0.0.1:{port}", timeout=5)
+                with patch("core.services.config_service.get_itms_ssl_pin_sha256", return_value=""):
+                    with self.assertRaises(requests.exceptions.SSLError):
+                        c1._request_with_retry("GET", f"https://127.0.0.1:{port}/site/login")
+
+                # 2. Wrong fingerprint: must still reject
+                c2 = ITMSWebClient(base_url=f"https://127.0.0.1:{port}", timeout=5)
+                with patch("core.services.config_service.get_itms_ssl_pin_sha256", return_value=wrong_fp):
+                    with self.assertRaises(requests.exceptions.SSLError):
+                        c2._request_with_retry("GET", f"https://127.0.0.1:{port}/site/login")
+
+                # 3. Exact pinned SHA-256 fingerprint: succeeds cleanly
+                c3 = ITMSWebClient(base_url=f"https://127.0.0.1:{port}", timeout=5)
+                with patch("core.services.config_service.get_itms_ssl_pin_sha256", return_value=real_fp):
+                    resp = c3._request_with_retry("GET", f"https://127.0.0.1:{port}/site/login")
+                    self.assertEqual(resp.status_code, 200)
+                    self.assertEqual(resp.text, "OK-PINNED")
+
+            # Verify CENTRAL_SETTINGS validation normalizes colons & rejects malformed pins
+            self.assertEqual(service_control.parse_setting("network.itms_ssl_pin_sha256", colon_fp), real_fp)
+            self.assertEqual(service_control.parse_setting("network.itms_ssl_pin_sha256", ""), "")
+            with self.assertRaises(ValueError):
+                service_control.parse_setting("network.itms_ssl_pin_sha256", "not-a-sha256")
+        finally:
+            server.shutdown()
+            server.server_close()

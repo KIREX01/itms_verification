@@ -1540,20 +1540,20 @@ def compute_daily_reconciliation(target_date_suffix: Optional[str] = None) -> Di
 
     # 5. Scheduled Target, Daily Performance % & Backlog Level (from official report)
     scheduled_total = ledger.scheduled_total if ledger.scheduled_total > 0 else (ledger.scheduled_psv + ledger.scheduled_pmo)
-    daily_perf_total = round((total_installed / scheduled_total * 100), 1) if scheduled_total > 0 else 0.0
-    daily_perf_psv = round((installed_psv_count / ledger.scheduled_psv * 100), 1) if ledger.scheduled_psv > 0 else 0.0
-    daily_perf_pmo = round((installed_pmo_count / ledger.scheduled_pmo * 100), 1) if ledger.scheduled_pmo > 0 else 0.0
-
-    backlog_total = max(0, scheduled_total - total_installed)
-    backlog_psv = max(0, ledger.scheduled_psv - installed_psv_count) if ledger.scheduled_psv > 0 else 0
-    backlog_pmo = max(0, ledger.scheduled_pmo - installed_pmo_count) if ledger.scheduled_pmo > 0 else 0
-
-    variance_psv = installed_psv_count - ledger.scheduled_psv
-    variance_pmo = installed_pmo_count - ledger.scheduled_pmo
-    variance_total = total_installed - scheduled_total
-
     sched_psv_display = ledger.scheduled_psv if (ledger.scheduled_psv > 0 or ledger.scheduled_pmo > 0) else scheduled_total
     sched_pmo_display = ledger.scheduled_pmo if (ledger.scheduled_psv > 0 or ledger.scheduled_pmo > 0) else 0
+
+    daily_perf_total = round((total_installed / scheduled_total * 100), 1) if scheduled_total > 0 else 0.0
+    daily_perf_psv = round((installed_psv_count / sched_psv_display * 100), 1) if sched_psv_display > 0 else 0.0
+    daily_perf_pmo = round((installed_pmo_count / sched_pmo_display * 100), 1) if sched_pmo_display > 0 else 0.0
+
+    backlog_total = max(0, scheduled_total - total_installed)
+    backlog_psv = max(0, sched_psv_display - installed_psv_count) if sched_psv_display > 0 else 0
+    backlog_pmo = max(0, sched_pmo_display - installed_pmo_count) if sched_pmo_display > 0 else 0
+
+    variance_psv = installed_psv_count - sched_psv_display
+    variance_pmo = installed_pmo_count - sched_pmo_display
+    variance_total = total_installed - scheduled_total
 
     # 6. Floor Dispatched & Returns Reconciliation (Graduated Discrepancy Scale)
     # Automatically register any active orders or archives for this shift that were not initially scanned at safe room
@@ -1793,8 +1793,8 @@ def compute_daily_reconciliation(target_date_suffix: Optional[str] = None) -> Di
                 },
                 {
                     "metric": "Daily perfomance, %",
-                    "pmo": f"{int(round(daily_perf_pmo))}%" if ledger.scheduled_pmo > 0 else "0%",
-                    "psv": f"{int(round(daily_perf_psv))}%" if ledger.scheduled_psv > 0 else "0%",
+                    "pmo": f"{int(round(daily_perf_pmo))}%" if sched_pmo_display > 0 else "0%",
+                    "psv": f"{int(round(daily_perf_psv))}%" if sched_psv_display > 0 else "0%",
                     "total": f"{int(round(daily_perf_total))}%" if scheduled_total > 0 else "0%",
                     "note": "Kits Installed vs Scheduled Target",
                 },
@@ -2005,15 +2005,19 @@ def update_ledger_entry(
     dispatched_count: Optional[int] = None,
     notes: Optional[str] = None,
     operator_name: str = "Operator",
+    explicit_closing_override: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """
     Updates daily stock ledger metrics directly with full flexibility for safe-room workflows.
     Sets manual override flags when received, installed, transfers, opening, or closing counts are explicitly supplied.
-    Recalculates closing balances and logs an immutable audit trail.
+    Recalculates closing balances per category (PSV & PMO independently) and logs an immutable audit trail.
     """
     work_d, suffix = resolve_date_and_suffix(target_date_suffix)
+    active_bond = bond_service.get_active_bond()
+    active_bond_code = (active_bond.get("code") or "AGM").strip().upper()
     with transaction.atomic():
         ledger, _ = DailyStockLedger.objects.get_or_create(
+            facility_code=active_bond_code,
             work_date=work_d,
             defaults={
                 "work_date_suffix": suffix,
@@ -2022,6 +2026,9 @@ def update_ledger_entry(
                 "opening_balance_pmo": 0,
             },
         )
+        prev_closing_psv = ledger.closing_balance_psv
+        prev_closing_pmo = ledger.closing_balance_pmo
+        prev_closing_stock = ledger.closing_stock
 
         bond_nm = (storage_bond_name or warehouse_name or "").strip()
         if bond_nm:
@@ -2095,18 +2102,43 @@ def update_ledger_entry(
         if notes is not None:
             ledger.notes = notes
 
-        # Recalculate or override closing balances
-        if closing_stock is not None or closing_balance_pmo is not None or closing_balance_psv is not None:
+        # Recalculate or override closing balances (keep PSV and PMO strictly independent)
+        has_closing_inputs = (closing_stock is not None or closing_balance_pmo is not None or closing_balance_psv is not None)
+        if explicit_closing_override is False:
+            has_closing_override = False
+        elif explicit_closing_override is True:
+            has_closing_override = has_closing_inputs
+        else:
+            # If the client echoed the exact pre-filled closing values unchanged while modifying
+            # opening/received/transfers/installed, treat closing as formula-derived, not manual override.
+            inputs_changed = any(
+                v is not None for v in (
+                    opening_balance_pmo, opening_balance_psv, opening_stock,
+                    kits_received_pmo, kits_received_psv,
+                    kits_installed_pmo, kits_installed_psv,
+                    bond_transfer_in_pmo, bond_transfer_in_psv,
+                    bond_transfer_out_pmo, bond_transfer_out_psv,
+                )
+            )
+            closing_echoed_unchanged = (
+                (closing_balance_psv is None or int(closing_balance_psv) == prev_closing_psv)
+                and (closing_balance_pmo is None or int(closing_balance_pmo) == prev_closing_pmo)
+                and (closing_stock is None or int(closing_stock) == prev_closing_stock)
+            )
+            has_closing_override = has_closing_inputs and not (inputs_changed and closing_echoed_unchanged)
+
+        if has_closing_override:
             ledger.override_closing = True
             if closing_balance_psv is not None:
                 ledger.closing_balance_psv = max(0, int(closing_balance_psv))
             if closing_balance_pmo is not None:
                 ledger.closing_balance_pmo = max(0, int(closing_balance_pmo))
-            if closing_stock is not None:
+            if closing_stock is not None and closing_balance_psv is None and closing_balance_pmo is None:
                 ledger.closing_stock = max(0, int(closing_stock))
             else:
                 ledger.closing_stock = ledger.closing_balance_psv + ledger.closing_balance_pmo
         else:
+            ledger.override_closing = False
             ledger.closing_balance_psv = (
                 ledger.opening_balance_psv
                 + ledger.kits_received_psv

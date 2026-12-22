@@ -1217,18 +1217,21 @@ async function searchOrdersForLinking(q) {
                     <tr><th>Order</th><th>Plate</th><th>VIN</th><th>Status</th><th>Station</th><th><span class="sr-only">Action</span></th></tr>
                 </thead>
                 <tbody>
-                    ${orders.map(o => `
+                    ${orders.map(o => {
+                        const statusLabel = o.is_archived ? "Installed (Archived)" : (o.status || "Active");
+                        const statusBadgeCls = o.is_archived ? "badge badge-green" : "badge";
+                        return `
                         <tr class="rvl-row" onclick="linkOrderToPair(${o.id})" title="Link order ${escapeHtml(o.order_number)}">
                             <td data-label="Order"><strong>${escapeHtml(o.order_number)}</strong></td>
                             <td data-label="Plate">${rvPlateChip({ registration_number_detected: o.registration_number, order: o })}</td>
-                            <td data-label="VIN" class="tnum">${escapeHtml(o.vin || '—')}</td>
-                            <td data-label="Status">${escapeHtml(o.status || 'Active')}</td>
-                            <td data-label="Station">${escapeHtml(o.warehouse_name || '—')}</td>
+                            <td data-label="VIN" class="tnum" title="${escapeHtml(o.vin || '')}">${escapeHtml(o.vin || '—')}</td>
+                            <td data-label="Status"><span class="${statusBadgeCls}">${escapeHtml(statusLabel)}</span></td>
+                            <td data-label="Station" title="${escapeHtml(o.warehouse_name || '')}">${escapeHtml(o.warehouse_name || '—')}</td>
                             <td data-label="Action" class="rvl-act">
                                 <button type="button" class="c-btn sm" onclick="event.stopPropagation(); linkOrderToPair(${o.id})">Link</button>
                             </td>
-                        </tr>
-                    `).join("")}
+                        </tr>`;
+                    }).join("")}
                 </tbody>
             </table>
             </div>

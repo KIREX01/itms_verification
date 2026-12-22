@@ -179,3 +179,89 @@ class QueueOrderLinkingSearchTest(TestCase):
         pair_ids = [p["id"] for p in data["pairs"]]
         self.assertLess(pair_ids.index(pair2.id), pair_ids.index(pair1.id))
 
+    def test_unpaired_archived_itms_order_can_be_searched_linked_approved_and_submitted(self):
+        """
+        Orders closed directly in the ITMS app (is_archived=True, status=INSTALLED) that are not
+        yet linked to a submitted photo pair must be searchable, linkable, approvable, and
+        reconcilable via batch submit, while still blocking a second pair from reusing them.
+        """
+        archived_order = InstallationOrder.objects.create(
+            order_number="PO-UMA989RP-211226",
+            registration_number="UMA 989RP",
+            vin="LC6PCJBJ7T0B98855",
+            order_status="Installed",
+            status=InstallationOrder.Status.INSTALLED,
+            is_archived=True,
+            is_active_on_itms=False,
+        )
+        pair = VehicleInstallationPair.objects.create(
+            front_image=self.front_img,
+            rear_image=self.rear_img,
+            registration_number_detected="UMA989RP",
+            is_complete=True,
+            verification_status=VehicleInstallationPair.VerificationStatus.CONFLICT,
+        )
+
+        # 1. Searching /api/orders/?search=989RP surfaces the unpaired archived order
+        search_res = self.client.get(reverse("core:api_orders_list") + "?search=989RP")
+        self.assertEqual(search_res.status_code, 200)
+        orders = search_res.json()["orders"]
+        self.assertIn(archived_order.id, [o["id"] for o in orders])
+
+        # 2. Link order & approve succeeds and preserves archived/installed state on the order
+        link_res = self.client.post(
+            reverse("core:api_pair_action", args=[pair.id]),
+            {"action": "link_order", "order_id": archived_order.id},
+        )
+        self.assertEqual(link_res.status_code, 200, link_res.content)
+        pair.refresh_from_db()
+        archived_order.refresh_from_db()
+        self.assertEqual(pair.order_id, archived_order.id)
+        self.assertEqual(pair.verification_status, VehicleInstallationPair.VerificationStatus.APPROVED)
+        self.assertTrue(archived_order.is_archived)
+        self.assertEqual(archived_order.status, InstallationOrder.Status.INSTALLED)
+
+        # 3. Single / batch submit reconciles already-archived order locally cleanly
+        import tempfile
+        from pathlib import Path
+        from django.test import override_settings
+        from core.services import vault_service
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            (tmp / "vault").mkdir(parents=True, exist_ok=True)
+            f_path = tmp / "vault" / "front_692.jpg"
+            r_path = tmp / "vault" / "rear_692.jpg"
+            f_path.write_bytes(b"front-test-jpeg-bytes")
+            r_path.write_bytes(b"rear-test-jpeg-bytes")
+            EvidenceImage.objects.filter(id=self.front_img.id).update(
+                file_hash=vault_service.hash_file_path(f_path),
+            )
+            EvidenceImage.objects.filter(id=self.rear_img.id).update(
+                file_hash=vault_service.hash_file_path(r_path),
+            )
+            with override_settings(MEDIA_ROOT=str(tmp)):
+                sub_res = self.client.post(
+                    reverse("core:api_batch_submit"),
+                    {"scope": "ALL", "dry_run": "false"},
+                )
+        self.assertEqual(sub_res.status_code, 200)
+        sub_data = sub_res.json()
+        self.assertEqual(sub_data["succeeded"], 1, sub_data)
+        pair.refresh_from_db()
+        self.assertEqual(pair.verification_status, VehicleInstallationPair.VerificationStatus.SUBMITTED)
+
+        # 4. A different pair cannot link to an order already submitted to another pair
+        second_pair = VehicleInstallationPair.objects.create(
+            front_image=self.front_img,
+            rear_image=self.rear_img,
+            registration_number_detected="UMA989RP",
+            is_complete=True,
+            verification_status=VehicleInstallationPair.VerificationStatus.CONFLICT,
+        )
+        blocked_res = self.client.post(
+            reverse("core:api_pair_action", args=[second_pair.id]),
+            {"action": "link_order", "order_id": archived_order.id},
+        )
+        self.assertEqual(blocked_res.status_code, 400)
+        self.assertEqual(blocked_res.json()["code"], "ORDER_ALREADY_CLOSED")
+

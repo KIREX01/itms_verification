@@ -110,16 +110,66 @@ def _api_orders_list_inner(request: HttpRequest) -> JsonResponse:
             "vin": o.vin,
             "warehouse_name": o.warehouse_name,
             "status": o.status,
+            "is_archived": bool(o.is_archived),
             "facility_code": getattr(o, "facility_code", "AGM"),
         }
         for o in qs[:limit]
     ]
 
-    # Prioritize exact matches on plate or order number first, then prefix matches
+    # When actively searching to manually link photos, also surface unpaired closed/archived orders
+    # (e.g., orders closed directly on ITMS app without photo evidence in CLOSE Copilot).
+    if search:
+        seen_order_ids = {o["id"] for o in orders}
+        from core.models import VehicleInstallationPair
+        from core.services import bond_service as _bond_svc
+        s_clean = search.strip().replace(" ", "").upper()
+        arch_qs = InstallationOrder.objects.filter(is_archived=True).exclude(id__in=seen_order_ids)
+        allowed = _bond_svc.get_user_allowed_bond_codes(request.user)
+        if allowed is not None:
+            arch_qs = arch_qs.filter(models.Q(facility_code__in=list(allowed)) | models.Q(facility_code=""))
+        s = search.strip()
+        if s.isdigit() and len(s) < 6:
+            arch_qs = arch_qs.filter(
+                models.Q(registration_number__icontains=s)
+                | models.Q(order_number__icontains=s)
+            )
+        else:
+            cond = (
+                models.Q(registration_number__icontains=s)
+                | models.Q(registration_number__icontains=s_clean)
+                | models.Q(order_number__icontains=s)
+            )
+            if len(s) >= 6 or (any(c.isalpha() for c in s) and any(c.isdigit() for c in s)):
+                cond |= models.Q(vin__icontains=s)
+            arch_qs = arch_qs.filter(cond)
+
+        claimed_order_ids = set(
+            VehicleInstallationPair.objects.filter(
+                is_deleted=False,
+                order__in=arch_qs,
+                verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED,
+            ).values_list("order_id", flat=True)
+        )
+        for o in arch_qs.only("id", "order_number", "registration_number", "vin", "warehouse_name", "status", "is_archived", "facility_code")[:max(10, limit - len(orders))]:
+            if o.id in claimed_order_ids:
+                continue
+            orders.append({
+                "id": o.id,
+                "order_number": o.order_number,
+                "registration_number": o.registration_number,
+                "vin": o.vin,
+                "warehouse_name": o.warehouse_name,
+                "status": "INSTALLED (Archived)",
+                "is_archived": True,
+                "facility_code": getattr(o, "facility_code", "AGM"),
+            })
+
+    # Prioritize open orders and exact matches on plate or order number first, then prefix matches
     if search and orders:
         s_upper = search.strip().upper()
         s_clean = s_upper.replace(" ", "")
         orders.sort(key=lambda o: (
+            1 if o.get("is_archived") else 0,
             0 if (o["registration_number"].replace(" ", "").upper() == s_clean or o["order_number"].upper() == s_upper)
             else 1 if (o["registration_number"].replace(" ", "").upper().startswith(s_clean) or o["order_number"].upper().startswith(s_upper))
             else 2
@@ -151,7 +201,8 @@ def _api_orders_list_inner(request: HttpRequest) -> JsonResponse:
                                 "registration_number": o.registration_number,
                                 "vin": o.vin,
                                 "warehouse_name": o.warehouse_name,
-                                "status": o.status,
+                                "status": "INSTALLED (Archived)" if o.is_archived else o.status,
+                                "is_archived": bool(o.is_archived),
                                 "facility_code": getattr(o, "facility_code", "AGM"),
                             })
         except Exception as exc:

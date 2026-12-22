@@ -143,11 +143,15 @@ def _resolve_group(
     # operator's shared server session.
     pair_facility, pair_operator, curr_acc = _resolve_images_ownership(images)
 
-    # Strictly never reuse or overwrite historical SUBMITTED pairs with new unsubmitted evidence
+    # Strictly never reuse or overwrite historical SUBMITTED or operator-APPROVED pairs
+    locked_statuses = (
+        VehicleInstallationPair.VerificationStatus.SUBMITTED,
+        VehicleInstallationPair.VerificationStatus.APPROVED,
+    )
     pair_qs = VehicleInstallationPair.objects.filter(
         registration_number_detected=plate,
     ).exclude(
-        verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED
+        verification_status__in=locked_statuses
     )
     if pair_facility:
         pair_qs = pair_qs.filter(facility_code=pair_facility)
@@ -537,11 +541,29 @@ def _align_and_pair_candidates(
 
     # Commit resolved complete pairs
     matched_image_ids = set()
+    locked_statuses = (
+        VehicleInstallationPair.VerificationStatus.SUBMITTED,
+        VehicleInstallationPair.VerificationStatus.APPROVED,
+    )
+    locked_img_ids = set()
+    for f_id, r_id in VehicleInstallationPair.all_accounts.filter(
+        is_deleted=False,
+        verification_status__in=locked_statuses,
+    ).values_list("front_image_id", "rear_image_id"):
+        if f_id:
+            locked_img_ids.add(f_id)
+        if r_id:
+            locked_img_ids.add(r_id)
+
     for f_img, r_img, canonical_plate, note in resolved_pairs:
+        if (f_img and f_img.id in locked_img_ids) or (r_img and r_img.id in locked_img_ids):
+            paired_image_ids.add(r_img.id)
+            paired_image_ids.add(f_img.id)
+            continue
         full_note = f"{label_prefix}{note}" if label_prefix else note
         VehicleInstallationPair.objects.filter(
             Q(front_image=f_img) | Q(rear_image=r_img) | Q(front_image=r_img) | Q(rear_image=f_img)
-        ).exclude(verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED).delete()
+        ).exclude(verification_status__in=locked_statuses).delete()
 
         batch_cand = (f_img.batch if f_img and f_img.batch else None) or (r_img.batch if r_img and r_img.batch else None) or batch
         pair_facility, pair_operator, pair_email = _resolve_images_ownership([f_img, r_img], batch=batch_cand)
@@ -595,9 +617,27 @@ def _associate_batch_sequences(
     """
     paired_image_ids = set()
     excluded_status = {EvidenceImage.Status.SUBMITTED, EvidenceImage.Status.DUPLICATE_SKIPPED}
+    locked_statuses = (
+        VehicleInstallationPair.VerificationStatus.SUBMITTED,
+        VehicleInstallationPair.VerificationStatus.APPROVED,
+    )
+    locked_img_ids = set()
+    for f_id, r_id in VehicleInstallationPair.all_accounts.filter(
+        is_deleted=False,
+        verification_status__in=locked_statuses,
+    ).values_list("front_image_id", "rear_image_id"):
+        if f_id:
+            locked_img_ids.add(f_id)
+        if r_id:
+            locked_img_ids.add(r_id)
 
-    # Fetch all eligible images ordered by composite chronological key (EXIF + Camera Sequential)
-    all_imgs = list(batch.images.select_related("batch").exclude(status__in=excluded_status))
+    # Fetch all eligible images ordered by composite chronological key (EXIF + Camera Sequential),
+    # never touching photos already locked inside SUBMITTED or operator-APPROVED pairs.
+    all_imgs = [
+        img for img in batch.images.select_related("batch").exclude(status__in=excluded_status)
+        if img.id not in locked_img_ids
+    ]
+    paired_image_ids.update(locked_img_ids)
     if not all_imgs:
         return paired_image_ids
 
@@ -744,10 +784,12 @@ def _associate_batch_sequences(
     # Commit incomplete pairs for final surplus photos
     base_idx = summary.complete_pairs
     for s_idx, f_img in enumerate(final_surplus_fronts, base_idx + 1):
+        if f_img.id in locked_img_ids:
+            continue
         clean_plate = f_img.detected_plate or f"MISSING-REAR-{batch.batch_id.split('-')[-1].upper()}-{s_idx:02d}"
         VehicleInstallationPair.objects.filter(
             Q(front_image=f_img) | Q(rear_image=f_img)
-        ).exclude(verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED).delete()
+        ).exclude(verification_status__in=locked_statuses).delete()
 
         surplus_fac, surplus_op, surplus_email = _resolve_images_ownership([f_img], batch=batch)
         pair = VehicleInstallationPair.objects.create(
@@ -777,10 +819,12 @@ def _associate_batch_sequences(
         summary.details.append(f"⚠️  Surplus Front: {fname} (ID {f_img.id.hex[:6]}) is MISSING a Rear counterpart!")
 
     for s_idx, r_img in enumerate(final_surplus_rears, base_idx + 1):
+        if r_img.id in locked_img_ids:
+            continue
         clean_plate = r_img.detected_plate or f"MISSING-FRONT-{batch.batch_id.split('-')[-1].upper()}-{s_idx:02d}"
         VehicleInstallationPair.objects.filter(
             Q(front_image=r_img) | Q(rear_image=r_img)
-        ).exclude(verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED).delete()
+        ).exclude(verification_status__in=locked_statuses).delete()
 
         surplus_fac, surplus_op, surplus_email = _resolve_images_ownership([r_img], batch=batch)
         pair = VehicleInstallationPair.objects.create(
@@ -1005,6 +1049,17 @@ def run_association(batch_id: Optional[str] = None) -> AssociationSummary:
 
     summary = AssociationSummary()
     already_paired = set()
+    for f_id, r_id in VehicleInstallationPair.all_accounts.filter(
+        is_deleted=False,
+        verification_status__in=(
+            VehicleInstallationPair.VerificationStatus.SUBMITTED,
+            VehicleInstallationPair.VerificationStatus.APPROVED,
+        ),
+    ).values_list("front_image_id", "rear_image_id"):
+        if f_id:
+            already_paired.add(f_id)
+        if r_id:
+            already_paired.add(r_id)
 
     # Cache active orders per (account_email, facility_code) scope so multi-bond batches
     # match against their own facility's pending orders without N+1 queries.

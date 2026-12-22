@@ -430,9 +430,9 @@
                     <div class="ledger-total"><span>Total</span><strong id="edit-ledger-trout-total" class="tnum">0</strong></div>
                 </div>
                 <div class="ledger-row">
-                    <label class="c-field"><span>Closing, PSV</span><input type="number" id="edit-ledger-close-psv" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
-                    <label class="c-field"><span>Closing, PMO</span><input type="number" id="edit-ledger-close-pmo" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
-                    <label class="c-field"><span>Closing, total</span><input type="number" id="edit-ledger-close-total" class="c-input tnum" oninput="calcEditLedgerTotals()"></label>
+                    <label class="c-field"><span>Closing, PSV</span><input type="number" id="edit-ledger-close-psv" class="c-input tnum" oninput="onEditLedgerClosingInput('psv')"></label>
+                    <label class="c-field"><span>Closing, PMO</span><input type="number" id="edit-ledger-close-pmo" class="c-input tnum" oninput="onEditLedgerClosingInput('pmo')"></label>
+                    <label class="c-field"><span>Closing, total</span><input type="number" id="edit-ledger-close-total" class="c-input tnum" oninput="onEditLedgerClosingInput('total')"></label>
                 </div>
                 <label class="c-field"><span>Returned to safe room</span><input type="number" id="edit-ledger-returned" class="c-input tnum" placeholder="e.g. 3"></label>
                 <label class="c-field"><span>Counted in the safe room</span><input type="number" id="edit-ledger-physical" class="c-input tnum"></label>

@@ -207,6 +207,46 @@ def submit_pair(
                 pass
         return SubmissionOutcome(pair_id=pair.id, success=False, error=err_msg, backend=backend_mode, dry_run=is_dry_run)
 
+    # Order already closed/installed directly in the ITMS app (with no other submitted pair):
+    # reconcile and finalize this approved photo pair locally without re-running the ITMS wizard.
+    if (
+        order.is_archived
+        or order.status == InstallationOrder.Status.INSTALLED
+        or (order.order_status or "").strip().lower() in ("installed", "closed", "archived")
+    ):
+        already_submitted_other = VehicleInstallationPair.objects.filter(
+            is_deleted=False,
+            order=order,
+            verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED,
+        ).exclude(id=pair.id).exists()
+        if already_submitted_other:
+            err_msg = f"Order #{order.order_number} was already submitted on another pair."
+            _log(pair, SubmissionAuditLog.Action.SUBMIT, SubmissionAuditLog.ResultStatus.FAILURE, err_msg, operator=effective_operator)
+            pair.verification_status = VehicleInstallationPair.VerificationStatus.CONFLICT
+            pair.save(update_fields=["verification_status"])
+            return SubmissionOutcome(pair_id=pair.id, success=False, error=err_msg, backend=backend_mode, dry_run=is_dry_run)
+
+        token = "ALREADY_ARCHIVED_ON_ITMS" if not is_dry_run else "DRY_RUN_ALREADY_ARCHIVED"
+        if not is_dry_run:
+            pair.verification_status = VehicleInstallationPair.VerificationStatus.SUBMITTED
+            pair.submitted_at = timezone.now()
+            pair.save(update_fields=["verification_status", "submitted_at"])
+        _log(
+            pair,
+            SubmissionAuditLog.Action.SUBMIT,
+            SubmissionAuditLog.ResultStatus.SUCCESS,
+            f"Order #{order.order_number} already closed in ITMS Archive; linked photo evidence reconciled locally.",
+            token=token,
+            operator=effective_operator,
+        )
+        return SubmissionOutcome(
+            pair_id=pair.id,
+            success=True,
+            token=token,
+            backend=backend_mode,
+            dry_run=is_dry_run,
+        )
+
     # Live Web Wizard Backend (Yii2 WebApp stock.itms.ug)
     if backend_mode in ("live_web", "web", "live"):
         from core.services.itms_web_client import get_web_client

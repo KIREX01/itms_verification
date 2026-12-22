@@ -1430,7 +1430,7 @@ def api_stock_inspect(request: HttpRequest) -> JsonResponse:
 
     if order and (order.is_archived or (order.order_status or "").strip().lower() == "installed"):
         status_code = "ALREADY_INSTALLED"
-        status_badge = "🏆 INSTALLED / ARCHIVED"
+        status_badge = "✓ INSTALLED (ARCHIVED)" if scan else "🏆 INSTALLED / ARCHIVED"
         status_badge_class = "badge-blue"
         status_desc = f"Order #{order.order_number} installed on {getattr(order, 'installation_date', '') or getattr(kit, 'created_date', '') or 'record'}."
     elif scan:
@@ -1465,14 +1465,17 @@ def api_stock_inspect(request: HttpRequest) -> JsonResponse:
         status_desc = "Not found in synced kits or live ITMS app. Set physical box aside!"
         is_blocked = True
 
-    if status_code == "ALREADY_INSTALLED":
-        is_blocked = True
-
-    # Persist blocked / not-on-stock plate to server immediately so Mobile Companion & Web UI match
     record_blocked_param = request.GET.get("record_blocked", "true").strip().lower()
     should_record_blocked = record_blocked_param not in ("0", "false", "no")
+
+    # Closed/installed kits that were already dispatched on this shift (or passively viewed from Dispatch)
+    # are legitimately completed — never mark or block them as "Not on stock".
+    if status_code == "ALREADY_INSTALLED":
+        is_blocked = bool(scan is None and should_record_blocked)
+
+    # Persist blocked / not-on-stock plate only for genuine NOT_ON_STOCK scans (never ALREADY_INSTALLED)
     resolve_res: Dict[str, Any] = {"resolved_plates": []}
-    if is_blocked and should_record_blocked:
+    if is_blocked and should_record_blocked and status_code != "ALREADY_INSTALLED":
         blocked_plates = stock_monitoring_service.record_blocked_plates(
             [clean_p],
             target_date_suffix=resolved_suffix,
@@ -1481,7 +1484,7 @@ def api_stock_inspect(request: HttpRequest) -> JsonResponse:
             scanned_by=user,
             plate_category=category,
         )
-    elif not is_blocked:
+    elif status_code == "ALREADY_INSTALLED" or not is_blocked:
         prev_blocked = stock_monitoring_service.get_blocked_plates_for_date(resolved_suffix)
         blocked_plates = stock_monitoring_service.remove_blocked_plates(
             [clean_p],
@@ -1610,6 +1613,9 @@ def api_stock_inspect(request: HttpRequest) -> JsonResponse:
             f"{status_desc} Shift Total: {total_dispatched} Dispatched "
             f"({psv_dispatched} PSV, {pmo_dispatched} PMO) • {blocked_total} Set Aside."
         )
+    elif status_code == "ALREADY_INSTALLED":
+        status_badge = "✓ INSTALLED (ARCHIVED)" if scan else "🏆 INSTALLED / ARCHIVED"
+        status_desc = f"{status_desc} Shift Total: {total_dispatched} Dispatched ({psv_dispatched} PSV, {pmo_dispatched} PMO) • {blocked_total} Set Aside."
     elif is_blocked:
         status_badge = f"⛔ NOT ON STOCK (SET ASIDE #{blocked_total})"
         status_desc = (
@@ -1826,6 +1832,14 @@ def api_stock_ledger_entry(request: HttpRequest) -> JsonResponse:
         or (request.user.username if getattr(request, "user", None) and request.user.is_authenticated else "Operator")
     )
 
+    raw_explicit_close = data.get("explicit_closing_override")
+    if isinstance(raw_explicit_close, bool):
+        explicit_closing_override = raw_explicit_close
+    elif isinstance(raw_explicit_close, str) and raw_explicit_close.strip() != "":
+        explicit_closing_override = raw_explicit_close.strip().lower() in ("1", "true", "yes")
+    else:
+        explicit_closing_override = None
+
     try:
         from core.services import stock_monitoring_service
         recon = stock_monitoring_service.update_ledger_entry(
@@ -1853,6 +1867,7 @@ def api_stock_ledger_entry(request: HttpRequest) -> JsonResponse:
             dispatched_count=dispatched_count,
             notes=notes,
             operator_name=operator_name,
+            explicit_closing_override=explicit_closing_override,
         )
         return JsonResponse({
             "success": True,

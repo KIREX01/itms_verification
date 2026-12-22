@@ -347,13 +347,15 @@ class StockCheckingService:
 
         # 5. Scheduled Target & KPIs
         scheduled_total = ledger.scheduled_total if ledger.scheduled_total > 0 else (ledger.scheduled_psv + ledger.scheduled_pmo)
+        sched_psv_display = ledger.scheduled_psv if (ledger.scheduled_psv > 0 or ledger.scheduled_pmo > 0) else scheduled_total
+        sched_pmo_display = ledger.scheduled_pmo if (ledger.scheduled_psv > 0 or ledger.scheduled_pmo > 0) else 0
         daily_perf_total = round((total_installed / scheduled_total * 100), 1) if scheduled_total > 0 else 0.0
-        daily_perf_psv = round((installed_psv_count / ledger.scheduled_psv * 100), 1) if ledger.scheduled_psv > 0 else 0.0
-        daily_perf_pmo = round((installed_pmo_count / ledger.scheduled_pmo * 100), 1) if ledger.scheduled_pmo > 0 else 0.0
+        daily_perf_psv = round((installed_psv_count / sched_psv_display * 100), 1) if sched_psv_display > 0 else 0.0
+        daily_perf_pmo = round((installed_pmo_count / sched_pmo_display * 100), 1) if sched_pmo_display > 0 else 0.0
 
         backlog_total = max(0, scheduled_total - total_installed)
-        backlog_psv = max(0, ledger.scheduled_psv - installed_psv_count) if ledger.scheduled_psv > 0 else 0
-        backlog_pmo = max(0, ledger.scheduled_pmo - installed_pmo_count) if ledger.scheduled_pmo > 0 else 0
+        backlog_psv = max(0, sched_psv_display - installed_psv_count) if sched_psv_display > 0 else 0
+        backlog_pmo = max(0, sched_pmo_display - installed_pmo_count) if sched_pmo_display > 0 else 0
 
         # Physical Audit Scans
         audit_scans_count = SafeAuditScan.objects.filter(work_date_suffix=suffix).count()
@@ -431,8 +433,8 @@ class StockCheckingService:
             {
                 "row_num": 5,
                 "metric": "5. Scheduled (Target)",
-                "pmo": ledger.scheduled_pmo,
-                "psv": ledger.scheduled_psv,
+                "pmo": sched_pmo_display,
+                "psv": sched_psv_display,
                 "total": scheduled_total,
                 "description": "Daily planned/targeted installation quota.",
             },

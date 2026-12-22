@@ -138,7 +138,10 @@ class Command(BaseCommand):
             pair_qs = VehicleInstallationPair.objects.filter(
                 front_image__isnull=False, rear_image__isnull=False
             ).exclude(
-                verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED
+                verification_status__in=[
+                    VehicleInstallationPair.VerificationStatus.SUBMITTED,
+                    VehicleInstallationPair.VerificationStatus.APPROVED,
+                ]
             ).select_related("front_image", "rear_image", "order")
             if batch_arg:
                 pair_qs = pair_qs.filter(

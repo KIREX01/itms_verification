@@ -650,7 +650,7 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
         # Attempt auto-linking if order is missing (matches TUI parity)
         if pair.is_complete and not pair.order:
             clean_reg = normalizer.canonicalize(pair.registration_number_detected) or "".join(c for c in pair.registration_number_detected.upper() if c.isalnum())
-            approve_orders_qs = InstallationOrder.objects.filter(is_archived=False)
+            approve_orders_qs = InstallationOrder.objects.all()
             if pair.account_email:
                 approve_orders_qs = approve_orders_qs.filter(
                     Q(account_email__iexact=pair.account_email)
@@ -661,14 +661,26 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
                 approve_orders_qs = approve_orders_qs.filter(
                     Q(facility_code__iexact=pair.facility_code) | Q(facility_code="")
                 )
-            found_order = (
-                approve_orders_qs.exclude(
-                    order_status__in=["Installed", "Closed", "Archived"]
-                ).filter(
-                    Q(registration_number__iexact=clean_reg) |
-                    Q(registration_number__iexact=pair.registration_number_detected)
-                ).first()
+            plate_orders_qs = approve_orders_qs.filter(
+                Q(registration_number__iexact=clean_reg) |
+                Q(registration_number__iexact=pair.registration_number_detected)
             )
+            found_order = (
+                plate_orders_qs.filter(is_archived=False)
+                .exclude(order_status__in=["Installed", "Closed", "Archived"])
+                .first()
+            )
+            if not found_order:
+                # Also allow linking an order already closed directly in ITMS if no submitted pair owns it
+                for cand in plate_orders_qs.order_by("is_archived", "-id"):
+                    has_submitted = VehicleInstallationPair.objects.filter(
+                        is_deleted=False,
+                        order=cand,
+                        verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED,
+                    ).exclude(id=pair.id).exists()
+                    if not has_submitted:
+                        found_order = cand
+                        break
             # If not in local DB, attempt quick live lookup from ITMS
             if not found_order and clean_reg:
                 try:
@@ -689,13 +701,19 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
                     is_deleted=False,
                     order=found_order,
                     verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED,
-                ).exists()
+                ).exclude(id=pair.id).exists()
                 if not already_submitted:
                     pair.order = found_order
-                    found_order.status = InstallationOrder.Status.MATCHED
-                    found_order.is_active_on_itms = True
-                    found_order.is_archived = False
-                    found_order.save(update_fields=["status", "is_active_on_itms", "is_archived"])
+                    is_closed_on_itms = bool(
+                        found_order.is_archived
+                        or found_order.status == InstallationOrder.Status.INSTALLED
+                        or (found_order.order_status or "").lower() in ("installed", "archived", "closed")
+                    )
+                    if not is_closed_on_itms:
+                        found_order.status = InstallationOrder.Status.MATCHED
+                        found_order.is_active_on_itms = True
+                        found_order.is_archived = False
+                        found_order.save(update_fields=["status", "is_active_on_itms", "is_archived"])
                     pair.match_type = VehicleInstallationPair.MatchType.EXACT
                     pair.match_score = 100.0
                     pair.matched_via = VehicleInstallationPair.MatchedVia.MANUAL
@@ -869,11 +887,20 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
 
         # Validate target order status and handle 1:1 pair assignments
         if target_order:
-            # 1. Prevent linking if order is truly finalized in ITMS Archive
-            if target_order.is_archived or target_order.status == InstallationOrder.Status.INSTALLED or (target_order.order_status or "").lower() in ["installed", "archived", "closed"]:
+            # 1. Block ONLY if another submitted pair already owns this order.
+            # If an order was closed directly in the ITMS app without linking a photo pair here,
+            # allow linking and approving the missing photos so reports & verification reconcile cleanly.
+            already_submitted = (
+                VehicleInstallationPair.objects.filter(
+                    is_deleted=False,
+                    order=target_order,
+                    verification_status=VehicleInstallationPair.VerificationStatus.SUBMITTED,
+                ).exclude(id=pair.id).first()
+            )
+            if already_submitted:
                 return JsonResponse({
                     "success": False,
-                    "error": f"Order #{target_order.order_number} ({target_order.registration_number}) is already closed/installed in the ITMS archive.",
+                    "error": f"Order #{target_order.order_number} ({target_order.registration_number}) is already closed/submitted on Pair #{already_submitted.id}.",
                     "code": "ORDER_ALREADY_CLOSED",
                 }, status=400)
 
@@ -885,18 +912,11 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
                 ).exclude(id=pair.id).first()
             )
             if other_pair:
-                if other_pair.verification_status == VehicleInstallationPair.VerificationStatus.SUBMITTED:
-                    return JsonResponse({
-                        "success": False,
-                        "error": f"Order #{target_order.order_number} ({target_order.registration_number}) was already submitted to ITMS on Pair #{other_pair.id}.",
-                        "code": "ORDER_ALREADY_ASSIGNED",
-                    }, status=400)
-                else:
-                    # Safely unbind from previous unsubmitted pair and reassign to this pair
-                    other_pair.order = None
-                    if other_pair.verification_status == VehicleInstallationPair.VerificationStatus.APPROVED:
-                        other_pair.verification_status = VehicleInstallationPair.VerificationStatus.CONFLICT
-                    other_pair.save(update_fields=["order", "verification_status"])
+                # Safely unbind from previous unsubmitted pair and reassign to this pair
+                other_pair.order = None
+                if other_pair.verification_status == VehicleInstallationPair.VerificationStatus.APPROVED:
+                    other_pair.verification_status = VehicleInstallationPair.VerificationStatus.CONFLICT
+                other_pair.save(update_fields=["order", "verification_status"])
 
         # Sibling Series Collision Guard (e.g. UMA496QV vs UMA496QW)
         confirm_sibling = str(request.POST.get("confirm_sibling") or body_data.get("confirm_sibling") or "").strip().lower() in ("1", "true", "yes")
@@ -926,11 +946,17 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
             }, status=200)
 
         if target_order:
-            # 3. Activate target order status
-            target_order.status = InstallationOrder.Status.MATCHED
-            target_order.is_active_on_itms = True
-            target_order.is_archived = False
-            target_order.save(update_fields=["status", "is_active_on_itms", "is_archived"])
+            # 3. Activate target order status only if it wasn't already closed directly on ITMS
+            is_already_closed_on_itms = bool(
+                target_order.is_archived
+                or target_order.status == InstallationOrder.Status.INSTALLED
+                or (target_order.order_status or "").lower() in ("installed", "archived", "closed")
+            )
+            if not is_already_closed_on_itms:
+                target_order.status = InstallationOrder.Status.MATCHED
+                target_order.is_active_on_itms = True
+                target_order.is_archived = False
+                target_order.save(update_fields=["status", "is_active_on_itms", "is_archived"])
 
         canonical_plate = ""
         if target_order:
@@ -1242,13 +1268,18 @@ def api_batch_submit(request: HttpRequest) -> JsonResponse:
             VehicleInstallationPair.VerificationStatus.OFFLINE_OUTBOX,  # waiting to send since the network dropped
         ],
         order__isnull=False,
-        order__status=InstallationOrder.Status.PENDING,
-        order__is_archived=False,
-        order__is_active_on_itms=True,
+    ).filter(
+        Q(
+            order__status=InstallationOrder.Status.PENDING,
+            order__is_archived=False,
+            order__is_active_on_itms=True,
+        )
+        | Q(order__is_archived=True)
+        | Q(order__status=InstallationOrder.Status.INSTALLED)
     ).exclude(
-        order__order_status__in=["Installed", "Ready for approve", "Closed", "Archived"]
+        order__order_status__in=["Ready for approve"]
     ).exclude(
-        order__itms_stage__in=["STAGE_2_APPROVE", "STAGE_3_CONFIRMATION", "ARCHIVED"]
+        order__itms_stage__in=["STAGE_2_APPROVE", "STAGE_3_CONFIRMATION"]
     ).select_related("order", "front_image", "rear_image")
 
     # Same facility scoping as the queue list (api_pairs_list)

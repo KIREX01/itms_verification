@@ -547,19 +547,29 @@ class DualStreamVisionEngine:
 
             # Link to active InstallationOrder via full-featured order matcher
             from core.matcher.order_matcher import match_pair_to_order
+            is_locked_pair = pair.verification_status in (
+                VehicleInstallationPair.VerificationStatus.SUBMITTED,
+                VehicleInstallationPair.VerificationStatus.APPROVED,
+            )
             match_pair_to_order(pair)
             if pair.order:
                 details.append(f"Linked to InstallationOrder: {pair.order.order_number}")
-                pair.verification_status = VehicleInstallationPair.VerificationStatus.PENDING_REVIEW
+                if not is_locked_pair:
+                    pair.verification_status = VehicleInstallationPair.VerificationStatus.PENDING_REVIEW
                 audit_action = SubmissionAuditLog.Action.VALIDATE
                 audit_res = SubmissionAuditLog.ResultStatus.SUCCESS
             else:
-                pair.verification_status = VehicleInstallationPair.VerificationStatus.CONFLICT
+                if not is_locked_pair:
+                    pair.verification_status = VehicleInstallationPair.VerificationStatus.CONFLICT
                 details.append("No active unassigned pending order found; flagged as CONFLICT.")
                 audit_action = SubmissionAuditLog.Action.VALIDATE
                 audit_res = SubmissionAuditLog.ResultStatus.FAILURE
         else:
-            pair.verification_status = VehicleInstallationPair.VerificationStatus.CONFLICT
+            if pair.verification_status not in (
+                VehicleInstallationPair.VerificationStatus.SUBMITTED,
+                VehicleInstallationPair.VerificationStatus.APPROVED,
+            ):
+                pair.verification_status = VehicleInstallationPair.VerificationStatus.CONFLICT
             if not is_homogenous:
                 pair.operator_note = f"Color Conflict: {cat_msg}"
             audit_action = SubmissionAuditLog.Action.VALIDATE

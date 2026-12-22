@@ -2332,6 +2332,94 @@ class StockMonitoringTests(TestCase):
         self.assertEqual(b_data["count"], 0)
         self.assertNotIn("UMA703BK", stock_monitoring_service.get_blocked_plates_for_date(self.test_suffix))
 
+    def test_dispatched_installed_kit_inspect_is_not_marked_not_on_stock(self):
+        """
+        Inspecting an already-dispatched kit that is now Installed/Archived must report it as
+        ALREADY_INSTALLED without setting is_blocked=True or inserting into StockBlockedScan.
+        """
+        from core.models import StockBlockedScan
+        StockDispatchScan.objects.create(
+            registration_number="UMA847RP",
+            plate_category=PlateCategory.PSV,
+            work_date_suffix=self.test_suffix,
+            status=StockDispatchScan.Status.RECONCILED_INSTALLED,
+        )
+        InstallationOrder.objects.create(
+            order_number=f"PO-UMA847RP-{self.test_suffix}",
+            registration_number="UMA 847RP",
+            order_status="Installed",
+            status=InstallationOrder.Status.INSTALLED,
+            is_archived=True,
+        )
+
+        resp = self.client.get(f"/api/stock/inspect/?plate=UMA847RP&date_suffix={self.test_suffix}")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["success"])
+        self.assertFalse(data["is_blocked"])
+        self.assertEqual(data["stock_status"]["code"], "ALREADY_INSTALLED")
+        self.assertNotIn("NOT ON STOCK", data["stock_status"]["badge"].upper())
+        self.assertFalse(
+            StockBlockedScan.objects.filter(
+                work_date_suffix=self.test_suffix,
+                registration_number="UMA847RP",
+            ).exists()
+        )
+
+    def test_ledger_keeps_pmo_psv_closing_separate_and_scheduled_fallback_consistent(self):
+        """
+        Editing opening balance while echoing unchanged closing values must recalculate closing
+        balances independently per category (PMO 7 stays 7, PSV 300 - 50 = 250), and
+        scheduled_total fallback must populate PSV Daily Performance % and Backlog consistently.
+        """
+        for idx in range(50):
+            InstallationOrder.objects.create(
+                order_number=f"PO-PSV{idx:03d}-{self.test_suffix}",
+                registration_number=f"UMA {idx:03d}RP",
+                order_status="Installed",
+                status=InstallationOrder.Status.INSTALLED,
+                is_archived=True,
+            )
+
+        # Simulate prior saved ledger where closing_psv was 257 and closing_pmo was 0
+        DailyStockLedger.objects.create(
+            facility_code="AGM",
+            work_date=stock_monitoring_service.resolve_date_and_suffix(self.test_suffix)[0],
+            work_date_suffix=self.test_suffix,
+            opening_balance_psv=307,
+            opening_balance_pmo=0,
+            opening_stock=307,
+            kits_installed_psv=50,
+            kits_installed_pmo=0,
+            installed_count=50,
+            closing_balance_psv=257,
+            closing_balance_pmo=0,
+            closing_stock=257,
+        )
+
+        # Operator edits Opening to PSV=300, PMO=7 and Scheduled total=100 while stale closing (257, 0) was echoed
+        recon = stock_monitoring_service.update_ledger_entry(
+            target_date_suffix=self.test_suffix,
+            opening_balance_psv=300,
+            opening_balance_pmo=7,
+            scheduled_total=100,
+            closing_balance_psv=257,
+            closing_balance_pmo=0,
+            closing_stock=257,
+        )
+        self.assertEqual(recon["opening_balance_psv"], 300)
+        self.assertEqual(recon["opening_balance_pmo"], 7)
+        self.assertEqual(recon["closing_balance_pmo"], 7)
+        self.assertEqual(recon["closing_balance_psv"], 250)
+        self.assertEqual(recon["closing_stock"], 257)
+
+        rows = recon["report_table"]["rows_by_metric"]
+        self.assertEqual(rows["Closing Balance"]["pmo"], 7)
+        self.assertEqual(rows["Closing Balance"]["psv"], 250)
+        self.assertEqual(rows["Closing Balance"]["total"], 257)
+        self.assertEqual(rows["Daily perfomance, %"]["psv"], 50.0)
+        self.assertEqual(rows["Backlog level"]["psv"], 50)
+
 
 
 

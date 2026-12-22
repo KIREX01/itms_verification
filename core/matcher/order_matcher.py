@@ -238,8 +238,11 @@ def match_pair_to_order(
     - If no pending unassigned order matches -> CONFLICT
     - If valid unassigned order matches -> PENDING_REVIEW
     """
-    # Once a pair is SUBMITTED, it must ALWAYS remain SUBMITTED
-    if pair.verification_status == VehicleInstallationPair.VerificationStatus.SUBMITTED:
+    # Once a pair is SUBMITTED or operator-APPROVED, preserve its approval and linked order
+    if pair.verification_status in (
+        VehicleInstallationPair.VerificationStatus.SUBMITTED,
+        VehicleInstallationPair.VerificationStatus.APPROVED,
+    ):
         return pair
 
     effective_email = _resolve_pair_account_email(pair)

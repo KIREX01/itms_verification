@@ -453,7 +453,7 @@ function showStockInspectorShell(cleanPlate) {
     if (heroEl) heroEl.textContent = cleanPlate;
 }
 
-async function inspectPlate(plate, fallbackError = null) {
+async function inspectPlate(plate, fallbackError = null, options = {}) {
     if (!plate) return;
     const cleanPlate = plate.trim().toUpperCase();
 
@@ -477,7 +477,8 @@ async function inspectPlate(plate, fallbackError = null) {
     }
 
     try {
-        const url = `/api/stock/inspect/?plate=${encodeURIComponent(cleanPlate)}&date_suffix=${currentStockDateSuffix}`;
+        const recordBlockedParam = (options && options.recordBlocked === false) ? '&record_blocked=0' : '';
+        const url = `/api/stock/inspect/?plate=${encodeURIComponent(cleanPlate)}&date_suffix=${currentStockDateSuffix}${recordBlockedParam}`;
         const res = await fetch(url);
         const data = await res.json();
 
@@ -488,13 +489,20 @@ async function inspectPlate(plate, fallbackError = null) {
             }
             setStockPill(catBadge, stockCatLabel(data.category || 'PSV'), '');
             const st = data.stock_status || {};
-            setStockPill(statusBadge, st.badge || 'Checked', data.is_blocked ? 'bad' : stockToneFromBadge(st.badge_class));
+            const isAlreadyInstalled = st.code === 'ALREADY_INSTALLED';
+            setStockPill(
+                statusBadge,
+                st.badge || (isAlreadyInstalled ? 'Installed (archived)' : 'Checked'),
+                data.is_blocked ? 'bad' : stockToneFromBadge(st.badge_class)
+            );
             if (descEl) descEl.textContent = stockPlain(st.desc || '');
 
             if (errorBox) {
                 if (data.is_blocked) {
                     errorBox.style.display = 'block';
-                    errorBox.textContent = `Not on stock. Set this box aside and give the fitter a kit that is on stock. ${stockPlain(st.desc || '')}`;
+                    errorBox.textContent = isAlreadyInstalled
+                        ? stockPlain(st.desc || 'Already installed.')
+                        : `Not on stock. Set this box aside and give the fitter a kit that is on stock. ${stockPlain(st.desc || '')}`;
                     if (card) {
                         card.classList.remove('inspector-flash-error', 'inspector-flash-success');
                         void card.offsetWidth;
@@ -502,6 +510,7 @@ async function inspectPlate(plate, fallbackError = null) {
                     }
                 } else {
                     errorBox.style.display = 'none';
+                    errorBox.textContent = '';
                     if (card) {
                         card.classList.remove('inspector-flash-error', 'inspector-flash-success');
                         void card.offsetWidth;
@@ -1967,7 +1976,7 @@ function applyDispatchFilter() {
             <td class="muted">${escapeHtml(d.operator_name || d.operator_username || '-')}</td>
         `;
         tr.className = 'stock-click';
-        tr.onclick = () => inspectPlate(d.registration_number);
+        tr.onclick = () => inspectPlate(d.registration_number, null, { recordBlocked: false });
         tbody.appendChild(tr);
     });
 }
@@ -2377,7 +2386,31 @@ async function submitQuickDelivery() {
 // Daily Stock Ledger Edit & Overrides (9-Row Full Metric Editor)
 // -----------------------------------------------------------------------------
 
+let editLedgerClosingEdited = false;
+
+function onEditLedgerClosingInput(source) {
+    editLedgerClosingEdited = true;
+    if (source === 'psv' || source === 'pmo') {
+        const closePsvEl = document.getElementById('edit-ledger-close-psv');
+        const closePmoEl = document.getElementById('edit-ledger-close-pmo');
+        const closeTotEl = document.getElementById('edit-ledger-close-total');
+        const psvRaw = closePsvEl ? closePsvEl.value.trim() : '';
+        const pmoRaw = closePmoEl ? closePmoEl.value.trim() : '';
+        if (closeTotEl) {
+            if (psvRaw === '' && pmoRaw === '') {
+                closeTotEl.value = '';
+            } else {
+                const psv = parseInt(psvRaw || '0', 10) || 0;
+                const pmo = parseInt(pmoRaw || '0', 10) || 0;
+                closeTotEl.value = psv + pmo;
+            }
+        }
+    }
+    calcEditLedgerTotals();
+}
+
 function openEditLedgerModal() {
+    editLedgerClosingEdited = false;
     const dateInput = document.getElementById('edit-ledger-date');
     if (dateInput) {
         dateInput.value = currentStockDateSuffix || '';
@@ -2403,6 +2436,7 @@ function closeEditLedgerModal() {
 }
 
 function prefillEditLedgerFromCurrent() {
+    editLedgerClosingEdited = false;
     if (!lastReconData) {
         calcEditLedgerTotals();
         return;
@@ -2503,11 +2537,21 @@ function calcEditLedgerTotals() {
     const troutPsv = getVal('edit-ledger-trout-psv');
     setTotal('edit-ledger-trout-total', troutPmo + troutPsv);
 
-    const closePmo = getVal('edit-ledger-close-pmo');
-    const closePsv = getVal('edit-ledger-close-psv');
+    const closePmoEl = document.getElementById('edit-ledger-close-pmo');
+    const closePsvEl = document.getElementById('edit-ledger-close-psv');
     const closeTotEl = document.getElementById('edit-ledger-close-total');
-    if (closeTotEl && !closeTotEl.value && (closePmo > 0 || closePsv > 0)) {
-        closeTotEl.value = closePmo + closePsv;
+    if (!editLedgerClosingEdited) {
+        const calcClosePmo = openPmo + rcvPmo + trinPmo - troutPmo - instPmo;
+        const calcClosePsv = openPsv + rcvPsv + trinPsv - troutPsv - instPsv;
+        if (closePmoEl) closePmoEl.value = calcClosePmo;
+        if (closePsvEl) closePsvEl.value = calcClosePsv;
+        if (closeTotEl) closeTotEl.value = calcClosePmo + calcClosePsv;
+    } else {
+        const closePmo = getVal('edit-ledger-close-pmo');
+        const closePsv = getVal('edit-ledger-close-psv');
+        if (closeTotEl && !closeTotEl.value && (closePmo > 0 || closePsv > 0)) {
+            closeTotEl.value = closePmo + closePsv;
+        }
     }
 }
 
@@ -2539,9 +2583,10 @@ async function submitEditLedger() {
         bond_transfer_in_psv: optInt('edit-ledger-trin-psv'),
         bond_transfer_out_pmo: optInt('edit-ledger-trout-pmo'),
         bond_transfer_out_psv: optInt('edit-ledger-trout-psv'),
-        closing_balance_pmo: optInt('edit-ledger-close-pmo'),
-        closing_balance_psv: optInt('edit-ledger-close-psv'),
-        closing_stock: optInt('edit-ledger-close-total'),
+        closing_balance_pmo: editLedgerClosingEdited ? optInt('edit-ledger-close-pmo') : null,
+        closing_balance_psv: editLedgerClosingEdited ? optInt('edit-ledger-close-psv') : null,
+        closing_stock: editLedgerClosingEdited ? optInt('edit-ledger-close-total') : null,
+        explicit_closing_override: Boolean(editLedgerClosingEdited),
         returned_count: optInt('edit-ledger-returned'),
         physical_count: optInt('edit-ledger-physical'),
         notes: (document.getElementById('edit-ledger-notes') || {}).value || '',

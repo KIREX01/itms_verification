@@ -272,3 +272,72 @@ class SiblingPlateCollisionTests(TestCase):
         pair.refresh_from_db()
         self.assertEqual(pair.order, ord_target)
         self.assertIn("SIBLING_OVERRIDE_CONFIRMED", pair.operator_note)
+
+    def test_new_batch_association_and_vision_preserve_approved_pairs(self):
+        """
+        Uploading a new batch or re-running association / order_matcher / process_vision must NEVER
+        reset existing operator-APPROVED pairs back to PENDING_REVIEW or CONFLICT.
+        """
+        from django.core.management import call_command
+        from core.models import IngestionBatch
+
+        batch1 = IngestionBatch.objects.create(batch_id="B-APPROVED-1", source_type=IngestionBatch.SourceType.MOBILE)
+        f1 = EvidenceImage.objects.create(
+            batch=batch1,
+            vault_file="v/b1_f.jpg",
+            file_hash="hash_b1_f",
+            orientation=EvidenceImage.Orientation.FRONT,
+            detected_plate="UMA123AA",
+            status=EvidenceImage.Status.MATCHED,
+        )
+        r1 = EvidenceImage.objects.create(
+            batch=batch1,
+            vault_file="v/b1_r.jpg",
+            file_hash="hash_b1_r",
+            orientation=EvidenceImage.Orientation.REAR,
+            detected_plate="UMA123AA",
+            status=EvidenceImage.Status.MATCHED,
+        )
+        pending_order = InstallationOrder.objects.create(
+            order_number="ORD-APP-1",
+            registration_number="UMA123AA",
+            status=InstallationOrder.Status.PENDING,
+            is_active_on_itms=True,
+        )
+        approved_pair = VehicleInstallationPair.objects.create(
+            registration_number_detected="UMA123AA",
+            front_image=f1,
+            rear_image=r1,
+            order=pending_order,
+            is_complete=True,
+            verification_status=VehicleInstallationPair.VerificationStatus.APPROVED,
+        )
+
+        # Upload a brand new batch with new photos
+        batch2 = IngestionBatch.objects.create(batch_id="B-NEW-2", source_type=IngestionBatch.SourceType.MOBILE)
+        EvidenceImage.objects.create(
+            batch=batch2,
+            vault_file="v/b2_f.jpg",
+            file_hash="hash_b2_f",
+            orientation=EvidenceImage.Orientation.FRONT,
+            detected_plate="UBB456C",
+            status=EvidenceImage.Status.PLATE_DETECTED,
+        )
+        EvidenceImage.objects.create(
+            batch=batch2,
+            vault_file="v/b2_r.jpg",
+            file_hash="hash_b2_r",
+            orientation=EvidenceImage.Orientation.REAR,
+            detected_plate="UBB456C",
+            status=EvidenceImage.Status.PLATE_DETECTED,
+        )
+
+        association.run_association()
+        order_matcher.match_pair_to_order(approved_pair)
+        call_command("process_vision", "--no-auto-pair", "--reprocess-all")
+
+        approved_pair.refresh_from_db()
+        self.assertEqual(approved_pair.verification_status, VehicleInstallationPair.VerificationStatus.APPROVED)
+        self.assertEqual(approved_pair.order_id, pending_order.id)
+        self.assertEqual(approved_pair.front_image_id, f1.id)
+        self.assertEqual(approved_pair.rear_image_id, r1.id)

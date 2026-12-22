@@ -1181,4 +1181,14 @@ def run_association(batch_id: Optional[str] = None) -> AssociationSummary:
             })
             summary.details.append(f"⚠️  Residual: {fname} (ID {res_img.id.hex[:6]}) has no opposite partner -> Registered as INCOMPLETE pair.")
 
+    from core.services import app_logging
+    app_logging.event(
+        "MATCHER",
+        "Association pass complete",
+        batch=batch_id or "ALL",
+        complete=summary.complete_pairs,
+        incomplete=summary.incomplete,
+        conflicts=summary.conflicts,
+        groups=summary.groups_processed,
+    )
     return summary

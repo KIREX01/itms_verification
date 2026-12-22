@@ -194,6 +194,8 @@ MIDDLEWARE = [
     "core.middleware.account_scope_middleware.AccountScopeMiddleware",
     # Role/capability enforcement (after authentication + device checks).
     "governance.middleware.GovernanceMiddleware",
+    # Correlated activity, API error, and unhandled exception logging to logs/itms.log.
+    "core.middleware.activity_log_middleware.ActivityLogMiddleware",
 ]
 
 # --- Governance ---------------------------------------------------------------
@@ -343,6 +345,86 @@ MAX_MOBILE_BATCH_PAIRS = MAX_MOBILE_BATCH_PHOTOS // 2
 # Active Bond Facility Configuration (Guarantees Strict Scoping to AGM Bonded Warehouse)
 ACTIVE_BOND_CODE = env("ACTIVE_BOND_CODE", default=get_setting("bond.active_bond_code", "AGM"))
 ACTIVE_BOND_NAME = env("ACTIVE_BOND_NAME", default=get_setting("bond.active_bond_name", "AGM Bonded Warehouse"))
+
+# --- Application Logging (logs/itms.log -> viewable via Backoffice Technical -> Application log) ---
+LOG_DIR = BASE_DIR / "logs"
+if not _STRICT_TEST_RUN:
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+APP_LOG_FILE = LOG_DIR / "itms.log"
+APP_LOG_LEVEL = os.environ.get("ITMS_LOG_LEVEL", "INFO").strip().upper() or "INFO"
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {
+        "app_context": {
+            "()": "core.services.app_logging.AppContextFilter",
+        },
+    },
+    "formatters": {
+        "itms_detailed": {
+            "format": "%(asctime)s [%(levelname)s] [req:%(req_id)s op:%(actor)s bond:%(bond)s] %(name)s: %(message)s",
+            "datefmt": "%Y-%m-%d %H:%M:%S",
+        },
+        "console_compact": {
+            "format": "%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+            "datefmt": "%H:%M:%S",
+        },
+    },
+    "handlers": {
+        "app_file": {
+            "()": "core.services.app_logging.SafeRotatingFileHandler",
+            "filename": str(APP_LOG_FILE),
+            "maxBytes": 10 * 1024 * 1024,  # 10 MB per file, 5 backups (~60 MB max)
+            "backupCount": 5,
+            "encoding": "utf-8",
+            "delay": True,
+            "filters": ["app_context"],
+            "formatter": "itms_detailed",
+        },
+        "console": {
+            "class": "logging.StreamHandler",
+            "filters": ["app_context"],
+            "formatter": "console_compact",
+        },
+    },
+    "root": {
+        "handlers": ["app_file"] if _STRICT_TEST_RUN else ["app_file", "console"],
+        "level": "WARNING",
+    },
+    "loggers": {
+        "itms": {
+            "handlers": ["app_file"] if _STRICT_TEST_RUN else ["app_file", "console"],
+            "level": APP_LOG_LEVEL,
+            "propagate": False,
+        },
+        "core": {
+            "handlers": ["app_file"] if _STRICT_TEST_RUN else ["app_file", "console"],
+            "level": APP_LOG_LEVEL,
+            "propagate": False,
+        },
+        "governance": {
+            "handlers": ["app_file"] if _STRICT_TEST_RUN else ["app_file", "console"],
+            "level": APP_LOG_LEVEL,
+            "propagate": False,
+        },
+        "backoffice": {
+            "handlers": ["app_file"] if _STRICT_TEST_RUN else ["app_file", "console"],
+            "level": APP_LOG_LEVEL,
+            "propagate": False,
+        },
+        "django.request": {
+            "handlers": ["app_file"] if _STRICT_TEST_RUN else ["app_file", "console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "django.security": {
+            "handlers": ["app_file"] if _STRICT_TEST_RUN else ["app_file", "console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+    },
+}
 
 
 

@@ -139,6 +139,18 @@ def upload_photos_view(request: HttpRequest) -> HttpResponse:
 
         pairs_count = VehicleInstallationPair.objects.filter(Q(front_image__batch=batch) | Q(rear_image__batch=batch)).count()
 
+        from core.services import app_logging
+        app_logging.event(
+            "UPLOAD",
+            "Batch uploaded and queued",
+            batch=batch.batch_id,
+            total=batch.total_files,
+            ingested=batch.ingested_count,
+            duplicates=batch.duplicate_count,
+            failed=batch.failed_count,
+            pairs=pairs_count,
+        )
+
         # AJAX / JSON response
         if request.headers.get("X-Requested-With") == "XMLHttpRequest" or "application/json" in request.headers.get("Accept", ""):
             return JsonResponse({

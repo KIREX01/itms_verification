@@ -453,6 +453,14 @@ def api_mobile_upload(request: HttpRequest) -> JsonResponse:
     if mode == "uturn":
         landscape_error = _validate_vertical_uturn_photo(photo_bytes)
         if landscape_error:
+            from core.services import app_logging
+            app_logging.event(
+                "MOBILE",
+                "Rejected landscape upload in off-conveyor mode",
+                level=logging.WARNING,
+                filename=getattr(photo_file, "name", ""),
+                orient=orientation,
+            )
             return JsonResponse({
                 "success": False,
                 "error": landscape_error,
@@ -597,7 +605,17 @@ def api_mobile_upload(request: HttpRequest) -> JsonResponse:
         except Exception as assoc_err:
             logger.debug("Auto-association notice on U-turn upload: %s", assoc_err)
 
-    from core.services import config_service
+    from core.services import app_logging, config_service
+    app_logging.event(
+        "MOBILE",
+        "Photo uploaded",
+        mode=mode,
+        orient=orientation,
+        status=status,
+        batch=batch.batch_id,
+        pair_id=pair_id,
+        paired=is_paired,
+    )
     max_photos = max(20, min(2000, int(config_service.get_setting("mobile.max_batch_photos", getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)) or 200)))
     batch_limit_val = 99999 if mode == "uturn" else max_photos
     is_batch_full = False if mode == "uturn" else (batch.ingested_count >= max_photos)
@@ -635,7 +653,8 @@ def api_mobile_new_batch(request: HttpRequest) -> JsonResponse:
 
     source_label = request.POST.get("source_label", "").strip()
     new_batch = vault_service.get_or_create_mobile_batch(source_label=source_label, force_new=True, user=request.user)
-    from core.services import config_service
+    from core.services import app_logging, config_service
+    app_logging.event("MOBILE", "New batch started", batch=new_batch.batch_id)
     max_photos = max(20, min(2000, int(config_service.get_setting("mobile.max_batch_photos", getattr(settings, "MAX_MOBILE_BATCH_PHOTOS", 200)) or 200)))
 
     return JsonResponse({
@@ -904,6 +923,16 @@ def api_mobile_uturn_finish(request: HttpRequest) -> JsonResponse:
         pipeline_runner.request_batch(batch.batch_id, "vision", light=True)
     except Exception:
         pass
+
+    from core.services import app_logging
+    app_logging.event(
+        "MOBILE",
+        "U-Turn walk finished",
+        batch=batch.batch_id,
+        rears=r_count,
+        fronts=f_count,
+        pairs=pairs_count,
+    )
 
     return JsonResponse({
         "success": True,

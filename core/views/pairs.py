@@ -782,6 +782,14 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
             result=SubmissionAuditLog.ResultStatus.SUCCESS,
             message="Pair approved by operator via Web Console." if not was_failed else "Pair reset from FAILED to APPROVED for retry via Web Console.",
         )
+        from core.services import app_logging
+        app_logging.event(
+            "QUEUE",
+            "Pair approved",
+            pair_id=pair.id,
+            plate=pair.registration_number_detected,
+            order=pair.order.order_number if pair.order else None,
+        )
         return JsonResponse({
             "success": True,
             "message": f"Pair {pair.registration_number_detected} approved.",
@@ -1023,6 +1031,15 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
             result=SubmissionAuditLog.ResultStatus.SUCCESS,
             message=f"Operator Link/Override: plate='{pair.registration_number_detected}' ({order_desc}), status='{pair.verification_status}'.",
         )
+        from core.services import app_logging
+        app_logging.event(
+            "QUEUE",
+            "Pair linked / plate updated",
+            pair_id=pair.id,
+            plate=pair.registration_number_detected,
+            order=target_order.order_number if target_order else None,
+            status=pair.verification_status,
+        )
 
         return JsonResponse({
             "success": True,
@@ -1218,6 +1235,16 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
             return JsonResponse({"success": False, "error": f"Invalid source '{source}'. Must be 'upload' or 'batch'."}, status=400)
 
         pair.replace_image(side=side, new_image=new_image, operator=request.user, purge_old=purge_old)
+        from core.services import app_logging
+        app_logging.event(
+            "QUEUE",
+            "Pair photo replaced",
+            pair_id=pair.id,
+            side=side,
+            source=source,
+            new_image_id=str(new_image.id),
+            status=pair.verification_status,
+        )
 
         return JsonResponse({
             "success": True,
@@ -1360,6 +1387,17 @@ def api_batch_submit(request: HttpRequest) -> JsonResponse:
                 "queued_outbox": is_outbox,
             })
 
+    from core.services import app_logging
+    app_logging.event(
+        "QUEUE",
+        "Batch submission complete",
+        scope=scope,
+        dry_run=is_dry_run,
+        total=len(approved_pairs),
+        succeeded=succeeded,
+        failed=failed,
+        outbox=outbox_queued,
+    )
     return JsonResponse({
         "success": True,
         "total": len(approved_pairs),

@@ -645,6 +645,11 @@ def heartbeat_once(timeout: float = 15.0) -> Dict[str, Any]:
             state["revoked"] = True
             state["revoked_reason"] = code
             save_enrollment(state)
+        try:
+            from core.services import app_logging
+            app_logging.event("POLICY", "Heartbeat rejected by central server", level=logging.ERROR, status=status, code=code)
+        except Exception:
+            pass
         raise PolicySyncError(f"Central server refused the check-in (HTTP {status} {code}).".strip())
     if not verify(state["secret"], content, headers.get("x-close-timestamp", ""), headers.get("x-close-signature", "")):
         raise PolicySyncError("Central response signature is invalid; ignoring it.")
@@ -661,6 +666,18 @@ def heartbeat_once(timeout: float = 15.0) -> Dict[str, Any]:
         state["release"] = {k: data["release"].get(k) for k in ("latest_version", "min_version", "zip_sha256")}
     state["last_sync_ok_at"] = timezone.now().isoformat()
     save_enrollment(state)
+    try:
+        from core.services import app_logging
+        app_logging.event(
+            "POLICY",
+            "Heartbeat synced",
+            install_id=state.get("install_id"),
+            policy_version=state.get("policy_version"),
+            locked=bool(state.get("locked")),
+            events_sent=len(outbox_events),
+        )
+    except Exception:
+        pass
     return data
 
 

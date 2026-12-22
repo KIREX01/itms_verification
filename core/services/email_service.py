@@ -125,14 +125,36 @@ def _send_via_resend(payload: Dict[str, Any], timeout: float = 10, retry: bool =
     breaker.record_success()   # Resend answered, even if it refused this email
     if resp.status_code in (200, 201):
         try:
-            return True, str((resp.json() or {}).get("id", ""))
+            msg_id = str((resp.json() or {}).get("id", ""))
         except ValueError:
-            return True, ""
+            msg_id = ""
+        try:
+            from core.services import app_logging
+            app_logging.event("EMAIL", "Sent via Resend", kind=kind or "email", id=msg_id)
+        except Exception:
+            pass
+        return True, msg_id
     logger.error("Resend refused %s (%s): %s", kind or "email", resp.status_code, resp.text[:300])
+    try:
+        from core.services import app_logging
+        app_logging.event("EMAIL", f"Resend refused HTTP {resp.status_code}", level=logging.ERROR, kind=kind or "email", detail=resp.text[:160])
+    except Exception:
+        pass
     return False, f"Could not send email: {resp.text[:300]}"
 
 
 def _queue_or_fail(payload: Dict[str, Any], retry: bool, kind: str, error: str) -> Tuple[bool, str]:
+    try:
+        from core.services import app_logging
+        app_logging.event(
+            "EMAIL",
+            "Queued to outbox" if retry else "Send failed",
+            level=logging.WARNING if retry else logging.ERROR,
+            kind=kind or "email",
+            error=error[:160],
+        )
+    except Exception:
+        pass
     if not retry:
         return False, error
     try:
@@ -174,6 +196,12 @@ def flush_email_outbox(limit: int = 20) -> Dict[str, int]:
         row.save(update_fields=["attempts", "status", "sent_at", "last_error", "next_attempt_at"])
         if circuit_breaker.get("email").is_open():
             break   # Resend went down again: stop here, the rest wait
+    if out["sent"] or out["waiting"] or out["gave_up"]:
+        try:
+            from core.services import app_logging
+            app_logging.event("EMAIL", "Outbox flush complete", **out)
+        except Exception:
+            pass
     return out
 
 

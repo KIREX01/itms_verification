@@ -1623,6 +1623,16 @@ def api_stock_inspect(request: HttpRequest) -> JsonResponse:
             f"Shift Total: {total_dispatched} Dispatched • {blocked_total} Set Aside."
         )
 
+    from core.services import app_logging
+    app_logging.event(
+        "STOCK",
+        "Kit inspected",
+        plate=clean_p,
+        code=status_code,
+        blocked=is_blocked,
+        cat=category,
+        suffix=resolved_suffix,
+    )
     return JsonResponse({
         "success": True,
         "plate": display_p,

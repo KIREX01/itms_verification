@@ -53,6 +53,20 @@ def _log(
     else:
         op_name = (op_user.get_full_name().strip() or op_user.username) if op_user else (str(operator) if operator else "System")
     op_email = op_user.email.strip() if (op_user and getattr(op_user, "email", None)) else (pair.account_email if pair else "")
+    try:
+        from core.services import app_logging
+        lvl = logging.ERROR if result == SubmissionAuditLog.ResultStatus.FAILURE else logging.INFO
+        app_logging.event(
+            "ITMS",
+            f"{action}: {message}",
+            level=lvl,
+            pair_id=getattr(pair, "id", None),
+            plate=getattr(pair, "registration_number_detected", None),
+            order=getattr(getattr(pair, "order", None), "order_number", None),
+            result=result,
+        )
+    except Exception:
+        pass
     return SubmissionAuditLog.objects.create(
         pair=pair,
         action=action,

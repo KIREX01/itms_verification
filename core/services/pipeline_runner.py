@@ -143,6 +143,25 @@ class PipelineRunner:
             # Keep last 150 log entries
             if len(self._status["logs"]) > 150:
                 self._status["logs"] = self._status["logs"][-150:]
+            stage = self._status.get("stage")
+            batch_id = self._status.get("batch_id")
+
+        try:
+            import logging as _py_logging
+            from core.services import app_logging
+            lvl_map = {
+                "ERROR": _py_logging.ERROR,
+                "WARNING": _py_logging.WARNING,
+                "START": _py_logging.INFO,
+                "SUCCESS": _py_logging.INFO,
+                "VISION": _py_logging.INFO,
+                "MATCHER": _py_logging.INFO,
+                "SYNC": _py_logging.INFO,
+            }
+            py_lvl = lvl_map.get(str(level).upper(), _py_logging.INFO)
+            app_logging.event("PIPELINE", message, level=py_lvl, stage=stage, batch=batch_id)
+        except Exception:
+            pass
 
     def start_pipeline(self, task_type: str = "full_pipeline", batch_id: Optional[str] = None,
                        user_id: Optional[int] = None) -> bool:
@@ -196,8 +215,13 @@ class PipelineRunner:
 
     def _run_jobs(self, task_type: str, batch_id: Optional[str], light: bool) -> None:
         """Runs this job, then every job queued meanwhile, without letting `running` drop in between."""
+        from core.services import app_logging
         while True:
-            self._run_worker(task_type, batch_id, light=light)
+            tokens = app_logging.set_log_context(req_id=f"job:{batch_id or task_type}")
+            try:
+                self._run_worker(task_type, batch_id, light=light)
+            finally:
+                app_logging.reset_log_context(tokens)
             with self._lock:
                 if not self._pending:
                     self._status["queued"] = 0
@@ -383,7 +407,12 @@ def run_next_job() -> bool:
     mirror = threading.Thread(target=_mirror, daemon=True, name="CLOSE-JobStatus")
     mirror.start()
     try:
-        local._run_worker(job.task_type, job.batch_id or None, light=job.light)
+        from core.services import app_logging
+        tokens = app_logging.set_log_context(req_id=f"job:{job.batch_id or job.task_type}")
+        try:
+            local._run_worker(job.task_type, job.batch_id or None, light=job.light)
+        finally:
+            app_logging.reset_log_context(tokens)
     finally:
         done.set()
         mirror.join(timeout=5)

@@ -16,6 +16,7 @@ media/locks/
 media/crops/
 media/*.log
 media/*.bak
+logs/
 *.log
 *.bak
 *.pt

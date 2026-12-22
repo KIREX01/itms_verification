@@ -494,6 +494,8 @@ def auto_receive_synced_kits(arrivals: Iterable[Dict[str, Any]], known_bonds: It
                 delivery.save(update_fields=["total_plates_count", "updated_at"])
         recorded[bond] = len(fresh)
         logger.info("ITMS sync: %d new kit(s) received automatically in bond %s.", len(fresh), bond)
+        from core.services import app_logging
+        app_logging.event("STOCK_MONITOR", "Auto-received synced kits", bond=bond, count=len(fresh), suffix=suffix)
     return recorded
 
 
@@ -2173,6 +2175,18 @@ def update_ledger_entry(
                 f"Close PSV={ledger.closing_balance_psv}, PMO={ledger.closing_balance_pmo}"
             ),
         )
+        from core.services import app_logging
+        app_logging.event(
+            "STOCK",
+            "Ledger updated",
+            suffix=suffix,
+            bond=active_bond_code,
+            open_psv=ledger.opening_balance_psv,
+            open_pmo=ledger.opening_balance_pmo,
+            close_psv=ledger.closing_balance_psv,
+            close_pmo=ledger.closing_balance_pmo,
+            override_closing=ledger.override_closing,
+        )
 
     return compute_daily_reconciliation(suffix)
 
@@ -2323,6 +2337,16 @@ def record_blocked_plates(
                 ]
                 if rows:
                     StockBlockedScan.objects.bulk_create(rows, ignore_conflicts=True)
+                    from core.services import app_logging
+                    app_logging.event(
+                        "STOCK_MONITOR",
+                        "Plates flagged set-aside (not on stock)",
+                        level=logging.WARNING,
+                        count=len(rows),
+                        plates=",".join(r.registration_number for r in rows[:5]),
+                        suffix=suffix,
+                        reason=reason or "NOT ON ITMS STOCK",
+                    )
         existing_db = list(
             StockBlockedScan.objects.filter(work_date_suffix=suffix)
             .order_by("scanned_at", "id")

@@ -97,6 +97,11 @@ class OfflineOutboxDaemon:
             result = self._tick()
         except Exception as exc:  # never let the loop die
             logger.warning("Offline outbox sender failed: %s", exc)
+            try:
+                from core.services import app_logging
+                app_logging.event("OUTBOX", f"Outbox tick failed: {exc}", level=logging.ERROR, exc_info=True)
+            except Exception:
+                pass
             result = f"error: {exc}"[:200]
         finally:
             self._tick_lock.release()
@@ -120,6 +125,8 @@ class OfflineOutboxDaemon:
             queued = sweep_unread_photos()
             if queued:
                 logger.info("Plate reader: queued %d batch(es) with unread photos.", len(queued))
+                from core.services import app_logging
+                app_logging.event("OUTBOX", "Swept unread photos for plate reader", batches=",".join(queued))
         except Exception as exc:
             logger.warning("Unread-photo sweep failed: %s", exc)
 
@@ -142,6 +149,8 @@ class OfflineOutboxDaemon:
         from core.services.itms_web_client import get_web_client
         probe = get_web_client().test_connection(max_age_seconds=self.interval_seconds())
         if not probe.get("success"):
+            from core.services import app_logging
+            app_logging.event("OUTBOX", "ITMS unreachable during outbox drain", level=logging.WARNING)
             return "itms unreachable"
 
         from core.services.submission_worker import drain_offline_outbox
@@ -153,6 +162,8 @@ class OfflineOutboxDaemon:
         sent = sum(1 for o in outcomes if o.success)
         if outcomes:
             logger.info("Offline outbox: sent %d of %d queued installs.", sent, len(outcomes))
+            from core.services import app_logging
+            app_logging.event("OUTBOX", "Drained offline outbox", sent=sent, total=len(outcomes))
         return f"sent {sent} of {len(outcomes)}"
 
     # ------------------------------------------------------------------ thread

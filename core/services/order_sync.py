@@ -911,6 +911,8 @@ class OrderSyncService:
             }
 
         resolved_target = target_date_suffix or target_date
+        from core.services import app_logging
+        app_logging.event("ORDERS", "Shift sync started", target=resolved_target or "today", force=force)
 
         # Step 1: Active orders (up to max_pages = 500 orders, automatically stops when queue ends)
         active_res = self.sync_active_orders(force=force, max_pages=max_pages)
@@ -959,6 +961,16 @@ class OrderSyncService:
             rematch_unlinked_conflict_pairs()
         except Exception as match_err:
             logger.warning("Auto rematch conflict pairs after shift sync error: %s", match_err)
+
+        from core.services import app_logging
+        app_logging.event(
+            "ORDERS",
+            "Shift sync complete",
+            date=date_label,
+            active=active_res.get("total_active_seen", 0),
+            archived=archive_res.get("total_fetched", 0),
+            kits=kits_res.get("total_fetched", 0),
+        )
 
         return {
             "success": True,
@@ -1382,6 +1394,15 @@ class ShiftOrderSyncDaemon:
         self._last_sync_timestamp = time.time()
         self._last_result = cycle_summary
         self._run_count += 1
+        from core.services import app_logging
+        app_logging.event(
+            "SYNC",
+            "Background sync cycle finished",
+            tasks=",".join(cycle_summary.get("tasks_executed", [])) or "none",
+            events=",".join(cycle_summary.get("triggered_events", [])) or "none",
+            shifts=",".join(sorted(target_suffixes)),
+            resolved_blocked=len(resolved_blocked),
+        )
         return cycle_summary
 
     def trigger_sync(
@@ -1406,7 +1427,9 @@ class ShiftOrderSyncDaemon:
             res["cooldown_remaining_seconds"] = rem
             return res
 
+        from core.services import app_logging
         from core.services.itms_web_client import background_sync_clients
+        app_logging.event("SYNC", "Manual/triggered shift sync started", force=force, target=target_date or "today")
         res = {}
         for client in background_sync_clients():
             svc = OrderSyncService(client=client)

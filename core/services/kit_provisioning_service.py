@@ -836,6 +836,8 @@ class MorningKitSyncDaemon:
             res["message"] = msg
             return res
 
+        from core.services import app_logging
+        app_logging.event("STOCK_MONITOR", "Morning kit sync started", sync_itms=sync_itms, force=force)
         res = sync_and_provision_warehouse_kits(
             sync_itms=sync_itms,
             max_pages=max_pages,
@@ -845,6 +847,13 @@ class MorningKitSyncDaemon:
         self._last_sync_timestamp = time.time()
         self._last_result = res
         self._run_count += 1
+        app_logging.event(
+            "STOCK_MONITOR",
+            "Morning kit sync finished",
+            success=res.get("success"),
+            processed=res.get("total_candidates_processed"),
+            new_kits=res.get("new_kits_ready_count"),
+        )
         return res
 
     def get_status(self) -> Dict[str, Any]:

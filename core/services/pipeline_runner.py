@@ -215,13 +215,16 @@ class PipelineRunner:
 
     def _run_jobs(self, task_type: str, batch_id: Optional[str], light: bool) -> None:
         """Runs this job, then every job queued meanwhile, without letting `running` drop in between."""
+        from django.db import close_old_connections
         from core.services import app_logging
         while True:
+            close_old_connections()
             tokens = app_logging.set_log_context(req_id=f"job:{batch_id or task_type}")
             try:
                 self._run_worker(task_type, batch_id, light=light)
             finally:
                 app_logging.reset_log_context(tokens)
+                close_old_connections()
             with self._lock:
                 if not self._pending:
                     self._status["queued"] = 0

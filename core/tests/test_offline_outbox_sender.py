@@ -90,3 +90,32 @@ class OfflineOutboxSenderTests(TestCase):
             resp = self.client.post(f"/api/pairs/{self.pair.id}/action/", {"action": "submit"})
         self.assertEqual(resp.status_code, 409)
         self.assertEqual(resp.json().get("code"), "ALREADY_SENDING")
+
+    def test_outbox_daemon_recovers_from_closed_db_connection(self):
+        from django.db import InterfaceError
+
+        daemon = OfflineOutboxDaemon()
+        with patch.object(daemon, "_tick", side_effect=[InterfaceError("connection already closed"), "empty"]) as mock_tick, \
+             patch("django.db.connection.close") as mock_close:
+            res = daemon.tick()
+        self.assertEqual(res, "empty")
+        self.assertGreaterEqual(mock_close.call_count, 1)
+        self.assertEqual(mock_tick.call_count, 2)
+
+    def test_fetch_installation_orders_surfaces_ssl_error_cleanly(self):
+        import requests
+        from core.services.itms_web_client import ITMSWebClient
+
+        client = ITMSWebClient()
+        mock_sess = MagicMock(is_cookie_valid=MagicMock(return_value=True))
+        with patch.object(client.session_store, "_session", mock_sess, create=True), \
+             patch.object(type(client.session_store), "session", new=mock_sess), \
+             patch.object(
+                 client,
+                 "_request_with_retry",
+                 side_effect=requests.exceptions.SSLError("certificate has expired"),
+             ):
+            res = client.fetch_installation_orders(page=1)
+        self.assertFalse(res["success"])
+        self.assertIn("SSL certificate verification failed", res["error"])
+        self.assertNotIn("WinError 10054", res["error"])

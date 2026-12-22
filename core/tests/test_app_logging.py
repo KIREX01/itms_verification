@@ -110,3 +110,13 @@ class AppLoggingUnitTests(TestCase):
             with self.assertLogs("itms.outbox", level="INFO") as cap_outbox:
                 daemon.tick()
             self.assertIn("[OUTBOX] Swept unread photos for plate reader", "\n".join(cap_outbox.output))
+
+    def test_safe_rotating_handler_handles_permission_error_quietly(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = Path(tmpdir) / "logs" / "itms.log"
+            handler = app_logging.SafeRotatingFileHandler(log_path)
+            record = logging.LogRecord("itms.test", logging.INFO, __file__, 1, "hello", (), None)
+            with patch.object(logging.handlers.RotatingFileHandler, "emit", side_effect=PermissionError("denied")):
+                handler.emit(record)
+            self.assertTrue(handler._open_failed_perm)
+            handler.close()

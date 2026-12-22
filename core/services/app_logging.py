@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import logging.handlers
+import os
 from pathlib import Path
 from typing import Any, Optional, Tuple
 
@@ -70,14 +71,39 @@ class AppContextFilter(logging.Filter):
 
 
 class SafeRotatingFileHandler(logging.handlers.RotatingFileHandler):
-    """RotatingFileHandler that ensures parent directory exists and tolerates Windows file locks on rollover."""
+    """RotatingFileHandler that ensures group-writable directories and tolerates lock/permission errors."""
 
     def __init__(self, filename: str | Path, *args: Any, **kwargs: Any) -> None:
         path = Path(filename)
         path.parent.mkdir(parents=True, exist_ok=True)
+        if os.name == "posix":
+            try:
+                os.chmod(path.parent, 0o775)
+            except OSError:
+                pass
         kwargs.setdefault("encoding", "utf-8")
         kwargs.setdefault("delay", True)
+        self._open_failed_perm = False
         super().__init__(str(path), *args, **kwargs)
+
+    def _open(self):
+        stream = super()._open()
+        if os.name == "posix":
+            try:
+                os.chmod(self.baseFilename, 0o664)
+            except OSError:
+                pass
+        return stream
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if self._open_failed_perm:
+            return
+        try:
+            super().emit(record)
+        except PermissionError:
+            # A non-service local CLI user without write access to the shared service log
+            # should still complete commands cleanly without dumping logging tracebacks.
+            self._open_failed_perm = True
 
     def doRollover(self) -> None:
         try:

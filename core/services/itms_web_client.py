@@ -1024,6 +1024,9 @@ class ITMSWebClient:
                     continue
 
                 return resp
+            except requests.exceptions.SSLError:
+                # Never sleep/retry on broken or expired TLS certificates; fail fast with the real SSL error.
+                raise
             except (requests.exceptions.ConnectionError, ConnectionResetError, requests.exceptions.ChunkedEncodingError, requests.exceptions.Timeout) as exc:
                 last_exc = exc
                 # Reset connection pool on socket drop/reset before retrying
@@ -1744,6 +1747,15 @@ class ITMSWebClient:
                 "status_message": f"Successfully retrieved {len(orders)} {archive_label} order(s) on Page {page}.",
             }
 
+        except requests.exceptions.SSLError as exc:
+            logger.error("ITMS SSL certificate verification failed for %s: %s", url, exc)
+            return {
+                "success": False,
+                "error": f"ITMS SSL certificate verification failed ({url}): {exc}",
+                "orders": [],
+                "page": page,
+                "is_archive": archive,
+            }
         except (requests.exceptions.ConnectionError, ConnectionResetError) as exc:
             logger.warning("Connection reset while fetching orders from %s: %s", url, exc)
             return {

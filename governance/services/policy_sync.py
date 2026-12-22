@@ -808,12 +808,17 @@ class PolicySyncDaemon(threading.Thread):
         self._stop.set()
 
     def run(self) -> None:
+        from django.db import close_old_connections
+
         while not self._stop.is_set():
             if is_enrolled():
+                close_old_connections()
                 try:
                     heartbeat_once()
                 except Exception as exc:
                     logger.warning("Central policy check-in failed: %s", exc)
+                finally:
+                    close_old_connections()
             self._stop.wait(self.interval)
 
 

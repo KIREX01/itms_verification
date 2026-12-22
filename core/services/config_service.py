@@ -528,6 +528,11 @@ def save_config(config_data: Dict[str, Any], base_dir: Optional[Path] = None) ->
         except OSError:
             import shutil
             shutil.move(str(temp_path), str(cfg_path))
+        try:
+            from core.services import platform_service
+            platform_service.safe_chmod(cfg_path, 0o664)
+        except Exception:
+            pass
         logger.info("System configuration saved to %s", cfg_path)
         return True
     except Exception as exc:

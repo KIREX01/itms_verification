@@ -93,8 +93,16 @@ class OfflineOutboxDaemon:
         """One pass. Returns a short word for what happened (also kept as last_result)."""
         if not self._tick_lock.acquire(blocking=False):
             return "busy"
+        from django.db import InterfaceError, OperationalError, close_old_connections, connection
+
         try:
-            result = self._tick()
+            close_old_connections()
+            try:
+                result = self._tick()
+            except (InterfaceError, OperationalError):
+                # Re-establish a closed/stale PostgreSQL connection cleanly and retry once.
+                connection.close()
+                result = self._tick()
         except Exception as exc:  # never let the loop die
             logger.warning("Offline outbox sender failed: %s", exc)
             try:
@@ -104,6 +112,7 @@ class OfflineOutboxDaemon:
                 pass
             result = f"error: {exc}"[:200]
         finally:
+            close_old_connections()
             self._tick_lock.release()
         self.last_result, self.last_run = result, timezone.now()
         return result
@@ -168,8 +177,14 @@ class OfflineOutboxDaemon:
 
     # ------------------------------------------------------------------ thread
     def _loop(self) -> None:
+        from django.db import close_old_connections
+
         while not self._stop.wait(self.interval_seconds()):
-            self.tick()
+            close_old_connections()
+            try:
+                self.tick()
+            finally:
+                close_old_connections()
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():

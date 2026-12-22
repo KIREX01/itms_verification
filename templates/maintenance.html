@@ -4,26 +4,58 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="refresh" content="30">
+    <meta name="theme-color" content="#0E1013">
     <title>CLOSE Copilot — Maintenance</title>
+
+    <link rel="shortcut icon" href="/static/core/logos/favicon.ico">
+    <link rel="icon" type="image/x-icon" href="/static/core/logos/favicon.ico">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/core/logos/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="/static/core/logos/favicon-16x16.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/static/core/logos/apple-touch-icon.png">
+
+    <script>(function(){try{var t=localStorage.getItem("close-theme");var d=(t==="light"?"light":"dark");document.documentElement.dataset.theme=d;document.documentElement.style.colorScheme=d;}catch(e){document.documentElement.dataset.theme="dark";document.documentElement.style.colorScheme="dark";}})();</script>
+    <link rel="stylesheet" href="/static/core/css/close.css">
     <style>
-        @font-face { font-family: "Poppins"; font-weight: 400; font-display: swap; src: url("/static/core/vendor/poppins/poppins-400-latin.woff2") format("woff2"); }
-        @font-face { font-family: "Poppins"; font-weight: 600; font-display: swap; src: url("/static/core/vendor/poppins/poppins-600-latin.woff2") format("woff2"); }
-        @font-face { font-family: "Poppins"; font-weight: 700; font-display: swap; src: url("/static/core/vendor/poppins/poppins-700-latin.woff2") format("woff2"); }
-        :root {
+        @font-face { font-family: "Poppins"; font-style: normal; font-weight: 400; font-display: swap; src: url("/static/core/vendor/poppins/poppins-400-latin.woff2") format("woff2"); }
+        @font-face { font-family: "Poppins"; font-style: normal; font-weight: 600; font-display: swap; src: url("/static/core/vendor/poppins/poppins-600-latin.woff2") format("woff2"); }
+        @font-face { font-family: "Poppins"; font-style: normal; font-weight: 700; font-display: swap; src: url("/static/core/vendor/poppins/poppins-700-latin.woff2") format("woff2"); }
+        @font-face { font-family: "Poppins"; font-style: normal; font-weight: 800; font-display: swap; src: url("/static/core/vendor/poppins/poppins-800-latin.woff2") format("woff2"); }
+
+        :root,
+        html[data-theme="dark"] {
+            color-scheme: dark;
+            --c-ground: #0E1013;
+            --c-surface: #16191E;
+            --c-surface-tint: #1D2128;
+            --c-sunken: #232831;
+            --c-ink: #F2F4F7;
+            --c-ink-on: #111317;
+            --c-ink-hover: #FFFFFF;
+            --c-muted: #98A2B3;
+            --c-line: #2B313C;
+            --c-line-soft: #20252E;
+            --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.32);
+            --f-sans: "Poppins", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+        }
+        html[data-theme="light"] {
+            color-scheme: light;
             --c-ground: #F2F3F0;
             --c-surface: #FFFFFF;
+            --c-surface-tint: #F7F8F5;
             --c-sunken: #E6E8E3;
             --c-ink: #16181B;
+            --c-ink-on: #FFFFFF;
+            --c-ink-hover: #000000;
             --c-muted: #5B6067;
             --c-line: #DADDD6;
             --c-line-soft: #ECEEE9;
-            --c-plate: #F6C400;
-            --f-sans: "Poppins", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+            --shadow-card: 0 1px 2px rgba(22, 24, 27, 0.04);
         }
+
         * { box-sizing: border-box; }
         body {
             margin: 0;
-            padding: 40px 16px;
+            padding: 32px 16px;
             background-color: var(--c-ground);
             color: var(--c-ink);
             font-family: var(--f-sans);
@@ -35,11 +67,17 @@
             flex-direction: column;
             justify-content: center;
             align-items: center;
+            -webkit-font-smoothing: antialiased;
+        }
+        :focus-visible {
+            outline: 2px solid var(--c-ink);
+            outline-offset: 2px;
         }
         .maintenance-card {
             background: var(--c-surface);
             border: 1px solid var(--c-line);
             border-radius: 12px;
+            box-shadow: var(--shadow-card);
             max-width: 480px;
             width: 100%;
             overflow: hidden;
@@ -56,19 +94,48 @@
             gap: 10px;
             margin-bottom: 14px;
         }
-        .m-mark {
-            width: 26px;
-            height: 18px;
+        .m-logo-img {
+            width: 34px;
+            height: 34px;
             flex: none;
-            background: var(--c-plate);
-            border: 2px solid var(--c-ink);
-            border-radius: 4px;
+            border-radius: 8px;
+            object-fit: contain;
+            display: block;
         }
         .m-name {
             font-weight: 800;
             font-stretch: 115%;
             font-size: 17px;
             letter-spacing: 0.01em;
+            color: var(--c-ink);
+        }
+        .m-theme-btn {
+            margin-left: auto;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 36px;
+            height: 36px;
+            padding: 0;
+            border: 1px solid transparent;
+            border-radius: 8px;
+            background: transparent;
+            color: var(--c-muted);
+            cursor: pointer;
+            transition: background-color 0.14s ease, color 0.14s ease;
+        }
+        .m-theme-btn:hover {
+            background: var(--c-line-soft);
+            color: var(--c-ink);
+        }
+        .m-theme-btn svg {
+            width: 18px;
+            height: 18px;
+            display: block;
+        }
+        html[data-theme="dark"] .m-icon-moon,
+        html[data-theme="light"] .m-icon-sun {
+            display: none;
         }
         h1 {
             margin: 0;
@@ -106,7 +173,7 @@
         .info-value {
             font-weight: 600;
             color: var(--c-ink);
-            word-break: break-all;
+            word-break: break-word;
         }
         .countdown-container {
             display: flex;
@@ -143,7 +210,7 @@
             min-height: 44px;
             padding: 0 16px;
             background: var(--c-ink);
-            color: #FFFFFF;
+            color: var(--c-ink-on);
             font-family: inherit;
             font-weight: 600;
             font-size: 15px;
@@ -152,12 +219,16 @@
             cursor: pointer;
             text-decoration: none;
             width: 100%;
+            transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
         }
         .btn-retry:hover {
-            background: #000000;
+            background: var(--c-ink-hover);
+            border-color: var(--c-ink-hover);
+            color: var(--c-ink-on);
         }
         .footer-note {
             padding: 14px 24px;
+            background: var(--c-surface-tint);
             border-top: 1px solid var(--c-line-soft);
             font-size: 13px;
             color: var(--c-muted);
@@ -169,8 +240,12 @@
     <main class="maintenance-card">
         <div class="m-head">
             <div class="m-brand">
-                <span class="m-mark" aria-hidden="true"></span>
+                <img src="/static/core/logos/android-chrome-192x192.png" alt="CLOSE Copilot logo" class="m-logo-img" width="34" height="34">
                 <span class="m-name">CLOSE Copilot</span>
+                <button type="button" class="m-theme-btn" id="m-theme-toggle" aria-pressed="true" aria-label="Switch to light theme" title="Switch to light theme">
+                    <svg class="m-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                    <svg class="m-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                </button>
             </div>
             <h1>CLOSE Copilot — Maintenance</h1>
             <p class="subtitle">The system is currently undergoing scheduled maintenance or updates. The service will resume shortly.</p>
@@ -199,20 +274,53 @@
         </div>
 
         <div class="footer-note">
-            CLOSE Copilot · 2026-12-21 10:15:53 UTC
+            CLOSE Copilot · 2026-12-22 04:32:13 UTC
         </div>
     </main>
 
     <script>
         (function() {
+            var KEY = "close-theme";
+            var btn = document.getElementById("m-theme-toggle");
+            var meta = document.querySelector('meta[name="theme-color"]');
+
+            function applyTheme(theme) {
+                var isDark = theme !== "light";
+                var next = isDark ? "dark" : "light";
+                document.documentElement.dataset.theme = next;
+                document.documentElement.style.colorScheme = next;
+                if (meta) meta.setAttribute("content", isDark ? "#0E1013" : "#F2F3F0");
+                if (btn) {
+                    var label = isDark ? "Switch to light theme" : "Switch to dark theme";
+                    btn.setAttribute("aria-pressed", isDark ? "true" : "false");
+                    btn.setAttribute("aria-label", label);
+                    btn.setAttribute("title", label);
+                }
+            }
+
+            try {
+                applyTheme(localStorage.getItem(KEY) === "light" ? "light" : "dark");
+            } catch (e) {
+                applyTheme("dark");
+            }
+
+            if (btn) {
+                btn.addEventListener("click", function() {
+                    var cur = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+                    var next = cur === "dark" ? "light" : "dark";
+                    try { localStorage.setItem(KEY, next); } catch (e) {}
+                    applyTheme(next);
+                });
+            }
+
             var total = 30;
             var remaining = total;
-            var cd = document.getElementById('countdown');
-            var bar = document.getElementById('progress-bar');
+            var cd = document.getElementById("countdown");
+            var bar = document.getElementById("progress-bar");
             var timer = setInterval(function() {
                 remaining--;
                 if (cd) cd.textContent = Math.max(0, remaining);
-                if (bar) bar.style.width = Math.max(0, (remaining / total) * 100) + '%';
+                if (bar) bar.style.width = Math.max(0, (remaining / total) * 100) + "%";
                 if (remaining <= 0) {
                     clearInterval(timer);
                     window.location.reload();

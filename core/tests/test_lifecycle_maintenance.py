@@ -177,3 +177,28 @@ class LifecycleMaintenanceTests(TestCase):
         self.assertIn("Maintenance Mode:", output)
         self.assertIn("ITMS Master Switch:", output)
         self.assertIn("Database Engine:", output)
+
+    def test_maintenance_html_uses_official_logo_theme_tokens_and_escapes_html(self):
+        config_service.set_maintenance_mode(
+            enabled=True,
+            title="Upgrade <script>alert(1)</script>",
+            message="Scheduled <b>window</b>",
+            estimated_duration="10 < 15 mins",
+            contact_support="ops+1@kirex.online",
+            retry_after_seconds=25,
+        )
+        rendered = config_service.generate_maintenance_html(write_files=False)
+
+        self.assertIn("/static/core/logos/android-chrome-192x192.png", rendered)
+        self.assertIn("/static/core/css/close.css", rendered)
+        self.assertIn('html[data-theme="dark"]', rendered)
+        self.assertIn('html[data-theme="light"]', rendered)
+        self.assertIn('localStorage.getItem("close-theme")', rendered)
+        self.assertIn('id="m-theme-toggle"', rendered)
+        self.assertNotIn("m-mark", rendered)
+
+        self.assertIn("Upgrade &lt;script&gt;alert(1)&lt;/script&gt;", rendered)
+        self.assertIn("Scheduled &lt;b&gt;window&lt;/b&gt;", rendered)
+        self.assertIn("10 &lt; 15 mins", rendered)
+        self.assertNotIn("<script>alert(1)</script>", rendered)
+

@@ -212,3 +212,76 @@ class ITMSExpiredCertPinningTests(TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_pinned_session_automatically_reverts_when_server_renews_to_valid_ca_cert(self):
+        import datetime
+        import http.server
+        import ipaddress
+        import ssl
+        import tempfile
+        import threading
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from core.services.itms_web_client import ITMSWebClient, _PinnedFingerprintHTTPAdapter, SCHEME_HTTPS
+
+        tmp = Path(tempfile.mkdtemp())
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "127.0.0.1")])
+        now = datetime.datetime.now(datetime.timezone.utc)
+        valid_cert = (
+            x509.CertificateBuilder()
+            .subject_name(name)
+            .issuer_name(name)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=90))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False)
+            .sign(key, hashes.SHA256())
+        )
+        cert_file = tmp / "renewed.pem"
+        key_file = tmp / "renewed.key"
+        cert_file.write_bytes(valid_cert.public_bytes(serialization.Encoding.PEM))
+        key_file.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                                               serialization.NoEncryption()))
+        old_pin = "da0330c279614811755fdc3f8401b8207571a79f4811c3b6dd31e97d528ffcb4"
+
+        class _OkHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = b"RENEWED-OK"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), _OkHandler)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(certfile=str(cert_file), keyfile=str(key_file))
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+        port = server.server_address[1]
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        try:
+            with patch.dict("os.environ", {"REQUESTS_CA_BUNDLE": str(cert_file)}), \
+                 patch("core.services.itms_web_client.ITMSWebClient._clear_expired_ssl_pin") as mock_clear:
+                client = ITMSWebClient(base_url=f"https://127.0.0.1:{port}", timeout=5)
+                sess = client.get_session()
+                # Simulate an existing in-memory pooled session pinned to yesterday's expired cert.
+                sess.mount(SCHEME_HTTPS, _PinnedFingerprintHTTPAdapter(old_pin, "127.0.0.1"))
+                resp = client._request_with_retry("GET", f"https://127.0.0.1:{port}/installation-orders/index")
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.text, "RENEWED-OK")
+                self.assertNotIsInstance(sess.adapters.get(SCHEME_HTTPS), _PinnedFingerprintHTTPAdapter)
+                mock_clear.assert_called_once()
+        finally:
+            server.shutdown()
+            server.server_close()

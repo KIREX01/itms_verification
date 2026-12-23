@@ -880,12 +880,7 @@ class ITMSWebClient:
         except Exception as exc:
             logger.debug("Cookie synchronization note: %s", exc)
 
-    def _create_requests_session(self) -> requests.Session:
-        """Creates a newly configured requests.Session with connection pooling and retries."""
-        s = requests.Session()
-        s.headers.update(BROWSER_BASE_HEADERS)
-
-        # Avoid compounding read timeouts inside urllib3 (read=0); _request_with_retry handles retries
+    def _build_standard_https_adapter(self) -> HTTPAdapter:
         retry_strategy = Retry(
             total=2,
             connect=2,
@@ -894,11 +889,19 @@ class ITMSWebClient:
             status_forcelist=[502, 503, 504],
             raise_on_status=False,
         )
-        adapter = HTTPAdapter(
+        return HTTPAdapter(
             max_retries=retry_strategy,
             pool_connections=10,
             pool_maxsize=20,
         )
+
+    def _create_requests_session(self) -> requests.Session:
+        """Creates a newly configured requests.Session with connection pooling and retries."""
+        s = requests.Session()
+        s.headers.update(BROWSER_BASE_HEADERS)
+
+        # Avoid compounding read timeouts inside urllib3 (read=0); _request_with_retry handles retries
+        adapter = self._build_standard_https_adapter()
         s.mount(SCHEME_HTTPS, adapter)
         s.mount(SCHEME_HTTP, adapter)
 
@@ -909,6 +912,46 @@ class ITMSWebClient:
     def _is_expired_cert_error(exc: Exception) -> bool:
         msg = str(exc or "").lower()
         return "certificate has expired" in msg or "cert_has_expired" in msg
+
+    @staticmethod
+    def _clear_expired_ssl_pin() -> None:
+        from core.services import app_logging, config_service
+
+        if not config_service.get_itms_ssl_pin_sha256():
+            return
+        try:
+            config_service.set_setting("network.itms_ssl_pin_sha256", "")
+        except Exception:
+            pass
+        try:
+            from governance.models import FeatureFlag
+            FeatureFlag.objects.filter(key="setting.network.itms_ssl_pin_sha256").update(value="")
+        except Exception:
+            pass
+        app_logging.event(
+            "SSL",
+            "Upstream ITMS certificate renewed and verified via trusted CA; cleared temporary SHA-256 pin",
+            level=logging.INFO,
+        )
+
+    def _call_with_ssl_recovery(self, s: requests.Session, call_fn: Any) -> Any:
+        """
+        Execute an HTTP call on `s` with automatic handling for:
+        1. Pinned cert rotated -> fall back to standard CA verification and clear stale pin on success.
+        2. Expired upstream cert + configured admin pin -> mount pinned adapter and retry once.
+        """
+        try:
+            return call_fn(s)
+        except requests.exceptions.SSLError as ssl_exc:
+            if isinstance(s.adapters.get(SCHEME_HTTPS), _PinnedFingerprintHTTPAdapter):
+                s.mount(SCHEME_HTTPS, self._build_standard_https_adapter())
+                logger.info("Pinned SSL cert changed for %s; testing standard CA verification.", self.base_url)
+                resp = call_fn(s)
+                self._clear_expired_ssl_pin()
+                return resp
+            if self._mount_pinned_ssl_if_configured(s, ssl_exc):
+                return call_fn(s)
+            raise
 
     def _mount_pinned_ssl_if_configured(self, s: requests.Session, exc: Exception) -> bool:
         """
@@ -1078,11 +1121,10 @@ class ITMSWebClient:
                 if "timeout" not in kwargs:
                     kwargs["timeout"] = self.timeout
                 verb = method.lower()
-                caller = getattr(s, verb, None)
-                if caller is not None:
-                    resp = caller(url, **kwargs)
-                else:
-                    resp = s.request(method, url, **kwargs)
+                resp = self._call_with_ssl_recovery(
+                    s,
+                    lambda sess: (getattr(sess, verb, None) or (lambda u, **kw: sess.request(method, u, **kw)))(url, **kwargs),
+                )
 
                 # Retry on transient server errors or rate limits
                 if resp.status_code == 429 and attempt < max_attempts:
@@ -1118,15 +1160,8 @@ class ITMSWebClient:
                     continue
 
                 return resp
-            except requests.exceptions.SSLError as ssl_exc:
-                if self._mount_pinned_ssl_if_configured(s, ssl_exc):
-                    try:
-                        verb = method.lower()
-                        caller = getattr(s, verb, None)
-                        return caller(url, **kwargs) if caller is not None else s.request(method, url, **kwargs)
-                    except requests.exceptions.SSLError:
-                        raise
-                # Never sleep/retry on broken or expired TLS certificates; fail fast with the real SSL error.
+            except requests.exceptions.SSLError:
+                # Never sleep/retry on broken TLS certificates; _call_with_ssl_recovery already handled pin/CA transitions.
                 raise
             except (requests.exceptions.ConnectionError, ConnectionResetError, requests.exceptions.ChunkedEncodingError, requests.exceptions.Timeout) as exc:
                 last_exc = exc
@@ -1217,13 +1252,10 @@ class ITMSWebClient:
         probe_url = f"{self.base_url}{URL_PATH_LOGIN}"
         try:
             s = self.get_session()
-            try:
-                resp = s.get(probe_url, timeout=self.timeout, allow_redirects=False)
-            except requests.exceptions.SSLError as ssl_exc:
-                if self._mount_pinned_ssl_if_configured(s, ssl_exc):
-                    resp = s.get(probe_url, timeout=self.timeout, allow_redirects=False)
-                else:
-                    raise
+            resp = self._call_with_ssl_recovery(
+                s,
+                lambda sess: sess.get(probe_url, timeout=self.timeout, allow_redirects=False),
+            )
             elapsed_ms = round((time.time() - start) * 1000, 1)
             is_ok = resp.status_code in (200, 301, 302, 303, 307, 308)
             server = resp.headers.get("Server", "nginx")
@@ -1458,13 +1490,10 @@ class ITMSWebClient:
 
         try:
             # Step 1: Initial GET to acquire CSRF token
-            try:
-                get_resp = s.get(login_url, timeout=self.timeout)
-            except requests.exceptions.SSLError as ssl_exc:
-                if self._mount_pinned_ssl_if_configured(s, ssl_exc):
-                    get_resp = s.get(login_url, timeout=self.timeout)
-                else:
-                    raise
+            get_resp = self._call_with_ssl_recovery(
+                s,
+                lambda sess: sess.get(login_url, timeout=self.timeout),
+            )
             if get_resp.status_code != 200:
                 return False, f"Could not load login page (HTTP {get_resp.status_code}).", {}
 

@@ -3059,3 +3059,23 @@ Backend support for **Tier 1 (Zero-Login Backoffice Triage & 1-Click Remote Repa
 
 
 
+
+
+---
+
+## 58. Centralized SearchService Alignment (Strict Day Order Linking & Server History Search) - [COMPLETED]
+
+### 58.1 Backend Search Contract
+- `GET /api/orders/`: Accepts `strict_day=1` and `include_archived=0` to restrict Order Linking searches strictly to today's working-day, open, unclaimed ITMS orders for the active bond (never falling back to old, installed, archived, claimed, or cross-bond orders).
+- `GET /api/history/`: Accepts `search=<q>` (alias `q=<q>`) to filter server-side audit logs and pairs using canonicalized plate/order matching before slicing.
+
+### 58.2 Implemented Changes
+1. **Review Link Order Modal (`core/static/core/js/tab_queue.js`)**:
+   - Updated `searchOrdersForLinking` to send `&strict_day=1&include_archived=0` on `/api/orders/` requests.
+   - Removed the silent fallback fetch to `/api/orders/?for_linking=1&limit=50` when a search returned zero matches, and rendered an explicit `No open orders for today match "...".` empty state.
+2. **Mobile Companion Link Sheet (`core/static/core/js/mobile_companion.js`)**:
+   - Updated `handleMobileOrderSearchInput` to pass `&strict_day=1&include_archived=0` on `/api/orders/`.
+3. **History Tab Search (`core/static/core/js/tab_history.js`)**:
+   - Wired debounced (250ms) server-side `?search=` querying to `/api/history/` with stale-response sequence guarding and whitespace-insensitive client matching.
+4. **Cache Busting (`core/templates/core/base.html`, `core/templates/core/mobile_companion.html`)**:
+   - Bumped `tab_queue.js?v=r9`, `tab_history.js?v=r2`, and `mobile_companion.js?v=r5`.

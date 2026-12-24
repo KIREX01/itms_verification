@@ -221,6 +221,7 @@ def api_history_list(request: HttpRequest) -> JsonResponse:
 
     flt = request.GET.get("filter", "ALL").strip().upper()
     date_scope = request.GET.get("date_scope", "TODAY").strip().upper()
+    search_q = (request.GET.get("search") or request.GET.get("q") or "").strip()
 
     from core.views.pairs import _pair_facility_q, _request_facility
     facility_code = _request_facility(request)
@@ -266,6 +267,12 @@ def api_history_list(request: HttpRequest) -> JsonResponse:
             SubmissionAuditLog.Action.STOCK_LEDGER_UPDATED,
             SubmissionAuditLog.Action.STOCK_REPORT_EMAILED,
         ])
+
+    if search_q:
+        from core.services import search_service
+        logs_qs, _ = search_service.filter_history_logs_and_pairs(
+            logs_qs, VehicleInstallationPair.objects.none(), search_q
+        )
 
     for l in logs_qs[:150]:
         pair = l.pair
@@ -351,6 +358,12 @@ def api_history_list(request: HttpRequest) -> JsonResponse:
         ])
     elif flt in ("STOCK", "EMAIL", "EMAILS"):
         pairs_qs = pairs_qs.none()
+
+    if search_q:
+        from core.services import search_service
+        _, pairs_qs = search_service.filter_history_logs_and_pairs(
+            SubmissionAuditLog.objects.none(), pairs_qs, search_q
+        )
 
     for p in pairs_qs[:150]:
         sub_time = p.submitted_at or p.updated_at

@@ -1346,7 +1346,7 @@ def api_stock_inspect(request: HttpRequest) -> JsonResponse:
     """
     from core.vision import normalizer
     from core.models import InstallationKit, StockDispatchScan, InstallationOrder
-    from core.services import stock_monitoring_service, kit_provisioning_service
+    from core.services import search_service, stock_monitoring_service, kit_provisioning_service
     from django.db.models import Q
 
     raw_plate = request.GET.get("plate", "").strip()
@@ -1361,13 +1361,17 @@ def api_stock_inspect(request: HttpRequest) -> JsonResponse:
     date_suffix = request.GET.get("date_suffix") or request.GET.get("suffix")
     work_d, resolved_suffix = stock_monitoring_service.resolve_date_and_suffix(date_suffix)
     user = request.user if getattr(request, "user", None) and request.user.is_authenticated else None
+    scope = search_service.SearchScope.for_request(request, user=user)
 
     target_codes = list(dict.fromkeys([f"IK-{clean_p}", f"IK-{display_p}", f"IK-{spaced_p}"]))
-    kit = InstallationKit.objects.filter(
-        Q(registration_number__iexact=clean_p) |
-        Q(registration_number__iexact=display_p) |
-        Q(registration_number__iexact=spaced_p) |
-        Q(kit_code__in=target_codes)
+    kit = scope.scope_kits_qs(
+        InstallationKit.objects.filter(
+            Q(registration_number__iexact=clean_p) |
+            Q(registration_number__iexact=display_p) |
+            Q(registration_number__iexact=spaced_p) |
+            Q(kit_code__in=target_codes)
+        ),
+        allow_blank=True,
     ).first()
 
     scan_qs = StockDispatchScan.objects.filter(
@@ -1375,15 +1379,21 @@ def api_stock_inspect(request: HttpRequest) -> JsonResponse:
         Q(registration_number__iexact=display_p) |
         Q(registration_number__iexact=spaced_p)
     )
+    bond_q = scope.bond_filter_q("facility_code", allow_blank=True)
+    if bond_q is not None:
+        scan_qs = scan_qs.filter(bond_q)
     if date_suffix:
         scan = scan_qs.filter(work_date_suffix=resolved_suffix).order_by("-dispatched_at").first() or scan_qs.order_by("-dispatched_at").first()
     else:
         scan = scan_qs.order_by("-dispatched_at").first()
 
-    order = InstallationOrder.objects.filter(
-        Q(registration_number__iexact=clean_p) |
-        Q(registration_number__iexact=display_p) |
-        Q(registration_number__iexact=spaced_p)
+    order = scope.scope_orders_qs(
+        InstallationOrder.objects.filter(
+            Q(registration_number__iexact=clean_p) |
+            Q(registration_number__iexact=display_p) |
+            Q(registration_number__iexact=spaced_p)
+        ),
+        allow_blank=True,
     ).first()
 
     # Tier 2: If kit is not in local synced InstallationKit records and not already dispatched/installed,
@@ -1402,12 +1412,21 @@ def api_stock_inspect(request: HttpRequest) -> JsonResponse:
                     check_itms_live=True,
                     user=user,
                 )
-                kit = verify_res.kit or InstallationKit.objects.filter(
-                    Q(registration_number__iexact=clean_p) |
-                    Q(registration_number__iexact=display_p) |
-                    Q(registration_number__iexact=spaced_p) |
-                    Q(kit_code__in=target_codes)
-                ).first()
+                kit = verify_res.kit
+                if kit is not None and not scope.scope_kits_qs(
+                    InstallationKit.objects.filter(pk=kit.pk), allow_blank=True
+                ).exists():
+                    kit = None
+                if kit is None:
+                    kit = scope.scope_kits_qs(
+                        InstallationKit.objects.filter(
+                            Q(registration_number__iexact=clean_p) |
+                            Q(registration_number__iexact=display_p) |
+                            Q(registration_number__iexact=spaced_p) |
+                            Q(kit_code__in=target_codes)
+                        ),
+                        allow_blank=True,
+                    ).first()
                 if kit is not None or verify_res.get("source") == "itms_live":
                     synced_from_itms = True
             except Exception as exc:

@@ -1172,24 +1172,14 @@ async function searchOrdersForLinking(q) {
     try {
         const cleanQ = (q || "").trim();
         const isUnknown = !cleanQ || cleanQ.toUpperCase() === "UNKNOWN" || cleanQ.toUpperCase() === "UNREAD";
-        const url = isUnknown ? `/api/orders/?for_linking=1&limit=50` : `/api/orders/?search=${encodeURIComponent(cleanQ)}&limit=50`;
+        const url = isUnknown
+            ? `/api/orders/?for_linking=1&strict_day=1&include_archived=0&limit=50`
+            : `/api/orders/?search=${encodeURIComponent(cleanQ)}&strict_day=1&include_archived=0&limit=50`;
 
         const res = await fetch(url);
         const data = await res.json();
-        
-        let orders = (data.success && data.orders) ? data.orders : [];
-        let isFallback = false;
 
-        // If specific search yielded 0 results, fall back to fetching all active orders
-        if (orders.length === 0 && !isUnknown) {
-            const fallbackRes = await fetch(`/api/orders/?for_linking=1&limit=50`);
-            const fallbackData = await fallbackRes.json();
-            if (fallbackData.success && fallbackData.orders && fallbackData.orders.length > 0) {
-                orders = fallbackData.orders;
-                isFallback = true;
-            }
-        }
-
+        const orders = (data.success && data.orders) ? data.orders : [];
         currentFilteredOrders = orders;
 
         if (countEl) {
@@ -1197,16 +1187,19 @@ async function searchOrdersForLinking(q) {
         }
 
         if (orders.length === 0) {
+            const emptyMsg = isUnknown
+                ? "There are no open ITMS orders for today."
+                : `No open orders for today match "${escapeHtml(cleanQ)}".`;
             container.innerHTML = `
                 <div class="rvl-empty">
                     <strong class="bad">No orders to link</strong>
-                    <span>There are no open ITMS orders right now. Sync orders on the ITMS orders screen, then try again.</span>
+                    <span>${emptyMsg}</span>
                 </div>`;
             return;
         }
 
-        const noteBanner = (isUnknown || isFallback) ? `
-            <p class="rvl-note">${isFallback ? `No order matches "${escapeHtml(cleanQ)}". Pick the right open order below:` : "Pick the right open order below:"}</p>
+        const noteBanner = isUnknown ? `
+            <p class="rvl-note">Pick the right open order below:</p>
         ` : '';
 
         container.innerHTML = `

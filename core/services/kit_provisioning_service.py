@@ -662,10 +662,15 @@ def verify_scanned_kit_stock(
     dt = res.get("details", {}).get(c, {})
     is_val = dt.get("valid", False)
     kit = dt.get("kit")
-    if kit is None and c:
+    if kit is None and c and is_val:
+        from core.services import search_service
         display_c = format_display_plate(c)
-        kit = InstallationKit.objects.filter(
-            Q(registration_number__in=[c, display_c]) | Q(kit_code=f"IK-{c}")
+        scope = search_service.SearchScope.for_request(user=user)
+        kit = scope.scope_kits_qs(
+            InstallationKit.objects.filter(
+                Q(registration_number__in=[c, display_c]) | Q(kit_code=f"IK-{c}")
+            ),
+            allow_blank=True,
         ).first()
     status = dt.get("status", "")
     source = "itms_live" if status == "VERIFIED_ITMS" else "local_db"

@@ -6,6 +6,10 @@
 var currentHistoryFilter = "ALL";
 var currentHistoryDateScope = "TODAY";
 var historySearchQuery = "";
+var historyRawSearchQuery = "";
+var historyLastServerQuery = "";
+var historySearchDebounceTimer = null;
+var historyFetchSeq = 0;
 var historyCurrentPage = 1;
 var historyPageSize = 25;
 var allHistoryEvents = [];
@@ -46,7 +50,8 @@ function setHistoryFilter(filter) {
 }
 
 function onHistorySearchInput(query) {
-    historySearchQuery = (query || "").trim().toLowerCase();
+    historyRawSearchQuery = (query || "").trim();
+    historySearchQuery = historyRawSearchQuery.toLowerCase();
     const clearBtn = document.getElementById("btn-clear-history-search");
     if (clearBtn) {
         clearBtn.style.display = historySearchQuery ? "inline-flex" : "none";
@@ -54,6 +59,22 @@ function onHistorySearchInput(query) {
     historyCurrentPage = 1;
     applyHistoryFiltering();
     renderHistoryData();
+
+    if (historySearchDebounceTimer) {
+        clearTimeout(historySearchDebounceTimer);
+        historySearchDebounceTimer = null;
+    }
+    if (historyRawSearchQuery === historyLastServerQuery) {
+        return;
+    }
+    if (!historyRawSearchQuery) {
+        void fetchHistoryEvents();
+        return;
+    }
+    historySearchDebounceTimer = setTimeout(() => {
+        historySearchDebounceTimer = null;
+        void fetchHistoryEvents();
+    }, 250);
 }
 
 function clearHistorySearch() {
@@ -111,8 +132,10 @@ function applyHistoryFiltering() {
 
         // 2. Search Query Matching
         if (historySearchQuery) {
+            const compactQ = historySearchQuery.replace(/\s+/g, "");
             const searchStr = `${item.plate || ""} ${item.order_number || ""} ${item.order_plate || ""} ${item.action || ""} ${item.operator || ""} ${item.operator_name || ""} ${item.message || ""} ${item.timestamp || ""}`.toLowerCase();
-            if (!searchStr.includes(historySearchQuery)) return false;
+            const compactStr = searchStr.replace(/\s+/g, "");
+            if (!searchStr.includes(historySearchQuery) && (!compactQ || !compactStr.includes(compactQ))) return false;
         }
 
         return true;
@@ -227,11 +250,20 @@ async function fetchHistoryEvents() {
         list.innerHTML = `<li class="hi-empty muted">Loading…</li>`;
     }
 
+    const seq = ++historyFetchSeq;
+    const searchParam = historyRawSearchQuery;
+
     try {
         const activeDateScope = "TODAY";  // the working day (v1.3.2)
-        const res = await fetch(`/api/history/?filter=ALL&date_scope=${encodeURIComponent(activeDateScope)}`);
+        let url = `/api/history/?filter=ALL&date_scope=${encodeURIComponent(activeDateScope)}`;
+        if (searchParam) {
+            url += `&search=${encodeURIComponent(searchParam)}`;
+        }
+        const res = await fetch(url);
         const data = await res.json();
+        if (seq !== historyFetchSeq) return;
         if (data.success && data.items) {
+            historyLastServerQuery = searchParam;
             historyItemsMap = {};
             allHistoryEvents = data.items;
             allHistoryEvents.forEach(item => {
@@ -244,6 +276,7 @@ async function fetchHistoryEvents() {
             console.warn("Failed to load history items:", data);
         }
     } catch (err) {
+        if (seq !== historyFetchSeq) return;
         console.warn("History fetch error:", err);
         if (list) {
             list.innerHTML = `<li class="hi-empty bad">Could not load the history. Check the connection, then refresh.</li>`;

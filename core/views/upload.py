@@ -728,14 +728,10 @@ def api_images_list(request: HttpRequest) -> JsonResponse:
 
     q = (request.GET.get("q") or "").strip()
     if q:
-        qs = qs.filter(
-            Q(detected_plate__icontains=q)
-            | Q(order_guided_plate__icontains=q)
-            | Q(original_source_path__icontains=q)
-            | Q(batch__batch_id__icontains=q)
-            | Q(batch__account_email__icontains=q)
-            | Q(batch__source_label__icontains=q)
-        )
+        from core.services import search_service
+        img_q = search_service.build_image_text_q(q)
+        if img_q is not None:
+            qs = qs.filter(img_q)
 
     account_email = (request.GET.get("account_email") or "").strip()
     if account_email and account_email.upper() != "ALL":

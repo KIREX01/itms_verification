@@ -3630,7 +3630,7 @@ async function handleMobileOrderSearchInput(query) {
 
     mobileOrderSearchTimeout = setTimeout(async () => {
         try {
-            const resp = await fetch(`/api/orders/?search=${encodeURIComponent(q)}&limit=10`, {
+            const resp = await fetch(`/api/orders/?search=${encodeURIComponent(q)}&strict_day=1&include_archived=0&limit=10`, {
                 headers: { Accept: "application/json" }
             });
             if (!resp.ok) return;

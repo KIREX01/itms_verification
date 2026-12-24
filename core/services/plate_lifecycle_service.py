@@ -120,6 +120,7 @@ def format_display_plate(raw_plate: str) -> str:
 def resolve_plate_lifecycle(
     query_str: str,
     query_live_if_missing: bool = True,
+    scope: Optional[Any] = None,
 ) -> PlateLifecycleResult:
     """
     Classifies a plate or kit number into its exact ITMS lifecycle state:
@@ -155,14 +156,17 @@ def resolve_plate_lifecycle(
     # ──────────────────────────────────────────────────────────────────────────
     # Check 1: Completed Installation Archive (INSTALLED)
     # ──────────────────────────────────────────────────────────────────────────
-    archived_order = InstallationOrder.objects.filter(
+    arch_qs = InstallationOrder.objects.filter(
         models.Q(is_archived=True) | models.Q(order_status__iexact="Installed")
     ).filter(
         models.Q(registration_number__iexact=canonical)
         | models.Q(registration_number__iexact=display)
         | models.Q(registration_number__iexact=unspaced)
         | models.Q(order_number__iexact=raw)
-    ).first()
+    )
+    if scope is not None:
+        arch_qs = scope.scope_orders_qs(arch_qs)
+    archived_order = arch_qs.first()
 
     if not archived_order and query_live_if_missing:
         try:
@@ -173,9 +177,10 @@ def resolve_plate_lifecycle(
                 o_reg = normalizer.canonicalize(o.get("registration_number", ""))
                 if o_reg == canonical or o.get("order_number") == raw:
                     client.sync_orders_to_local_db([o])
-                    archived_order = InstallationOrder.objects.filter(
-                        order_number=o.get("order_number")
-                    ).first()
+                    cand_qs = InstallationOrder.objects.filter(order_number=o.get("order_number"))
+                    if scope is not None:
+                        cand_qs = scope.scope_orders_qs(cand_qs)
+                    archived_order = cand_qs.first()
                     break
         except Exception as exc:
             logger.debug("Error querying live archive for %s: %s", display, exc)
@@ -213,7 +218,7 @@ def resolve_plate_lifecycle(
     # ──────────────────────────────────────────────────────────────────────────
     # Check 2: Active Installation Orders (ALLOCATED)
     # ──────────────────────────────────────────────────────────────────────────
-    active_order = InstallationOrder.objects.filter(
+    act_qs = InstallationOrder.objects.filter(
         is_archived=False
     ).exclude(
         order_status__iexact="Installed"
@@ -222,7 +227,10 @@ def resolve_plate_lifecycle(
         | models.Q(registration_number__iexact=display)
         | models.Q(registration_number__iexact=unspaced)
         | models.Q(order_number__iexact=raw)
-    ).first()
+    )
+    if scope is not None:
+        act_qs = scope.scope_orders_qs(act_qs)
+    active_order = act_qs.first()
 
     if not active_order and query_live_if_missing:
         try:
@@ -233,9 +241,10 @@ def resolve_plate_lifecycle(
                 o_reg = normalizer.canonicalize(o.get("registration_number", ""))
                 if o_reg == canonical or o.get("order_number") == raw:
                     client.sync_orders_to_local_db([o])
-                    active_order = InstallationOrder.objects.filter(
-                        order_number=o.get("order_number")
-                    ).first()
+                    cand_qs = InstallationOrder.objects.filter(order_number=o.get("order_number"))
+                    if scope is not None:
+                        cand_qs = scope.scope_orders_qs(cand_qs)
+                    active_order = cand_qs.first()
                     break
         except Exception as exc:
             logger.debug("Error querying live active orders for %s: %s", display, exc)
@@ -270,14 +279,17 @@ def resolve_plate_lifecycle(
     # ──────────────────────────────────────────────────────────────────────────
     # Check 3: Installation Kits (UNALLOCATED if status is 'New')
     # ──────────────────────────────────────────────────────────────────────────
-    kit_record = InstallationKit.objects.filter(
+    kit_qs = InstallationKit.objects.filter(
         models.Q(registration_number__iexact=display)
         | models.Q(registration_number__iexact=canonical)
         | models.Q(registration_number__iexact=unspaced)
         | models.Q(kit_code__iexact=raw)
         | models.Q(kit_code__iexact=f"IK-{canonical}")
         | models.Q(kit_code__iexact=f"IK-{unspaced}")
-    ).first()
+    )
+    if scope is not None:
+        kit_qs = scope.scope_kits_qs(kit_qs, allow_blank=True)
+    kit_record = kit_qs.first()
 
     if not kit_record and query_live_if_missing:
         try:
@@ -290,7 +302,10 @@ def resolve_plate_lifecycle(
                 k_code = k.get("kit_code", "").upper()
                 if k_reg == canonical or k_code == raw.upper() or k_code == f"IK-{unspaced}":
                     client.sync_kits_to_local_db([k])
-                    kit_record = InstallationKit.objects.filter(kit_code=k.get("kit_code")).first()
+                    cand_qs = InstallationKit.objects.filter(kit_code=k.get("kit_code"))
+                    if scope is not None:
+                        cand_qs = scope.scope_kits_qs(cand_qs, allow_blank=True)
+                    kit_record = cand_qs.first()
                     break
         except Exception as exc:
             logger.debug("Error querying live installation kits for %s: %s", display, exc)

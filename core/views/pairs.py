@@ -300,14 +300,23 @@ def api_pairs_list(request: HttpRequest) -> JsonResponse:
         )
 
     if search:
-        qs = qs.filter(
-            Q(registration_number_detected__icontains=search) |
-            Q(order__order_number__icontains=search) |
-            Q(order__registration_number__icontains=search) |
-            Q(order__vin__icontains=search) |
-            Q(front_image__batch__batch_id__icontains=search) |
-            Q(rear_image__batch__batch_id__icontains=search)
+        from core.services import search_service
+        sq = search_service.parse_search_query(search)
+        s_q = (
+            Q(registration_number_detected__icontains=search)
+            | Q(order__order_number__icontains=search)
+            | Q(order__registration_number__icontains=search)
+            | Q(front_image__batch__batch_id__icontains=search)
+            | Q(rear_image__batch__batch_id__icontains=search)
         )
+        if sq.compact and sq.compact != search.upper():
+            s_q |= (
+                Q(registration_number_detected__icontains=sq.compact)
+                | Q(order__registration_number__icontains=sq.compact)
+            )
+        if sq.allow_vin_serial:
+            s_q |= Q(order__vin__icontains=search)
+        qs = qs.filter(s_q)
 
     pairs_data = []
     page_pairs = list(qs[:limit])
@@ -887,7 +896,7 @@ def api_pair_action(request: HttpRequest, pair_id: int) -> JsonResponse:
                         fetch_res = client.fetch_order_info(raw_val, download_photos=False)
                     if fetch_res.get("success"):
                         client.sync_order_info_to_local_db(fetch_res, order_uuid=fetch_res.get("order_uuid", ""))
-                        target_order = InstallationOrder.objects.filter(
+                        target_order = link_orders_qs.filter(
                             order_number=fetch_res.get("order_number")
                         ).first()
             except Exception as itms_err:
